@@ -122,6 +122,8 @@ function Input:init()
             width = inner,
             input,
         }
+        -- 只当纯按键焦点项（ui/focus 认 onTapThemeArea）：中心键切到这个字段。没挂手势，触屏点按仍归 InputText。
+        frame.onTapThemeArea = function() self:onSwitchFocus(input) end
         self.inputs[i], self.frames[i] = input, frame
         body[#body + 1] = frame
     end

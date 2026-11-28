@@ -72,11 +72,13 @@ Focus.moveDir(mh, "right")
 Assert.eq(mh._focus_idx, 3, "右键跳到右侧项")
 Focus.moveDir(mh, "up")
 Assert.eq(mh._focus_idx, 1, "上键回上方项")
--- 该方向没有控件不动、不刷
+-- 该方向没有控件：环绕到对侧（最上再按上 → 最下）
 Kit.dirty = {}
 Focus.moveDir(mh, "up")
-Assert.eq(mh._focus_idx, 1, "上方无控件夹住")
-Assert.len(Kit.dirty, 0, "不动不刷")
+Assert.eq(mh._focus_idx, 2, "上方无控件环绕到下方")
+Assert.len(Kit.dirty, 1, "环绕要刷框")
+Focus.moveDir(mh, "down")
+Assert.eq(mh._focus_idx, 1, "下方无控件环绕回上方")
 -- 没有链（还没绘制）不动
 local fresh = {}
 Assert.is_true(Focus.moveDir(fresh, "down"))
@@ -103,5 +105,23 @@ got = nil
 host._focus_list = nil
 Assert.is_nil(Focus.hold(host))
 Assert.is_nil(got, "没有焦点项不发手势")
+
+-- paint 重收链：初次取首项；之后落在离原焦点中心最近的项（翻页后仍在底部翻页条上）
+local bottom = area(0, 700, 100, 20)
+local page = { group(area(0, 0, 100, 20), area(0, 50, 100, 20), bottom) }
+page._focus_dirty = true
+Focus.paint(page, Kit.canvas())
+Assert.eq(page._focus_idx, 1, "初次取首项")
+page._focus_idx = 3
+page[1] = group(area(0, 0, 100, 20), area(0, 50, 100, 20), area(0, 80, 100, 20), area(0, 701, 100, 20))
+page._focus_dirty = true
+Focus.paint(page, Kit.canvas())
+Assert.eq(page._focus_idx, 4, "新页项数变了，焦点仍落在离原焦点最近的底部项")
+-- _focus_idx == false：焦点在别的窗口，重收链也不取初始项
+page._focus_idx, page._focus_dirty = false, true
+Focus.paint(page, Kit.canvas())
+Assert.eq(page._focus_idx, false, "让出的焦点不被抢回")
+Assert.is_true(Focus.moveDir(page, "down"))
+Assert.eq(page._focus_idx, false, "让出焦点时方向键不动")
 
 return true

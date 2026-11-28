@@ -76,20 +76,36 @@ function Focus.activate(w)
     if w.onTapThemeArea then return w:onTapThemeArea() end
 end
 
---- 绘制后：面板变过就重收链（有链必有焦点项），再在焦点项外沿描边框。宿主在 paintTo 末尾调。
+---@param w table
+---@return number, number 控件中心
+local function center(w)
+    return w.dimen.x + w.dimen.w / 2, w.dimen.y + w.dimen.h / 2
+end
+
+--- 绘制后：面板变过就重收链，焦点落在离原焦点中心最近的项（翻页后仍在翻页条上，不跳进新页正文），
+--- 原先没有焦点才取初始项；再在焦点项外沿描边框。宿主在 paintTo 末尾调。
+--- `_focus_idx == false` 表示焦点在别的窗口（如输入弹窗上压着的虚拟键盘），不取初始项、不画框。
 ---@param host table Modal / Desktop
 ---@param bb table Blitbuffer
 function Focus.paint(host, bb)
     if host._focus_dirty then
         host._focus_dirty = false
+        local prev = host._focus_list and host._focus_list[host._focus_idx]
         local list = Focus.list(host[1])
         host._focus_list = list
         if not list then
-            host._focus_idx = nil
-        elseif not host._focus_idx then
+            if host._focus_idx ~= false then host._focus_idx = nil end
+        elseif prev then
+            local px, py = center(prev)
+            local best, best_d
+            for i, w in ipairs(list) do
+                local x, y = center(w)
+                local d = (x - px) ^ 2 + (y - py) ^ 2
+                if not best_d or d < best_d then best, best_d = i, d end
+            end
+            host._focus_idx = best
+        elseif host._focus_idx ~= false then
             host._focus_idx = host.focusInitIdx and host:focusInitIdx(list) or 1
-        else
-            host._focus_idx = math.min(host._focus_idx, #list)
         end
     end
     local w = host._focus_list and host._focus_list[host._focus_idx]
@@ -109,17 +125,12 @@ local function union(a, b)
     }
 end
 
----@param w table
----@return number, number 控件中心
-local function center(w)
-    return w.dimen.x + w.dimen.w / 2, w.dimen.y + w.dimen.h / 2
-end
-
 --- 方向单位向量（屏幕坐标，y 向下）。
 local DIRS = { up = { 0, -1 }, down = { 0, 1 }, left = { -1, 0 }, right = { 1, 0 } }
 
 --- 方向键：跳到该方向最近的控件。候选须落在该方向半平面（沿方向投影 > 0.5，焦点项自身为 0 被排除）；
---- 代价 = 投影距离 + 2×横向偏移，偏爱对齐的近邻；没有候选就不动。
+--- 代价 = 投影距离 + 2×横向偏移，偏爱对齐的近邻。
+--- 该方向没有项就环绕到对侧最远项（底再按下 → 最上，右尽头 → 最左，上下左右都一样）。
 --- 只刷新旧框∪新框：整屏重刷墨水屏在 K3 上很慢，框会落后于按键。嵌入窗口（有 show_parent）重画父窗口。
 ---@param host table
 ---@param dir "up"|"down"|"left"|"right"
@@ -140,7 +151,22 @@ function Focus.moveDir(host, dir)
             if not best_cost or cost < best_cost then best_cost, best = cost, i end
         end
     end
-    if not best then return true end
+    if not best then
+        -- 环绕：沿 -dir 投影最大（对侧最远），同档偏爱横向更近
+        local wrap_along, wrap_cross
+        for i, w in ipairs(list) do
+            if w ~= cur then
+                local wx, wy = center(w)
+                local along = (cx - wx) * ux + (cy - wy) * uy
+                local cross = math.abs((wx - cx) * uy - (wy - cy) * ux)
+                if not wrap_along or along > wrap_along + 0.5
+                        or (math.abs(along - wrap_along) <= 0.5 and cross < wrap_cross) then
+                    wrap_along, wrap_cross, best = along, cross, i
+                end
+            end
+        end
+        if not best then return true end
+    end
     local region = union(cur.dimen, list[best].dimen)
     host._focus_idx = best
     require("ui/uimanager"):setDirty(host.show_parent or host, function() return "ui", region end)

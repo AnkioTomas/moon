@@ -35,11 +35,13 @@ Assert.not_nil(confirm._focus_list, "绘制后收集到按钮")
 Assert.len(confirm._focus_list, 2)
 Assert.eq(confirm._focus_idx, 1, "初始焦点落首项（取消）")
 
--- 按钮横排：取消在左、删除在右，用左右键走
+-- 按钮横排：取消在左、删除在右，用左右键走；尽头环绕
 confirm:onFocusRight()
 Assert.eq(confirm._focus_idx, 2, "右键到删除")
 confirm:onFocusRight()
-Assert.eq(confirm._focus_idx, 2, "到右端夹住")
+Assert.eq(confirm._focus_idx, 1, "到右端环绕回取消")
+confirm:onFocusLeft()
+Assert.eq(confirm._focus_idx, 2, "左键环绕到删除")
 confirm:onFocusLeft()
 Assert.eq(confirm._focus_idx, 1, "左键回取消")
 
@@ -73,8 +75,9 @@ local list = List:new{ title = "选择", items = items, on_select = function(v) 
 list:show()
 list:paintTo(Kit.canvas(), 0, 0)
 Assert.not_nil(list._focus_list, "列表绘制后收集到行")
--- 一路下键走到末行，中心键选中它
-for _step = 1, #list._focus_list do list:onFocusDown() end
+-- 下键走到末行（n-1 步；再按会环绕回首行）
+for _step = 1, #list._focus_list - 1 do list:onFocusDown() end
+Assert.eq(list._focus_idx, #list._focus_list, "走到末行")
 tap(list)
 Assert.eq(picked, 5, "短按选中末项")
 

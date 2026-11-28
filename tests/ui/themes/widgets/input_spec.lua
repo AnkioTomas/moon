@@ -97,6 +97,12 @@ b.kb = false
 dialog:onSwitchFocus(b)
 Assert.is_true(b.kb)
 Assert.eq(dialog.focus_idx, 2)
+-- 纯按键设备：字段框也是焦点项，中心键激活即切到该字段（触屏点按仍归 InputText）。
+require("ui.focus").activate(dialog.frames[1])
+Assert.eq(dialog.focus_idx, 1)
+Assert.is_true(a.focused)
+require("ui.focus").activate(dialog.frames[2])
+Assert.eq(dialog.focus_idx, 2)
 
 -- 点面板外：键盘开着先收键盘不关窗；再点才等同取消。
 local closed = #Kit.closed
