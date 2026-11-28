@@ -3,7 +3,8 @@
 
 - `listLocalAsync(cb)`：只扫描本地字体（用户 = $DATA/fonts 根目录，本地 = 子目录，系统 = FontList 其余路径），零联网。
 - `listOnlineAsync(cb, opts)`：从 moon-store 拉取在线字体目录（含分类与名称预览图），经 http.Cache 持久化 24 小时；非强制刷新时用 stale-while-revalidate（过期旧缓存先显示、后台刷新），失败回落旧缓存。
-- `downloadToUserAsync(item, on_progress, cb)`：直接把在线 TTF 下载到 `$DATA/fonts/<filename>`（先落 `.dl`，子进程校验 SFNT 魔数并按需补齐空格后原子改名）。
+- `downloadToUserAsync(item, on_progress, cb)`：直接把在线 TTF 下载到 `$DATA/fonts/<filename>`（先落 `.dl`，再经 `installAsync` 装入）。
+- `installAsync(src, filename, cb)`：子进程校验 SFNT 魔数并按需补齐空格后原子改名进 `$DATA/fonts`（下载与远程管理上传共用）。
 
 @module koplugin.book.ui.fonts.catalog
 --]]
@@ -99,7 +100,7 @@ local function isOnlineKind(kind)
 end
 
 --- 计算在线字体下载到本地用户字体目录（$DATA/fonts）的安全文件名。
----@param item MoonFontItem|table
+---@param item { id?: string, filename?: string }
 ---@return string|nil
 function Catalog.targetFilename(item)
     if type(item) ~= "table" then return nil end
@@ -115,7 +116,7 @@ function Catalog.targetFilename(item)
 end
 
 --- 在线字体对应的本地用户字体完整路径。
----@param item MoonFontItem|table
+---@param item { id?: string, filename?: string }
 ---@return string|nil
 function Catalog.userFilePath(item)
     local name = Catalog.targetFilename(item)
@@ -124,7 +125,7 @@ function Catalog.userFilePath(item)
 end
 
 --- 在线字体是否已经下载到本地用户字体目录。
----@param item MoonFontItem|table
+---@param item { id?: string, filename?: string }
 ---@return boolean
 function Catalog.isDownloadedToUser(item)
     local path = Catalog.userFilePath(item)
@@ -357,6 +358,40 @@ local function installDownloadedFont(dl_path, dest)
     return nil
 end
 
+--- 把本地字体文件（下载或上传的临时文件）装进用户字体目录 $DATA/fonts/<filename>。
+--- src 所有权移交，成败都不保留。成功 cb(true, filename)；失败 cb(nil, err)。
+---@param src string
+---@param filename string 已经过 targetFilename 收口的文件名
+---@param cb fun(ok: boolean|nil, detail: string|nil)
+---@return { cancel: fun() }
+function Catalog.installAsync(src, filename, cb)
+    local dest = Fonts.userFontPath(filename)
+    if not dest then
+        os.remove(src)
+        cb(nil, _("无效字体项"))
+        return { cancel = function() end }
+    end
+    local cancelled = false
+    local function done(install_err)
+        if cancelled then return end
+        if install_err or not Fonts.isFile(dest) then
+            logger.warn("book.font install failed", filename, dest, install_err)
+            logger.flushSync()
+            return cb(nil, _("字体安装失败"))
+        end
+        Catalog.invalidateLocalScan()
+        logger.info("book.font installed", filename, dest)
+        logger.flushSync()
+        cb(true, filename)
+    end
+    local job = Job.run(function() return installDownloadedFont(src, dest) end,
+        { name = "font.install", kind = "medium", on_done = done, on_failed = done })
+    return { cancel = function()
+        cancelled = true
+        job:cancel()
+    end }
+end
+
 --- 下载在线字体到本地用户字体目录（$DATA/fonts/<filename>）。
 --- 成功回调 cb(true, filename)；失败回调 cb(nil, err)。
 ---@param item MoonFontItem
@@ -407,25 +442,12 @@ function Catalog.downloadToUserAsync(item, on_progress, cb)
         if dl_file then dl_file:close() end
         logger.info("book.font download done", item.id, "dl=" .. dl_path, "bytes=" .. tostring(dl_bytes or ""))
         logger.flushSync()
-        local function done(install_err)
-            if cancelled then return end
-            if install_err or not Fonts.isFile(dest) then
-                logger.warn("book.font install failed", item.id, dest, install_err)
-                logger.flushSync()
-                return cb(nil, _("字体安装失败"))
-            end
-            Catalog.invalidateLocalScan()
-            logger.info("book.font installed", item.id, dest)
-            logger.flushSync()
-            cb(true, filename)
-        end
-        install_job = Job.run(function() return installDownloadedFont(dl_path, dest) end,
-            { name = "font.install", kind = "medium", on_done = done, on_failed = done })
+        install_job = Catalog.installAsync(dl_path, filename, cb)
     end)
     return { cancel = function()
         cancelled = true
         download_job.cancel()
-        if install_job then install_job:cancel() end
+        if install_job then install_job.cancel() end
     end }
 end
 

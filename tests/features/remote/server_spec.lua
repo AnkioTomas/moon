@@ -635,6 +635,28 @@ do
     drain(serve(c_priv, handlers))
     Assert.eq((parseResponse(c_priv:output())), 401)
     Assert.len(ext_calls, 1)
+
+    -- 扩展接口 upload 动作：原始文件体流式落临时文件，handle 拿到 query + temp
+    local got
+    Ext.add("web.routes", {
+        name = "updemo",
+        upload = { put = 1024 },
+        handle = function(_method, _action, params, cb)
+            local f = io.open(params.temp, "rb")
+            got = { name = params.name, body = f and f:read("*a") }
+            if f then f:close() end
+            os.remove(params.temp)
+            cb(200, { ok = true })
+        end,
+    })
+    local c_up = newClient({ "POST /api/updemo/put?name=a.ttf HTTP/1.1\r\nContent-Length: 5\r\n\r\nFONT!" })
+    drain(serve(c_up, handlers))
+    Assert.eq((parseResponse(c_up:output())), 200)
+    Assert.eq(got.name, "a.ttf")
+    Assert.eq(got.body, "FONT!", "文件体原样落盘交给提供者")
+    local c_big = newClient({ "POST /api/updemo/put?name=b.ttf HTTP/1.1\r\nContent-Length: 4096\r\n\r\n" })
+    drain(serve(c_big, handlers))
+    Assert.eq((parseResponse(c_big:output())), 413, "超过登记的上限")
     Ext.reset()
 end
 

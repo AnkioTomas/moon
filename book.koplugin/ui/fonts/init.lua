@@ -13,6 +13,7 @@
   FontList 其余路径                 系统字库（basename == id）
 
 列表与下载在 `ui.fonts.catalog`，应用到阅读文档在 `ui.fonts.reader`。
+远程管理的字体页（上传 / 列表 / 删除）在 `ui.fonts.remote`，本模块加载时登记 `web.routes`。
 
 @module koplugin.book.ui.fonts
 --]]
@@ -743,5 +744,20 @@ function Fonts.onCreate(ui)
     if not _defaults then Fonts.applyCurrent() end
     if ui and ui.document then require("ui.fonts.mixed").install(ui.document) end
 end
+
+require("utils.extension").add("web.routes", {
+    name = "fonts",
+    dir = (debug.getinfo(1, "S").source:match("^@(.+)/[^/]+$") or ".") .. "/web",
+    assets = { "fonts.html", "fonts.js" },
+    page = {
+        href = "/fonts.html", title = "字体", title_long = "字体管理", tile = "tile-blue",
+        desc = "上传字体到阅读器，查看和删除已装的字体。",
+        icon = "M9.93 13.5h4.14L12 7.98zM20 2H4c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-4.05 16.5-1.14-3H9.17l-1.12 3H5.96l5.11-13h1.86l5.11 13h-2.09z",
+    },
+    l10n = "ui.fonts.l10n.web",
+    -- 常见中文字体 10～30MB，再大 Kindle 装不动
+    upload = { upload = 64 * 1024 * 1024 },
+    handle = function(method, action, params, cb) require("ui.fonts.remote").handle(method, action, params, cb) end,
+})
 
 return Fonts

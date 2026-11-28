@@ -136,6 +136,18 @@ package.loaded["ui.fonts.catalog"] = nil
 local Catalog = require("ui.fonts.catalog")
 local Fonts = require("ui.fonts")
 
+-- 字体页随 ui.fonts 加载登记进远程管理，上传动作收原始文件体
+do
+    local route
+    for _idx, item in ipairs(require("utils.extension").list("web.routes")) do
+        if item.name == "fonts" then route = item end
+    end
+    Assert.not_nil(route, "ui.fonts 登记 web.routes")
+    Assert.eq(route.page.href, "/fonts.html")
+    Assert.is_true(route.upload.upload > 0)
+    Assert.is_true(io.open(route.dir .. "/fonts.html", "rb") ~= nil, "页面文件在登记的目录里")
+end
+
 -- 1. listLocalAsync：绝不发网络，按分组返回用户/本地/系统
 local local_items, local_err
 Catalog.listLocalAsync(function(result, e) local_items, local_err = result, e end)

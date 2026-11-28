@@ -70,4 +70,28 @@ Assert.eq(calls[2], "POST:save:7")
 -- 其他方法 405
 ExtRoute.route(server, {}, "DELETE", {}, {}, item, "x")
 Assert.eq(failed[1], 405)
+
+-- upload 登记的动作收原始文件体：query 加 temp 交给 handle，回调排响应
+local got, replied, limit
+server._acceptFile = function(_self, _conn, _headers, max, commit)
+    limit = max
+    commit("/tmp/up.part", function(resp) replied = resp end)
+end
+local up = {
+    upload = { put = 99 },
+    handle = function(method, action, params, cb)
+        got = { method = method, action = action, params = params }
+        cb(422, { error = "bad" })
+        cb(200, {})
+    end,
+}
+ExtRoute.route(server, {}, "POST", {}, { name = "a.ttf" }, up, "put")
+Assert.eq(limit, 99)
+Assert.eq(got.method .. ":" .. got.action, "POST:put")
+Assert.eq(got.params.temp, "/tmp/up.part")
+Assert.eq(got.params.name, "a.ttf")
+Assert.eq(replied.code, 422, "回调只认第一次")
+accepted = nil
+ExtRoute.route(server, {}, "POST", {}, {}, up, "other")
+Assert.is_true(accepted, "没登记 upload 的动作仍读 JSON")
 Ext.reset()
