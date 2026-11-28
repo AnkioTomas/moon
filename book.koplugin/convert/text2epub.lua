@@ -33,6 +33,9 @@ local MAX_TOC_ENTRY_BYTES = 120
 local MIN_LISTING = 3
 local TOC_HEADERS = { ["目录"] = true, ["目錄"] = true, ["content"] = true, ["contents"] = true, ["table of contents"] = true }
 local INVALID_VOLUME_SUFFIX = { ["门"] = true, ["队"] = true, ["属"] = true, ["分"] = true, ["件"] = true, ["落"] = true }
+--- 「第N话/课/讲」后面紧贴汉字是话题、课程、讲解，不是章标题。
+local GLUED_MARKERS = { ["话"] = true, ["课"] = true, ["讲"] = true }
+local CHAPTER_MARKERS = { "章", "回", "节", "集", "幕", "卷", "部", "篇", "话", "课", "讲" }
 
 --- 段首的全角空格只用来识别分段，缩进交给生成的 EPUB 样式。
 ---@param raw string
@@ -52,6 +55,116 @@ local function paragraphLine(raw)
     end
 end
 
+---@param text string
+---@return number
+local function utf8len(text)
+    local count = 0
+    for _char in text:gmatch(Text.UTF8_CHAR) do
+        count = count + 1
+    end
+    return count
+end
+
+--- 句读说明这行是正文或列表项，不是章标题。字面查找，避免把多字节字符放进字符类。
+---@param text string
+---@return boolean
+local function sentence(text)
+    return text:find("。", 1, true) or text:find("！", 1, true) or text:find("？", 1, true)
+        or text:find("!", 1, true) or text:find("?", 1, true)
+        or text:find("，", 1, true) or text:find(",", 1, true)
+        or text:find("；", 1, true) or text:find(";", 1, true)
+end
+
+--- 章号和章名之间的分隔。空串表示整行就是章号。
+---@param tail string
+---@return string|nil
+local function splitTitle(tail)
+    if tail == "" then return "" end
+    local rest = tail:match("^%s+(.*)$")
+    if rest then return rest end
+    for _idx, sep in ipairs({ "：", ":", "·", "—", "-", "～", "、", "．", "." }) do
+        if tail:sub(1, #sep) == sep then return tail:sub(#sep + 1) end
+    end
+    return nil
+end
+
+--- 括号序号：（一）/ (1) / 【IV】。四位及以上的数字（（1970））是年份，不是章号。
+---@param line string
+---@return string|nil
+local function bracketTitle(line)
+    local inner, rest
+    for _idx, pair in ipairs({ { "（", "）" }, { "(", ")" }, { "【", "】" } }) do
+        local open, close = pair[1], pair[2]
+        if line:sub(1, #open) == open then
+            local stop = line:find(close, #open + 1, true)
+            if stop then
+                inner = line:sub(#open + 1, stop - 1):gsub("%s+", "")
+                rest = line:sub(stop + #close):match("^%s*(.*)$")
+                break
+            end
+        end
+    end
+    if not inner or not rest then return nil end
+    local short = (inner:match("^[0-9]+$") and #inner <= 3)
+        or (inner:match("^[IVXLCDMivxlcdm]+$") and #inner <= 8)
+        or (not inner:match("%d") and Hierarchy.isNumberToken(inner) and utf8len(inner) <= 6)
+    if not short or sentence(rest) or utf8len(rest) > 40 then return nil end
+    return line
+end
+
+local CHINESE_ENUM = "零〇一二三四五六七八九十百千两"
+
+--- 「1. 标题」「一、标题」。带句读的是列表或正文，不切章。
+---@param line string
+---@return string|nil
+local function enumTitle(line)
+    local title = line:match("^[0-9][0-9]?[0-9]?%.(.+)$")
+        or line:match("^[0-9][0-9]?[0-9]?．(.+)$")
+        or line:match("^[0-9][0-9]?[0-9]?、(.+)$")
+    if not title then
+        local rest, taken = line, 0
+        while taken < 6 do
+            local char = rest:match("^" .. Text.UTF8_CHAR)
+            if not char or not CHINESE_ENUM:find(char, 1, true) then break end
+            rest = rest:sub(#char + 1)
+            taken = taken + 1
+        end
+        if taken > 0 and rest:sub(1, #"、") == "、" then
+            title = rest:sub(#"、" + 1)
+        end
+    end
+    if not title then return nil end
+    title = title:match("^%s*(.*)$")
+    if title == "" or sentence(title) or utf8len(title) > 24 then return nil end
+    return line
+end
+
+--- 制作方水印和站点广告。只认整行，正文里顺带提到这些词的句子留下。
+---@param line string
+---@return boolean
+local function adLine(line)
+    if utf8len(line) <= 80 and line:find("本书由", 1, true) and line:find("制作", 1, true) then
+        return true
+    end
+    local lower = line:lower()
+    if utf8len(line) <= 80 and (lower:find("epubor", 1, true)
+        or lower:find("cnepub", 1, true) or lower:find("epubbuilder", 1, true)) then
+        return true
+    end
+    if line:find("本书由", 1, true) and line:find("整理", 1, true)
+        and (line:find("微信", 1, true) or line:find("公众号", 1, true) or line:find("QQ", 1, true)) then
+        return true
+    end
+    local bare = line
+    for _idx, token in ipairs({
+        "%s", "　", "·", "—", "%-", "_", "【", "】", "%[", "%]", "（", "）", "%(", "%)",
+    }) do
+        bare = bare:gsub(token, "")
+    end
+    return bare == "扫描版" or bare == "校对版" or bare == "精校扫描版"
+        or bare == "手机阅读" or bare == "手机用户" or bare == "更多精彩图书"
+end
+
 ---@param line string
 ---@return string|nil
 local function chapterTitle(line)
@@ -62,29 +175,67 @@ local function chapterTitle(line)
     if line:match("^[Cc][Hh][Aa][Pp][Tt][Ee][Rr]%s+[%wIVXLCDMivxlcdm]+[%s:%.%-]?.*$")
         or line:match("^[Ss][Ee][Cc][Tt][Ii][Oo][Nn]%s+[%wIVXLCDMivxlcdm]+[%s:%.%-]?.*$")
         or line:match("^[Pp][Aa][Gg][Ee]%s+%d+[%s:%.%-]?.*$")
+        or line:match("^[Pp][Aa][Rr][Tt]%s+[%dIVXLCDMivxlcdm]+[%s:%.%-]?.*$")
+        or line:match("^[Bb][Oo][Oo][Kk]%s+[%dIVXLCDMivxlcdm]+[%s:%.%-]?.*$")
+        or line:match("^[Vv][Oo][Ll][Uu][Mm][Ee]%s+[%dIVXLCDMivxlcdm]+[%s:%.%-]?.*$")
+        or line:match("^[Aa][Cc][Tt]%s+[%dIVXLCDMivxlcdm]+[%s:%.%-]?.*$")
     then
         return line
     end
 
     if line:sub(1, 3) == "第" then
-        for _idx, marker in ipairs({ "章", "回", "节", "集", "幕", "卷", "部", "篇" }) do
+        for _idx, marker in ipairs(CHAPTER_MARKERS) do
             local number, suffix = line:match("^第%s*(.-)%s*" .. marker .. "(.*)$")
             if number and Hierarchy.isNumberToken(number) then
                 -- “第一部门/部队”是正文，不是“第一部”章节。
-                if marker ~= "部" or not INVALID_VOLUME_SUFFIX[suffix:sub(1, 3)]
-                then
+                local volume_word = marker == "部" and INVALID_VOLUME_SUFFIX[suffix:sub(1, 3)]
+                -- 「第一话题 / 课程 / 讲解」紧贴着，不是「第一话」。
+                local glued = GLUED_MARKERS[marker] and splitTitle(suffix) == nil
+                if not volume_word and not glued then
                     return line
                 end
             end
         end
     end
 
+    for _idx, name in ipairs({ "上卷", "中卷", "下卷", "前卷", "后卷", "後卷" }) do
+        if line == name then return line end
+        if line:sub(1, #name) == name then
+            local rest = splitTitle(line:sub(#name + 1))
+            if rest and rest ~= "" and not sentence(rest) and utf8len(rest) <= 40 then
+                return line
+            end
+        end
+    end
+    if line:sub(1, #"卷") == "卷" then
+        local rest, taken = line:sub(#"卷" + 1):match("^%s*(.*)$"), 0
+        local body = rest
+        while taken < 6 do
+            local char = body:match("^" .. Text.UTF8_CHAR)
+            if not char or not (char:match("^[0-9]$") or CHINESE_ENUM:find(char, 1, true)) then break end
+            body = body:sub(#char + 1)
+            taken = taken + 1
+        end
+        if taken > 0 and not sentence(line) and splitTitle(body) ~= nil then
+            return line
+        end
+    end
+
+    local bracket = bracketTitle(line)
+    if bracket then return bracket end
+    local enum = enumTitle(line)
+    if enum then return enum end
+
+    local lower = line:lower()
     for _index, title in ipairs({
         "序章", "序言", "前言", "楔子", "引子", "尾声", "后记", "番外", "终章", "最终章", "完本感言",
+        "译者序", "译后记", "附录", "致谢", "引言", "序幕", "大结局", "外传", "出版说明",
+        "prologue", "epilogue", "interlude",
     }) do
-        if line == title
-            or line:match("^" .. title .. "[%s:%-].+$")
-            or line:match("^" .. title .. "：.+$")
+        local head = title:match("^[%a]") and lower or line
+        if head == title
+            or head:match("^" .. title .. "[%s:%-].+$")
+            or head:match("^" .. title .. "：.+$")
         then
             return line
         end
@@ -462,6 +613,8 @@ function Text2Epub.parse(text, opts, progress)
             -- 内嵌目录的表头：条目已由 dropTocEchoes 去掉，单留表头没有意义
         elseif heading and current and heading == current.title then
             -- 与本章标题相同的行是 PDF 每页的页眉，不另起一章
+        elseif line ~= "" and adLine(line) then
+            -- 制作方水印、站点广告，不进正文
         elseif heading then
             startSection(heading)
         elseif current then

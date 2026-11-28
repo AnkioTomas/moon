@@ -168,6 +168,51 @@ do
     Assert.is_nil(Text2Epub.chapterTitle("第一部门负责审批"))
     Assert.is_nil(Text2Epub.chapterTitle("第二天傍晚，我来到夜总会"))
     Assert.is_nil(Text2Epub.chapterTitle("这只是普通正文"))
+    Assert.not_nil(Text2Epub.chapterTitle("第一话 开端"))
+    Assert.not_nil(Text2Epub.chapterTitle("第十课"))
+    Assert.not_nil(Text2Epub.chapterTitle("第三讲：绪论"))
+    Assert.is_nil(Text2Epub.chapterTitle("第一话题是天气"))
+    Assert.is_nil(Text2Epub.chapterTitle("第一课程表"))
+    Assert.not_nil(Text2Epub.chapterTitle("上卷"))
+    Assert.not_nil(Text2Epub.chapterTitle("上卷 风起"))
+    Assert.is_nil(Text2Epub.chapterTitle("上卷的人很多"))
+    Assert.not_nil(Text2Epub.chapterTitle("卷十二 风起"))
+    Assert.is_nil(Text2Epub.chapterTitle("卷十二开始下雨了"))
+    Assert.not_nil(Text2Epub.chapterTitle("（一）雪夜"))
+    Assert.not_nil(Text2Epub.chapterTitle("(12) Return"))
+    Assert.is_nil(Text2Epub.chapterTitle("（1970）双剑交锋（1）"))
+    Assert.is_nil(Text2Epub.chapterTitle("（一）他推开门，看见了雪。"))
+    Assert.not_nil(Text2Epub.chapterTitle("1. 风起"))
+    Assert.not_nil(Text2Epub.chapterTitle("一、归来"))
+    Assert.is_nil(Text2Epub.chapterTitle("1. 他推开门，看见了雪。"))
+    Assert.not_nil(Text2Epub.chapterTitle("Part 2: The Road"))
+    Assert.not_nil(Text2Epub.chapterTitle("Volume IV"))
+    Assert.is_nil(Text2Epub.chapterTitle("Part of the plan"))
+    Assert.not_nil(Text2Epub.chapterTitle("Prologue"))
+    Assert.not_nil(Text2Epub.chapterTitle("译者序"))
+    Assert.not_nil(Text2Epub.chapterTitle("附录：地图"))
+end
+
+-- 没有目录时，话 / 括号序号 / 枚举标题能切开；水印和广告行不进正文
+do
+    local book = Text2Epub.parse(table.concat({
+        "第一话 开端",
+        "春天。",
+        "本书由某某制作",
+        "（二）雪夜",
+        "他把扫描版放在桌上。",
+        "epubor",
+        "【精校扫描版】",
+        "1. 归来",
+        "北戴河。",
+    }, "\n"), { title = "测试" })
+    local titles = {}
+    for _idx, chapter in ipairs(book.chapters) do titles[#titles + 1] = chapter.title end
+    Assert.eq(table.concat(titles, "|"), "第一话 开端|（二）雪夜|1. 归来")
+    Assert.is_true(book.chapters[1].html:find("本书由", 1, true) == nil)
+    Assert.is_true(book.chapters[2].html:find("<p>他把扫描版放在桌上。</p>", 1, true) ~= nil)
+    Assert.is_true(book.chapters[2].html:find("epubor", 1, true) == nil)
+    Assert.is_true(book.chapters[2].html:find("精校扫描版", 1, true) == nil)
 end
 
 -- 带装饰符的章节标题应去掉装饰后写入目录。
