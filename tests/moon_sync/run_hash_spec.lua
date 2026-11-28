@@ -10,7 +10,11 @@ package.preload["json"] = function()
     return { encode = JSON.encode, decode = JSON.decode }
 end
 package.loaded["json"] = nil
-package.loaded["moon_sync"] = { syncFonts = function() return false end }
+package.loaded["moon_sync"] = {
+    syncFonts = function() return false end,
+    syncCredentials = function() return false end,
+    credentialIds = function() return {} end,
+}
 
 local Fs = require("utils.fs")
 local Paths = require("utils.paths")

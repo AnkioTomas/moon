@@ -127,6 +127,22 @@ function MoonSync.syncExtra()
     return MoonSync.config().sync_extra == true
 end
 
+--- 登录凭证：secrets/ 和账号类源 / 书城的 settings/<id>.lua。默认关：多台设备共用一份登录态，书源可能互相踢下线。
+---@return boolean
+function MoonSync.syncCredentials()
+    return MoonSync.config().sync_credentials == true
+end
+
+--- 配置里存着登录凭证的 id：书城和有账号的书源。本地书库、Kindle 书库没有账号，照常同步。
+---@return table<string, true>
+function MoonSync.credentialIds()
+    local ids = { zlib = true, opds = true }
+    for _idx, meta in ipairs(require("source.registry").list()) do
+        if meta.id ~= "local" and meta.id ~= "kindle" then ids[meta.id] = true end
+    end
+    return ids
+end
+
 --- 源没有对应的上行方法，这一项才交给月读同步。有方法的走源自己的云。
 --- 书架不在这里：有书架同步的源走自己的 syncBooksAsync。
 ---@param source table

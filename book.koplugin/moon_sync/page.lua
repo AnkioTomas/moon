@@ -1,5 +1,5 @@
 --[[--
-月读同步设置页。WebDAV 连接、字体和书籍附属数据开关都写 moon_sync。
+月读同步设置页。WebDAV 连接、字体、书籍附属数据和登录凭证开关都写 moon_sync。
 上传书籍在本地书源账号里。阅读数据没有开关。
 
 @module koplugin.book.moon_sync.page
@@ -144,6 +144,21 @@ function Page.sections(desktop)
                     local sync = MoonSync.config()
                     sync.sync_extra = on
                     Settings.save("moon_sync")
+                end),
+                toggleRow("key", _("同步登录凭证"), _("书源和书城的登录状态，多台设备可能互相踢下线"), function()
+                    return MoonSync.syncCredentials()
+                end, function(on)
+                    local function save()
+                        MoonSync.config().sync_credentials = on
+                        Settings.save("moon_sync")
+                        repaint(desktop)
+                    end
+                    if not on then return save() end
+                    require("ui.themes.widgets.confirm"):new{
+                        text = _("开启后，书源和书城的登录状态会经 WebDAV 同步到其它设备，后同步的会覆盖先前的登录。\n\n很多书源只认一处登录：多台设备共用同一份登录，可能互相踢下线，需要重新登录。"),
+                        ok_text = _("开启"),
+                        ok_callback = save,
+                    }:show()
                 end),
                 function(iw)
                     return Row.widget({

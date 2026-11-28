@@ -23,6 +23,18 @@ function Plan.safeRel(rel)
     return false
 end
 
+--- 这一轮不碰的文件：没勾选时的字体和登录凭证。不碰的既不上传也不下载，远端清单里原样留着。
+---@param rel string
+---@param scope { fonts: boolean, credentials: boolean, credential_ids: table<string, true> }
+---@return boolean
+function Plan.excluded(rel, scope)
+    if rel:sub(1, 6) == "fonts/" then return not scope.fonts end
+    if scope.credentials then return false end
+    if rel:sub(1, 8) == "secrets/" then return true end
+    local id = rel:match("^settings/(.+)%.lua$")
+    return id ~= nil and scope.credential_ids[id] == true
+end
+
 --- 按内容哈希和修改时间决定上传还是下载。哈希相同就不动。
 --- 只在远端有的文件下载；只在本地有的上传。时间相同但哈希不同时本地赢。
 --- trusted 为假：这份远端清单比本地见过的更旧，或是另一台设备从同一时间分出去的。

@@ -25,6 +25,19 @@ Assert.is_false(Plan.safeRel("settings/../../etc/passwd"))
 Assert.is_false(Plan.safeRel("/tmp/x"))
 Assert.is_false(Plan.safeRel("reading/kindle.json"))
 
+local off = { fonts = false, credentials = false, credential_ids = { moon = true, ["ext.wx"] = true } }
+Assert.is_true(Plan.excluded("fonts/a.ttf", off))
+Assert.is_true(Plan.excluded("secrets/marketplace.json", off))
+Assert.is_true(Plan.excluded("settings/moon.lua", off))
+Assert.is_true(Plan.excluded("settings/ext.wx.lua", off), "第三方源 id 带点")
+Assert.is_false(Plan.excluded("settings/local.lua", off), "没有账号的源照常同步")
+Assert.is_false(Plan.excluded("settings/desktop.lua", off))
+Assert.is_false(Plan.excluded("settings/moon/x.lua", off))
+local on = { fonts = true, credentials = true, credential_ids = off.credential_ids }
+Assert.is_false(Plan.excluded("fonts/a.ttf", on))
+Assert.is_false(Plan.excluded("secrets/marketplace.json", on))
+Assert.is_false(Plan.excluded("settings/moon.lua", on))
+
 local upload, download = Plan.files({
     ["settings/a.lua"] = { hash = "1", mtime = 10 },
     ["settings/b.lua"] = { hash = "2", mtime = 5 },

@@ -1,6 +1,7 @@
 --[[--
 月读同步的一轮：先跑静读天下书库同步，再传 .moon-koreader 里的设置、字体、
-每本书的自定义设置和阅读数据，最后把本机设备写进 sync.lck。
+每本书的自定义设置和阅读数据，最后把本机设备写进 sync.lck。字体和登录凭证（Plan.excluded）
+没勾选时不上传不下载，远端清单里原样保留。
 
 不占 syncing.lock。sync.lck 只记上一台写完的设备。远端比这台见过的更新，或同一时间同一台设备，
 才用远端清单覆盖本地；更旧或分叉的清单不盖本地，里面多出来的文件留在清单里。
@@ -72,7 +73,8 @@ end
 ---@param dir string
 ---@param prefix string
 ---@param out table<string, { hash: string, mtime: number, path: string }>
-local function walk(dir, prefix, out)
+---@param skip fun(rel: string): boolean
+local function walk(dir, prefix, out, skip)
     for _idx, name in ipairs(Fs.list(dir)) do
         if not name:find("\0", 1, true) and name ~= "." and name ~= ".." then
             local path = dir .. "/" .. name
@@ -80,8 +82,8 @@ local function walk(dir, prefix, out)
             local attr = require("libs/libkoreader-lfs").attributes(path)
             local mode = attr and attr.mode
             if mode == "directory" then
-                walk(path, rel .. "/", out)
-            elseif mode == "file" and Plan.safeRel(rel) then
+                walk(path, rel .. "/", out, skip)
+            elseif mode == "file" and Plan.safeRel(rel) and not skip(rel) then
                 local hash = hashFile(path, attr)
                 if hash then
                     out[rel] = { path = path, hash = hash, mtime = attr.modification }
@@ -91,13 +93,13 @@ local function walk(dir, prefix, out)
     end
 end
 
----@param include_fonts boolean
+---@param skip fun(rel: string): boolean
 ---@return table
-local function localFiles(include_fonts)
+local function localFiles(skip)
     local out = {}
-    walk(Paths.settingsDir(), "settings/", out)
-    walk(Paths.root() .. "/secrets", "secrets/", out)
-    if include_fonts then walk(Paths.fontsDir(), "fonts/", out) end
+    walk(Paths.settingsDir(), "settings/", out, skip)
+    walk(Paths.root() .. "/secrets", "secrets/", out, skip)
+    walk(Paths.fontsDir(), "fonts/", out, skip)
     return out
 end
 
@@ -342,7 +344,12 @@ end
 ---@param cb fun(ok: boolean|nil, err: string|nil)
 function Run.payload(handle, dav, root, report, cb)
     local MoonSync = require("moon_sync")
-    local include_fonts = MoonSync.syncFonts()
+    local scope = {
+        fonts = MoonSync.syncFonts(),
+        credentials = MoonSync.syncCredentials(),
+        credential_ids = MoonSync.credentialIds(),
+    }
+    local function skip(rel) return Plan.excluded(rel, scope) end
     local manifest_path = root .. "/" .. ROOT_NAME .. "/manifest.json"
     local function syncManifest(trusted)
         handle.trusted = trusted
@@ -363,15 +370,12 @@ function Run.payload(handle, dav, root, report, cb)
                 end
             end
         end
-        -- 没勾选字体时，字体文件留在远端清单里，这轮不下载也不覆盖。
-        local planned_remote = remote_map
-        if not include_fonts then
-            planned_remote = {}
-            for rel, meta in pairs(remote_map) do
-                if rel:sub(1, 6) ~= "fonts/" then planned_remote[rel] = meta end
-            end
+        -- 没勾选的字体、登录凭证留在远端清单里，这轮不下载也不覆盖。
+        local planned_remote = {}
+        for rel, meta in pairs(remote_map) do
+            if not skip(rel) then planned_remote[rel] = meta end
         end
-        local local_map = localFiles(include_fonts)
+        local local_map = localFiles(skip)
         local upload, download = Plan.files(local_map, planned_remote, trusted)
         handle.job = series(download, function(rel, next_item)
             local path = localPath(rel)
@@ -411,20 +415,12 @@ function Run.payload(handle, dav, root, report, cb)
             end, function(uploaded, upload_err)
                 if handle.cancelled then return end
                 if not uploaded then return cb(nil, upload_err) end
-                local fresh = localFiles(include_fonts)
                 local files = {}
-                if not trusted then
-                    for rel, meta in pairs(remote_map) do
-                        files[rel] = { hash = meta.hash, mtime = meta.mtime }
-                    end
+                for rel, meta in pairs(remote_map) do
+                    if not trusted or skip(rel) then files[rel] = { hash = meta.hash, mtime = meta.mtime } end
                 end
-                for rel, file in pairs(fresh) do
+                for rel, file in pairs(localFiles(skip)) do
                     files[rel] = { hash = file.hash, mtime = file.mtime }
-                end
-                if trusted and not include_fonts then
-                    for rel, meta in pairs(remote_map) do
-                        if rel:sub(1, 6) == "fonts/" then files[rel] = { hash = meta.hash, mtime = meta.mtime } end
-                    end
                 end
                 handle.job = putText(dav, manifest_path, require("json").encode({ files = files }), function(put_ok, put_err)
                     if handle.cancelled then return end

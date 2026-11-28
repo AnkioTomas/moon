@@ -11,6 +11,7 @@ return {
     defaults = {
         sync_fonts = false,
         sync_extra = true,
+        sync_credentials = false,
     },
     keys = { "webdav_url", "webdav_username", "webdav_password", "webdav_path" },
     adopt_sources = { "local" },
