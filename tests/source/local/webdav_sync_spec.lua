@@ -61,9 +61,10 @@ function BookDB.upsertRemote(row)
     if row.deleted ~= nil then cur.deleted = row.deleted end
     return true
 end
-function BookDB.reconcile(_, rows)
-    for _, b in pairs(books) do
-        if b.deleted == 0 and b.sync_status == 1 then b.deleted = 1 end
+function BookDB.reconcile(_, rows, opts)
+    local prefix = opts and opts.prefix or ""
+    for id, b in pairs(books) do
+        if b.deleted == 0 and b.sync_status == 1 and id:sub(1, #prefix) == prefix then b.deleted = 1 end
     end
     for _, row in ipairs(rows) do
         local r = copy(row)
@@ -2083,6 +2084,108 @@ do
     books = {}
 end
 
+-- 关了上传、先前纯本地扫盘确认过的书（绝对路径身份、已同步）：书目对账只管 webdav://，本地书不下架；
+-- 早先版本已被误下架的（deleted=1、已同步、文件还在书库里）同步时重新上架，不重复入库、不标脏。
+do
+    local Settings = require("utils.settings")
+    local L = require("support.config").dir() .. "/webdav-scenario-no-upload-keep"
+    Paths.ensureDir(L)
+    for _idx, name in ipairs({ "旧书.epub", "误删.epub" }) do
+        local f = assert(io.open(L .. "/" .. name, "wb"))
+        f:write(name)
+        f:close()
+    end
+    books[L .. "/旧书.epub"] = { stable_id = L .. "/旧书.epub", title = "旧书", path = L .. "/旧书.epub",
+        deleted = 0, sync_status = 1 }
+    books[L .. "/误删.epub"] = { stable_id = L .. "/误删.epub", title = "误删", path = L .. "/误删.epub",
+        deleted = 1, sync_status = 1 }
+    local cfg = Settings.getSource("local")
+    cfg.webdav_upload_local = false
+    Settings.saveSource("local", cfg)
+    local dav = fakeDav()
+    dav:put(ROOT .. "/已有.epub", "x")
+    putSync(dav, { { filename = "已有.epub", bookName = "已有" } })
+    indexed = {}
+    for _idx, refresh in ipairs({ false, true }) do
+        local c = deviceClient(dav, "A", L)
+        local done
+        c:scanWebdavAsync(function(ok) done = ok end, { refresh = refresh })
+        Stubs.flush()
+        Assert.is_true(done)
+        Assert.eq(books[L .. "/旧书.epub"].deleted, 0, "本地书不被书目下架")
+        Assert.eq(books[L .. "/误删.epub"].deleted, 0, "误下架的本地书重新上架")
+        Assert.eq(books[L .. "/误删.epub"].sync_status, 1, "恢复不标脏")
+        Assert.eq(books["webdav://已有.epub"].deleted, 0)
+    end
+    Assert.len(indexed, 0, "已登记的书不重复入库")
+    Assert.is_nil(dav.files[ROOT .. "/旧书.epub"], "不上传")
+    cfg.webdav_upload_local = nil
+    Settings.saveSource("local", cfg)
+    os.remove(L .. "/旧书.epub")
+    os.remove(L .. "/误删.epub")
+    books = {}
+end
+
+-- 没上传的本地书（书库目录内的绝对路径身份）也同步进度和笔记：按书库内相对路径寻址，
+-- 上传收编成 webdav:// 后读写同一份边车。书库目录外、越界路径、没配 WebDAV 的仍没有远端：直接成功、不发请求。
+do
+    local L = require("support.config").dir() .. "/webdav-scenario-sidecar"
+    Paths.ensureDir(L .. "/分类")
+    local dav = fakeDav()
+    local c = deviceClient(dav, "A", L)
+    local id = L .. "/分类/本地.epub"
+    books[id] = { stable_id = id, title = "本地", path = id, deleted = 0, sync_status = 1 }
+
+    local ok, pos
+    c:putProgressAsync(id, { updated_at = 1700000123, chapter_idx = 4, fraction = 0.4567 }, function(v) ok = v end)
+    Stubs.flush()
+    Assert.is_true(ok)
+    Assert.eq(dav.files[ROOT .. "/.Moon+/Cache/本地.epub.po"].data, "1700000123000*4:45.7%")
+    c:getProgressAsync("webdav://分类/本地.epub", function(p) pos = p end)
+    Stubs.flush()
+    Assert.eq(pos.chapter_idx, 4, "上传后同一份进度")
+    pos = nil
+    c:getProgressAsync(id, function(p) pos = p end)
+    Stubs.flush()
+    Assert.eq(pos.chapter_idx, 4)
+
+    local pushed, pulled, meta
+    c:pushNotesAsync(id, { { page = "/body/p[1]", text = "划线", datetime = "2026-01-01 10:00:00" } },
+        function(v) pushed = v end)
+    Stubs.flush()
+    Assert.eq(type(pushed), "table")
+    Assert.len(Json.decode(dav.files[ROOT .. "/.Moon+/Notes/本地.epub.json"].data)["dev-A"], 1)
+    c:pullNotesAsync(id, function(a, _e, m) pulled, meta = a, m end)
+    Stubs.flush()
+    Assert.len(pulled, 1)
+    Assert.is_true(meta.authoritative)
+
+    local before = 0
+    for _path in pairs(dav.files) do before = before + 1 end
+    local no_remote = { "/elsewhere/外面.epub", L .. "/../越界.epub", L .. "x/前缀相同.epub" }
+    for _idx, other in ipairs(no_remote) do
+        ok, pushed, pos, meta = nil, nil, nil, nil
+        c:putProgressAsync(other, { updated_at = 1, chapter_idx = 1, fraction = 0.1 }, function(v) ok = v end)
+        c:pushNotesAsync(other, {}, function(v) pushed = v end)
+        c:getProgressAsync(other, function(p, _e, m) pos, meta = p, m end)
+        Stubs.flush()
+        Assert.is_true(ok, other)
+        Assert.eq(type(pushed), "table", other)
+        Assert.is_nil(pos, other)
+        Assert.is_true(meta.empty, other)
+    end
+    local after = 0
+    for _path in pairs(dav.files) do after = after + 1 end
+    Assert.eq(after, before, "没有远端的书不写任何文件")
+
+    local plain = Client.new({ path = L })
+    ok = nil
+    plain:putProgressAsync(id, { updated_at = 1, chapter_idx = 1, fraction = 0.1 }, function(v) ok = v end)
+    Stubs.flush()
+    Assert.is_true(ok, "没配 WebDAV：纯本地书没有远端")
+    books = {}
+end
+
 -- 场景 2：手动编辑 / 刮削。先写本地库（立即生效），再经 book_meta_changed 立即上行书目与封面；
 -- 离线没推成保留脏行，联网推脏补上；另一台设备日常同步拿到新元数据。
 do
@@ -2291,4 +2394,24 @@ do
     Assert.is_nil(dav.files[progress_path])
     Assert.is_nil(books[id])
     books, progress = {}, {}
+end
+
+-- Legado：书库目录里还没上传的书，进度文件名也用它自己的书名_作者（上传收编后不换文件）。
+do
+    local legado = require("source.local.layout").get("legado")
+    local L = require("support.config").dir() .. "/webdav-scenario-legado-local"
+    Paths.ensureDir(L)
+    local dav = fakeDav()
+    local c = Client.new({ webdav_url = "https://dav.example", webdav_sync_style = "legado", path = L })
+    c.dav = dav
+    local id = L .. "/凡人.txt"
+    books[id] = { stable_id = id, title = "凡人修仙传", authors = "忘语", path = id, deleted = 0, sync_status = 1 }
+    local ok
+    c:putProgressAsync(id, { updated_at = 1700000400, chapter_idx = 2, fraction = 0.1 }, function(v) ok = v end)
+    Stubs.flush()
+    Assert.is_true(ok)
+    local body = Json.decode(dav.files[ROOT .. "/bookProgress/" .. legado.progress_filename("凡人修仙传", "忘语")].data)
+    Assert.eq(body.name, "凡人修仙传")
+    Assert.eq(body.author, "忘语")
+    books = {}
 end

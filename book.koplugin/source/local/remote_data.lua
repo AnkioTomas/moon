@@ -1,6 +1,7 @@
 --[[--
 本地源：WebDAV 下的进度、统计、笔记文件读写。
-非 webdav:// 身份（纯本地书）没有远端，推送直接成功、拉取为空。
+进度与笔记：WebDAV 书按相对路径寻址；本地书库目录里还没上传的书（绝对路径身份）按它在书库里的相对路径寻址，
+上传后收编成同一个 webdav:// 身份、读写的还是同一份边车。书库目录外的书没有远端，推送直接成功、拉取为空。
 函数首参即 LocalClient，由 source.local.client 装配为方法。
 进度的路径和编码在 source.local.layout。笔记和统计仍在 .Moon+/，布局不认它们。
 
@@ -16,8 +17,23 @@ local eachAsync, fetchText, putText = Common.eachAsync, Common.fetchText, Common
 local md5 = require("ffi/sha2").md5
 local remoteStableId, remoteRelativePath = Common.remoteStableId, Common.remoteRelativePath
 local moonPath, notesRemotePath = Common.moonPath, Common.notesRemotePath
+local localRoot, safeRel = Common.localRoot, Common.safeRel
 
 local RemoteData = {}
+
+--- 进度 / 笔记边车用的相对路径：WebDAV 书取 webdav:// 之后；配了 WebDAV 时，本地书库目录里的书取去掉书库根的部分
+--- （与上传、收编用的相对路径一致）。书库目录外的书为 nil：没有远端。
+---@param self LocalClient
+---@param stable_id string
+---@return string|nil
+local function sidecarRel(self, stable_id)
+    local rel = remoteRelativePath(stable_id)
+    if rel or not self:isWebdav() then return rel end
+    local root = localRoot(self)
+    if not root or stable_id:sub(1, #root + 1) ~= root .. "/" then return nil end
+    rel = stable_id:sub(#root + 2)
+    return safeRel(rel) and rel or nil
+end
 
 --- 拉取单本进度（开书时由 book.progress 调用，冲突弹窗在那边）。
 ---@param stable_id string
@@ -25,7 +41,7 @@ local RemoteData = {}
 ---@return { cancel: fun() }|nil
 ---@param self LocalClient
 function RemoteData.getProgressAsync(self, stable_id, cb)
-    local rel = remoteRelativePath(stable_id)
+    local rel = sidecarRel(self, stable_id)
     if not rel then return defer(cb, nil, nil, { empty = true }) end
     local cancelled, active = false, nil
     local layout = self:layout()
@@ -45,14 +61,14 @@ function RemoteData.getProgressAsync(self, stable_id, cb)
     end }
 end
 
---- 推送单本进度（关书 / 网络恢复时由 book.progress 推脏行）。非 webdav:// 身份没有远端，直接成功。
+--- 推送单本进度（关书 / 网络恢复时由 book.progress 推脏行）。书库目录外的书没有远端，直接成功。
 ---@param stable_id string
 ---@param pos ProgressPosition
 ---@param cb fun(ok: boolean|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 ---@param self LocalClient
 function RemoteData.putProgressAsync(self, stable_id, pos, cb)
-    local rel = remoteRelativePath(stable_id)
+    local rel = sidecarRel(self, stable_id)
     if not rel then return defer(cb, true) end
     local cancelled, active = false, nil
     local layout = self:layout()
@@ -634,14 +650,14 @@ local function posKey(pos)
 end
 
 --- 上传本设备这本书的完整注解快照；别的设备的快照原样保留（语义同 book 服务端 annotations 接口）。
---- 非 webdav:// 身份没有远端，直接成功。
+--- 书库目录外的书没有远端，直接成功。
 ---@param stable_id string
 ---@param annotations table[]
 ---@param cb fun(value: table|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 ---@param self LocalClient
 function RemoteData.pushNotesAsync(self, stable_id, annotations, cb)
-    local rel = remoteRelativePath(stable_id)
+    local rel = sidecarRel(self, stable_id)
     if not rel then return defer(cb, {}) end
     local JSON = require("json")
     local device_id = require("utils.device_id").ensure()
@@ -670,7 +686,7 @@ end
 ---@return { cancel: fun() }|nil
 ---@param self LocalClient
 function RemoteData.pullNotesAsync(self, stable_id, cb)
-    local rel = remoteRelativePath(stable_id)
+    local rel = sidecarRel(self, stable_id)
     if not rel then return defer(cb, {}) end
     return readNotes(self, rel, function(devices, err, missing)
         if not devices then return cb(nil, err) end

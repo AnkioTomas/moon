@@ -27,8 +27,12 @@ local function progress_path(layout, client, rel)
     return layout:progress_dir(client) .. "/" .. layout:progress_file(client, rel)
 end
 
-local function bookNameAuthor(rel)
-    local row = require("book.books_db").get(SOURCE_ID, Common.remoteStableId(rel))
+--- 书库行：WebDAV 身份，或本地书库目录里还没上传的同一本（绝对路径身份），两者进度文件名必须一致。
+---@param client LocalClient
+---@param rel string
+local function bookNameAuthor(client, rel)
+    local BookDB, root = require("book.books_db"), Common.localRoot(client)
+    local row = BookDB.get(SOURCE_ID, Common.remoteStableId(rel)) or root and BookDB.get(SOURCE_ID, root .. "/" .. rel)
     local name = (row and Common.field(row.title)) or Common.stem(rel)
     local author = row and type(row.authors) == "string" and row.authors or ""
     local path = row and type(row.path) == "string" and row.path or nil
@@ -283,12 +287,12 @@ local legado = {
     progress_dir = function(_layout, client)
         return client:webdavPath() .. "/bookProgress"
     end,
-    progress_file = function(_layout, _client, rel)
-        local name, author = bookNameAuthor(rel)
+    progress_file = function(_layout, client, rel)
+        local name, author = bookNameAuthor(client, rel)
         return legadoFileName(name, author)
     end,
-    encode = function(_layout, _client, rel, pos)
-        local name, author, path = bookNameAuthor(rel)
+    encode = function(_layout, client, rel, pos)
+        local name, author, path = bookNameAuthor(client, rel)
         return legadoEncode(pos, name, author, epubToc(path).shift)
     end,
     decode = function(_layout, raw, path)
