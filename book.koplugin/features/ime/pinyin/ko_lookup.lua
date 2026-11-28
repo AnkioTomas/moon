@@ -15,26 +15,45 @@ local M = {
     _map = nil,
     _sorted = nil,
     _tried = false,
+    _path = nil,
 }
 
---- 相对 KOReader 根目录的码表；与 zh_CN_keyboard 同一路径约定。
+--- 找到码表文件路径；只做存在性检查，不加载进内存（K3 只有约 128MB，整表 dofile 会卡死）。
+---@return string|nil
+local function dataPath()
+    if M._path ~= nil then return M._path ~= false and M._path or nil end
+    local function ok(path)
+        local f = io.open(path, "r")
+        if f then f:close() return true end
+    end
+    if ok(DATA) then
+        M._path = DATA
+        return DATA
+    end
+    for path in package.path:gmatch("[^;]+") do
+        local root = path:match("^(.-)/frontend/%?%.lua$")
+            or path:match("^(.-)/frontend/%?/init%.lua$")
+        if root then
+            local abs = root .. "/" .. DATA
+            if ok(abs) then
+                M._path = abs
+                return abs
+            end
+        end
+    end
+    M._path = false
+    return nil
+end
+
+--- 相对 KOReader 根目录的码表；与 zh_CN_keyboard 同一路径约定。懒加载。
 ---@return table|nil
 local function loadMap()
     if M._tried then return M._map end
     M._tried = true
-    local ok, map = pcall(dofile, DATA)
-    if not ok or type(map) ~= "table" then
-        -- package.path 里若有 frontend/?，拼绝对路径再试一次（cwd 不在 KO 根时）
-        for path in package.path:gmatch("[^;]+") do
-            local root = path:match("^(.-)/frontend/%?%.lua$")
-                or path:match("^(.-)/frontend/%?/init%.lua$")
-            if root then
-                ok, map = pcall(dofile, root .. "/" .. DATA)
-                if ok and type(map) == "table" then break end
-            end
-        end
-    end
-    if type(map) ~= "table" then return nil end
+    local path = dataPath()
+    if not path then return nil end
+    local ok, map = pcall(dofile, path)
+    if not ok or type(map) ~= "table" then return nil end
     M._map = map
     local sorted = {}
     for code in pairs(map) do
@@ -50,11 +69,14 @@ end
 function M.reset(map)
     M._sorted = nil
     M._tried = true
+    M._path = nil
     if type(map) ~= "table" then
         M._map = nil
+        M._path = false
         return
     end
     M._map = map
+    M._path = DATA
     local sorted = {}
     for code in pairs(map) do
         sorted[#sorted + 1] = code
@@ -63,8 +85,9 @@ function M.reset(map)
     M._sorted = sorted
 end
 
+--- 有码表文件即可用；真正 dofile 推迟到第一次 lookup（键盘弹出时别整表灌进内存）。
 function M.isAvailable()
-    return loadMap() ~= nil
+    return dataPath() ~= nil
 end
 
 ---@param candi string|table|nil

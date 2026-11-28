@@ -48,7 +48,9 @@ local function copyLayouts(layouts)
     return copy
 end
 
--- 中文输入启用时仅保留 en / zh_CN 布局，并保存启用前的布局列表。
+-- 中文输入启用时仅保留 en / zh_CN，并强制当前布局为 zh_CN。
+-- 只改 layouts 不够：K3 上 layouts 曾被清空、keyboard_layout 仍是 en，
+-- 候选条插在 zh_CN 模块上却加载了英文键位，看起来「开了也没区别」。
 local function ensureLayouts()
     if G_reader_settings:readSetting(PREVIOUS_LAYOUTS_KEY) == nil then
         local layouts = G_reader_settings:readSetting("keyboard_layouts", {})
@@ -56,6 +58,8 @@ local function ensureLayouts()
         G_reader_settings:saveSetting(PREVIOUS_LAYOUTS_KEY, copyLayouts(layouts))
     end
     G_reader_settings:saveSetting("keyboard_layouts", { "en", "zh_CN" })
+    G_reader_settings:saveSetting("keyboard_layout", "zh_CN")
+    G_reader_settings:saveSetting("keyboard_layout_default", "zh_CN")
 end
 
 -- 关闭拼音时恢复启用前的布局；没有快照时保持现状。
@@ -92,16 +96,8 @@ function IME.onCreate()
     if not IME.isEnabled() then
         return
     end
-    -- 布局列表可能被 KOReader 设置重置，开关仍开着却没有 zh_CN 可切
-    local layouts = G_reader_settings:readSetting("keyboard_layouts", {})
-    ---@cast layouts string[]
-    local has_zh = false
-    for _idx, layout in ipairs(layouts) do
-        has_zh = has_zh or layout == "zh_CN"
-    end
-    if not has_zh then
-        ensureLayouts()
-    end
+    -- 布局列表可能被 KOReader 设置重置成空 / 丢掉 zh_CN，开关仍开着却切不到中文
+    ensureLayouts()
     require("features.ime.candidate_bar").install({ enabled = IME.isEnabled })
 end
 

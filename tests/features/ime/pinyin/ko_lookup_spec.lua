@@ -43,3 +43,8 @@ Assert.len(Ko.lookup(""), 0)
 Ko.reset(nil)
 Assert.is_false(Ko.isAvailable(), "清空后不可用（未再 dofile）")
 Assert.len(Ko.lookup("ni"), 0)
+
+-- isAvailable 只认文件，不灌整表；注入后 lookup 才加载
+Ko.reset({ ni = { "你" } })
+Assert.is_true(Ko.isAvailable())
+Assert.eq(Ko.lookup("ni")[1], "你")

@@ -158,6 +158,8 @@ local function fakeWidgetClass()
 
     function W:paintTo() end
 
+    function W:handleEvent() end -- 键位收 Focus / Unfocus 会下发到子件
+
     function W:free() end
     return W
 end
@@ -569,6 +571,44 @@ do
     Assert.eq(sent.args[1].ges, "tap")
     Assert.eq(sent.args[1].pos.x, kb.layout[1][1].dimen.x + kb.layout[1][1].dimen.w / 2)
     Assert.eq(sent.args[1].pos.y, kb.layout[1][1].dimen.y + kb.layout[1][1].dimen.h / 2)
+end
+
+-- 9. 纯按键设备：真 FocusManager 走 syncFocus 拼的 layout（弹窗项 → 候选行 → 键位行），
+-- 中心键在焦点候选中心合成 tap，候选条接住即选词，焦点回到输入字段。
+do
+    package.loaded["ui.focus"] = {
+        enabled = function() return true end,
+        list = function(root) return root.items end,
+    }
+    local Geom = require("ui/geometry")
+    local kb = newKeyboard()
+    local bb = setmetatable({}, { __index = function() return function() end end })
+    kb:paintTo(bb, 0, 400)
+    local field = { dimen = Geom:new{ x = 0, y = 0, w = 600, h = 40 } }
+    local ok = { dimen = Geom:new{ x = 310, y = 50, w = 290, h = 30 } }
+    kb.inputbox.parent = { { items = { field, ok } } }
+    kb.inputbox.dimen = Geom:new{ x = 8, y = 8, w = 584, h = 24 }
+    kb:onFocusMove({ 0, 0 })
+    Assert.eq(kb:getFocusItem().target, field, "真 FocusManager：初始焦点在输入字段")
+    kb:addChar("n")
+    kb:addChar("i")
+    kb:paintTo(bb, 0, 400)
+    Assert.eq(kb:getFocusItem(), Bar._strip:focusable()[1], "候选出来焦点落在首个候选")
+    Assert.is_true(kb:getFocusItem().word ~= nil)
+    kb:onFocusMove({ 0, 1 })
+    Assert.eq(kb.layout[kb.selected.y], Bar._key_rows[1], "下 → 第一行键位")
+    kb:onFocusMove({ 0, -1 })
+    local cell = kb:getFocusItem()
+    Assert.is_true(cell.strip ~= nil, "上 → 回到候选行")
+    local UIManager = require("ui/uimanager")
+    local sendEvent, sent = UIManager.sendEvent, nil
+    UIManager.sendEvent = function(_manager, event) sent = event end
+    Assert.is_true(kb:onPress())
+    UIManager.sendEvent = sendEvent
+    Assert.is_true(Bar._strip:handleEvent(sent), "合成 tap 落在候选条上")
+    Assert.eq(text(kb.inputbox), cell.word, "中心键选中焦点候选")
+    Assert.eq(kb:getFocusItem().target, field, "选完回到输入字段")
+    package.loaded["ui.focus"] = nil
 end
 
 -- ── 清理 ─────────────────────────────────────────────

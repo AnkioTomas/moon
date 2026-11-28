@@ -271,9 +271,164 @@ local function commit(word)
     return true
 end
 
+-- ── 五向焦点 ─────────────────────────────────────────
+-- 纯按键设备（K3）键盘弹着时，方向键 / 中心键都归键盘的 FocusManager（它是顶层窗口）。
+-- 一张 layout 按屏幕从上到下：输入弹窗的可点项（字段、取消 / 确定，同高的成一行）→ 候选行（拼写中）
+-- → 键盘各行。上下换行（落到横向最近的项），左右在行内走，到头环绕。
+-- 中心键是 FocusManager 原生的：在焦点项中心合成点按；落在弹窗上的点按由 UIManager 转给
+-- is_always_active 的弹窗，所以弹窗按钮、候选词、键位一律「点它」。
+-- 弹窗自己的焦点框（ui/focus）只在焦点落在弹窗项上时画，其余时间 _focus_idx = false。
+
+--- 弹窗可点项的代理：dimen 跟着原控件走（重绘可能换掉 dimen 表），Focus / Unfocus 改弹窗焦点下标。
+local FormItem = {}
+function FormItem.__index(item, key)
+    if key == "dimen" then return item.target.dimen end
+    return FormItem[key]
+end
+
+---@param event table
+function FormItem:handleEvent(event)
+    local host = self.host
+    if event.handler == "onFocus" then
+        host._focus_list, host._focus_idx = self.list, self.idx
+    elseif event.handler == "onUnfocus" then
+        if host._focus_list and host._focus_list[host._focus_idx] == self.target then
+            host._focus_idx = false
+        end
+    else
+        return
+    end
+    require("ui/uimanager"):setDirty(host, "ui")
+end
+
+--- 重建前后认同一项：弹窗项看原控件，候选 cell 看 role（翻页会重建 cell），键位看对象本身。
+local function sameItem(a, b)
+    if a == b then return true end
+    if a.target then return a.target == b.target end
+    return a.strip ~= nil and b.strip ~= nil and a.role == b.role
+end
+
+---@return table[][] 弹窗可点项按行（Focus.list 已按竖向中心、同行按 x 排好）
+local function formRows(kb)
+    local host = kb.inputbox and kb.inputbox.parent
+    local list = host and host[1] and require("ui.focus").list(host[1])
+    local rows, bottom = {}, nil
+    for i, w in ipairs(list or {}) do
+        local d = w.dimen
+        -- 竖向有重叠的算同一行（按钮高矮不一时中心对不齐）
+        if not bottom or d.y >= bottom then
+            rows[#rows + 1], bottom = {}, d.y + d.h
+        end
+        bottom = math.max(bottom, d.y + d.h)
+        local row = rows[#rows]
+        row[#row + 1] = setmetatable({ host = host, list = list, idx = i, target = w }, FormItem)
+    end
+    return rows
+end
+
+---@return number, number
+local function center(item)
+    local d = item.dimen
+    return d.x + d.w / 2, d.y + d.h / 2
+end
+
+--- 行内横向离 item 最近的项。
+---@return number
+local function nearestX(row, item)
+    local ix = center(item)
+    local best, best_d = 1, nil
+    for x, w in ipairs(row) do
+        local d = math.abs(center(w) - ix)
+        if not best_d or d < best_d then best, best_d = x, d end
+    end
+    return best
+end
+
+--- 换 layout 并把焦点挪到 rows[y][x]；旧焦点项自己发 Unfocus（换表后 FocusManager 已找不到它）。
+local function focusAt(kb, rows, x, y, cur)
+    local Event = require("ui/event")
+    local target = rows[y][x]
+    kb.layout, kb._ime_focus = rows, target
+    kb.selected.x, kb.selected.y = x, y
+    if cur and cur ~= target then cur:handleEvent(Event:new("Unfocus")) end
+    target:handleEvent(Event:new("Focus"))
+    redraw()
+end
+
+--- 按当前屏幕重建 layout，焦点依次取：
+--- 1. 新一轮候选出来（first）且焦点在弹窗或候选行上 → 首个候选词（中心键即选它）；
+--- 2. 原焦点项还在 → 不动（翻页时 ◀▶ 不动）；
+--- 3. 原焦点在候选行、候选行没了（选完词）→ 回到正在输入的字段；
+--- 4. 原焦点项没了（键盘换层重建键位、翻到末页 ▶ 失效）→ 离它最近的项（候选 cell 只在候选行里找）；
+--- 5. 键盘刚弹出、还没焦点 → 正在输入的字段。
+---@param kb table VirtualKeyboard
+---@param first boolean|nil 候选是新查出来的
+---@return table[][]|nil rows
+local function syncFocus(kb, first)
+    -- 键盘画过（候选条有了屏幕坐标）才拼：之前键位的 dimen 还是初值，算不出方位
+    if not (kb == Bar._keyboard and Bar._strip and Bar._strip.painted
+            and require("ui.focus").enabled()) then
+        return
+    end
+    local rows = formRows(kb)
+    local cand = Bar._strip:focusable()
+    if #cand > 0 then rows[#rows + 1] = cand end
+    for _idx, row in ipairs(Bar._key_rows) do
+        rows[#rows + 1] = row
+    end
+    local function find(want)
+        for y, row in ipairs(rows) do
+            for x, w in ipairs(row) do
+                if want(w) then return x, y end
+            end
+        end
+    end
+    -- 焦点项记在键盘上：换层时 addKeys 整张换掉 layout，selected 坐标就对不上了；
+    -- 键盘自带的 selected 初值也不算焦点
+    local cur = kb._ime_focus
+    local x, y
+    if first and #cand > 0 and cur and (cur.target or cur.strip) then
+        x, y = find(function(w) return w == cand[1] end)
+    end
+    if not x and cur then
+        x, y = find(function(w) return sameItem(cur, w) end)
+    end
+    if not x and cur and not (cur.strip and #cand == 0) then
+        local cx, cy = center(cur)
+        local best
+        for ry, row in ipairs(rows) do
+            -- 候选 cell 只在候选行里找（翻到末页 ▶ 失效，落到同行最近的项）
+            if not cur.strip or row == cand then
+                for rx, w in ipairs(row) do
+                    local wx, wy = center(w)
+                    local d = (wx - cx) ^ 2 + (wy - cy) ^ 2
+                    if not best or d < best then best, x, y = d, rx, ry end
+                end
+            end
+        end
+    end
+    if not x then
+        local ib = kb.inputbox.dimen
+        x, y = find(function(w)
+            local d = w.target and w.dimen
+            return d and d.x <= ib.x and d.y <= ib.y
+                and d.x + d.w >= ib.x + ib.w and d.y + d.h >= ib.y + ib.h
+        end)
+    end
+    if not x then x, y = 1, 1 end
+    if cur and sameItem(cur, rows[y][x]) then
+        kb.layout, kb._ime_focus = rows, rows[y][x]
+        kb.selected.x, kb.selected.y = x, y
+    else
+        focusAt(kb, rows, x, y, cur)
+    end
+    return rows
+end
+
 --- 页码收口后把当前页词表交给候选条重建 cells（布局规则全在 strip.lua）。
 --- 同时挂上翻页与选词回调；未装候选条时无操作。
-local function refresh()
+---@param first boolean|nil 候选是新查出来的（焦点规则见 syncFocus）
+local function refresh(first)
     local strip = Bar._strip
     if not strip then
         return
@@ -296,6 +451,7 @@ local function refresh()
             redraw()
         end,
     })
+    syncFocus(Bar._keyboard, first)
 end
 
 --- 换输入法前丢掉未提交的拼写。光标还在输入码上就删掉这些字符；
@@ -331,7 +487,7 @@ local function installStrip(kb)
     end
     local size = row:getSize()
     local strip = Strip:new{
-        dimen = Geom:new{ w = size.w, h = size.h }, -- 进 kb.layout：FocusManager 按确认键会 dimen:copy()
+        dimen = Geom:new{ w = size.w, h = size.h },
         gap = kb.key_padding or 2,
         face = row[1].face, -- 与被顶掉的键同款键盘字体（含 keyboard_key_font_size/bold 设置）
         bold = row[1].bold,
@@ -340,14 +496,15 @@ local function installStrip(kb)
         cells = {},
     }
     vg[1] = strip -- 顶掉的首行是 addKeys 刚建的（空标签，无 xtext），丢弃无泄漏
-    kb.layout[1] = { strip } -- FocusManager 方向键导航按 layout 遍历：整行一个部件
+    kb.layout[1] = { strip } -- 方向键 / 中心键先经 syncFocus 按屏幕重拼 layout，这一行只是初值
+    Bar._key_rows = { select(2, unpack(kb.layout)) }
     Bar._strip = strip
     return true
 end
 
 -- ── VirtualKeyboard 拦截 ─────────────────────────────
 
-local orig_init, orig_addKeys, orig_addChar, orig_delChar, orig_onCloseWidget
+local orig_init, orig_addKeys, orig_addChar, orig_delChar, orig_onCloseWidget, orig_onFocusMove, orig_onPress, orig_onKeyPress
 
 -- 连打只查最后一次；查询和候选行重绘都在 UIManager 调度里跑，不在按键路径。
 local LOOKUP_WAIT = 0.15
@@ -389,7 +546,7 @@ local function startLookup(keyboard, code)
             end
             Bar.lookup.pages = makePages(words)
             Bar.lookup.page = 1
-            refresh()
+            refresh(true)
             redraw()
         end,
     })
@@ -483,13 +640,15 @@ local function wrappedAddChar(self, key)
         Bar.lookup.code = table.concat(Bar.lookup.preedit)
         rawAddChars(self.inputbox, char)
         showCodeOnly()
-        refresh()
+        refresh(true)
         requestLookup(self, Bar.lookup.code)
         return
     end
     if key == " " and Bar.lookup.code ~= "" then
-        local first = Bar.lookup.pages[1] and Bar.lookup.pages[1][1]
-        local committed = first and commit(first)
+        -- 空格上屏焦点所在的候选词，焦点不在词上就上屏首选
+        local word = Bar._strip and Bar._strip:focusedWord()
+            or Bar.lookup.pages[1] and Bar.lookup.pages[1][1]
+        local committed = word and commit(word)
         refresh()
         redraw()
         if committed then
@@ -520,7 +679,7 @@ local function wrappedDelChar(self)
         Bar.lookup.code = table.concat(Bar.lookup.preedit)
         rawDelChar(self.inputbox)
         showCodeOnly()
-        refresh()
+        refresh(true)
         requestLookup(self, Bar.lookup.code)
         return
     end
@@ -529,14 +688,79 @@ end
 
 --- 键盘关闭时取消尚未触发或尚未完成的查询；保留当前 Strip 引用，
 --- 因为 KOReader 隐藏后可能复用同一个键盘实例。
+--- 键盘交出的五向焦点还给弹窗（_focus_idx = false 是 syncFocus 让出的）。
 local function wrappedOnCloseWidget(self, ...)
     if self == Bar._keyboard then
         Guard.call("ime close", function()
             clearCode()
             refresh()
+            if self._ime_focus then
+                self._ime_focus:handleEvent(require("ui/event"):new("Unfocus"))
+                self._ime_focus = nil
+            end
+            local host = self.inputbox and self.inputbox.parent
+            if host and host._focus_idx == false then
+                host._focus_idx, host._focus_dirty = nil, true
+            end
         end)
     end
     return orig_onCloseWidget(self, ...)
+end
+
+--- 方向键：在 syncFocus 拼好的 layout 里走。上下换行、落到横向最近的项，左右在行内走，到头都环绕。
+local function wrappedOnFocusMove(self, args)
+    local rows = Bar._active and Guard.call("ime focus", syncFocus, self)
+    if not rows then
+        return orig_onFocusMove(self, args)
+    end
+    local dx, dy = args[1], args[2]
+    local x, y = self.selected.x, self.selected.y
+    local cur = rows[y][x]
+    if dy ~= 0 then
+        y = (y - 1 + dy) % #rows + 1
+        x = nearestX(rows[y], cur)
+    else
+        x = (x - 1 + dx) % #rows[y] + 1
+    end
+    focusAt(self, rows, x, y, cur)
+    return true
+end
+
+--- 中心键：先按屏幕重拼 layout（弹窗可能挪过、键盘刚弹出还没走过方向键），再由 FocusManager 点焦点项。
+local function wrappedOnPress(self, ...)
+    if Bar._active then Guard.call("ime focus", syncFocus, self) end
+    return orig_onPress(self, ...)
+end
+
+--- 实体键盘（K3）打的字不经 VirtualKeyboard:addChar：键盘不接字母，按键落到弹窗里聚焦的
+--- InputText:onKeyPress。候选栏要接的键（映射成输入码的字母、拼写中的空格 / 删除）转给键盘的
+--- addChar / delChar，与屏幕键同一条路；键盘收起了先弹出来（候选行在键盘上）。其余键原样。
+local function wrappedKeyPress(self, key)
+    local kb = Bar._keyboard
+    if Bar._active and kb and self == kb.inputbox and self.focused then
+        local ch = #key.key == 1 and key.key:lower() or nil
+        for _name, on in pairs(key.modifiers) do
+            if on then ch = nil end
+        end
+        local composing = Bar.lookup.code ~= ""
+        if ch and (Bar._profile.mapKey(ch) or ch == " " and composing) then
+            if not kb.visible then self:onShowKeyboard() end
+            -- 实体键打字时焦点停在屏幕键位上没有意义：交回字段，候选出来就落到首个候选词
+            local cur = kb._ime_focus
+            if cur and not (cur.target or cur.strip) then
+                cur:handleEvent(require("ui/event"):new("Unfocus"))
+                kb._ime_focus = nil
+                Guard.call("ime focus", syncFocus, kb)
+            end
+            kb:addChar(ch)
+            return true
+        end
+        if composing and (key["Del"] or key["Backspace"]) then
+            kb:delChar()
+            return true
+        end
+    end
+    return orig_onKeyPress(self, key)
 end
 
 --- 拦截体出错就停用候选栏、退回原生输入，免得每个键都再抛一次。
@@ -567,11 +791,18 @@ function Bar.install(opts)
     orig_addChar = VK.addChar
     orig_delChar = VK.delChar
     orig_onCloseWidget = VK.onCloseWidget
+    orig_onFocusMove = VK.onFocusMove
+    orig_onPress = VK.onPress
     VK.init = wrappedInit
     VK.addKeys = wrappedAddKeys
     VK.addChar = keyHook("ime addChar", wrappedAddChar)
     VK.delChar = keyHook("ime delChar", wrappedDelChar)
     if orig_onCloseWidget then VK.onCloseWidget = wrappedOnCloseWidget end
+    if orig_onFocusMove then VK.onFocusMove = wrappedOnFocusMove end
+    if orig_onPress then VK.onPress = wrappedOnPress end
+    local InputText = require("ui/widget/inputtext")
+    orig_onKeyPress = InputText.onKeyPress
+    InputText.onKeyPress = wrappedKeyPress
     Bar._hooked = true
 end
 

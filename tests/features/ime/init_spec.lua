@@ -116,10 +116,12 @@ fake_settings.pinyin_enabled = false
 Assert.is_false(install_opts.enabled(), "enabled 必须跟随开关变化")
 fake_settings.pinyin_enabled = true
 
--- 开关开着但布局列表被重置：onCreate 补回 en / zh_CN，否则地球键无处可切
+-- 开关开着但布局列表被重置：onCreate 补回 en / zh_CN，并强制当前布局 zh_CN
 saved.keyboard_layouts = nil
+saved.keyboard_layout = "en"
 Pinyin.onCreate()
 Assert.eq(saved.keyboard_layouts[2], "zh_CN", "onCreate 补回 zh_CN 布局")
+Assert.eq(saved.keyboard_layout, "zh_CN", "onCreate 强制当前布局为 zh_CN")
 saved.keyboard_layouts = nil
 saved.book_pinyin_previous_keyboard_layouts = nil
 

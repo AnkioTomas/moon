@@ -254,6 +254,31 @@ package.preload["ui/widget/virtualkeyboard"] = function()
     return VK
 end
 
+-- FocusManager 原生入口：被测模块包在外面，记录有没有落到原生
+VK.onFocusMove = function(self) self.native_move = (self.native_move or 0) + 1 return true end
+VK.onPress = function(self) self.pressed = self.layout[self.selected.y][self.selected.x] return true end
+
+-- InputText 原型：实体键落在 onKeyPress，被测模块包在外面
+local native_keys = {}
+local InputTextProto = {
+    onKeyPress = function(_self, key)
+        native_keys[#native_keys + 1] = key.key
+        return true
+    end,
+}
+package.preload["ui/widget/inputtext"] = function()
+    return InputTextProto
+end
+
+-- 纯按键焦点：只要开关与按阅读顺序的可点项
+local focus_on = false
+package.preload["ui.focus"] = function()
+    return {
+        enabled = function() return focus_on end,
+        list = function(root) return root.items end,
+    }
+end
+
 -- ── 被测模块 ─────────────────────────────────────────
 
 local pinyin_on = true
@@ -265,7 +290,7 @@ local function flush()
 end
 
 local function newKeyboard()
-    local kb = setmetatable({ inputbox = fakeInputBox() }, { __index = VK })
+    local kb = setmetatable({ inputbox = fakeInputBox(), selected = { x = 1, y = 1 } }, { __index = VK })
     kb:init() -- 走包装后的 init：同步候选行 + addKeys 装候选条 + 替换包装表 func
     return kb
 end
@@ -282,9 +307,10 @@ local function typeAndLookup(kb, code)
     flush()
 end
 
---- 当前键盘的候选条（layout[1] 被候选条顶掉）
+--- 当前键盘的候选条（layout[1] 被候选条顶掉；焦点导航开着时 layout 已按屏幕重拼，取模块里的）
 local function stripOf(kb)
-    return kb.layout[1][1]
+    local first = kb.layout[1][1]
+    return first.cells and first or Bar._strip
 end
 
 --- cells 里没有固定槽位：◀ 在 1，▶ 在末位，候选词紧挨着排在中间（含空档）
@@ -687,11 +713,200 @@ do
     pinyin_on = true
 end
 
+-- ── 实体键盘（K3）：字母落在 InputText:onKeyPress，转给键盘同一条路 ──────────
+
+local function key(name, mods)
+    local k = { key = name, modifiers = mods or {} }
+    k[name] = true
+    return k
+end
+
+do
+    local kb = newKeyboard()
+    kb.visible = true
+    local ib = kb.inputbox
+    ib.focused = true
+    local before = #native_keys
+    Assert.is_true(InputTextProto.onKeyPress(ib, key("N")))
+    Assert.is_true(InputTextProto.onKeyPress(ib, key("I")))
+    Assert.eq(text(kb), "ni", "实体字母进月读输入码（小写）")
+    Assert.eq(#native_keys, before, "月读接走的键不落原生")
+    InputTextProto.onKeyPress(ib, key("Del"))
+    Assert.eq(text(kb), "n", "拼写中删除回退输入码")
+    InputTextProto.onKeyPress(ib, key("I"))
+    InputTextProto.onKeyPress(ib, key("H"))
+    InputTextProto.onKeyPress(ib, key("A"))
+    InputTextProto.onKeyPress(ib, key("O"))
+    flush()
+    InputTextProto.onKeyPress(ib, key(" "))
+    Assert.eq(text(kb), "你好", "拼写中空格上屏首选")
+    InputTextProto.onKeyPress(ib, key(" "))
+    Assert.eq(native_keys[#native_keys], " ", "没在拼写的空格走原生")
+    InputTextProto.onKeyPress(ib, key("N", { Shift = true }))
+    Assert.eq(native_keys[#native_keys], "N", "带修饰键走原生")
+    InputTextProto.onKeyPress(ib, key("Del"))
+    Assert.eq(native_keys[#native_keys], "Del", "没在拼写的删除走原生")
+    ib.focused = false
+    local n = #native_keys
+    InputTextProto.onKeyPress(ib, key("N"))
+    Assert.eq(#native_keys, n + 1, "没聚焦的输入框不接管")
+end
+
+-- 键盘收起时打字：先把键盘弹出来（候选行在键盘上）
+do
+    local kb = newKeyboard()
+    kb.inputbox.focused = true
+    local shown = 0
+    kb.inputbox.onShowKeyboard = function() shown = shown + 1 kb.visible = true end
+    InputTextProto.onKeyPress(kb.inputbox, key("N"))
+    Assert.eq(shown, 1)
+    InputTextProto.onKeyPress(kb.inputbox, key("I"))
+    Assert.eq(shown, 1, "已经弹出就不再弹")
+    Assert.eq(text(kb), "ni")
+end
+
+-- ── 五向焦点：弹窗项 → 候选行 → 键位行，一张 layout ──────────
+
+local Geom = require("ui/geometry")
+
+local function rect(x, y, w, h) return Geom:new{ x = x, y = y, w = w, h = h } end
+
+--- 屏幕：字段 (0,0) 600×40；按钮行 y=50：取消 0..290、确定 310..600；
+--- 候选条 y=500；键位行 y=570，10 个键各 60 宽。
+local function focusScene()
+    focus_on = true
+    local kb = newKeyboard()
+    kb.visible = true
+    local field = { dimen = rect(0, 0, 600, 40), onTapThemeArea = true }
+    local cancel = { dimen = rect(0, 50, 290, 30) }
+    local ok = { dimen = rect(310, 50, 290, 30) }
+    local host = { { items = { field, cancel, ok } } }
+    kb.inputbox.parent = host
+    kb.inputbox.dimen = rect(8, 8, 584, 24)
+    kb.inputbox.focused = true
+    for j, k in ipairs(kb.layout[2]) do
+        k.dimen = rect((j - 1) * 62, 570, 60, 60)
+        k.handleEvent = function(self, ev) self.focused = ev.handler == "onFocus" end
+    end
+    local strip = stripOf(kb)
+    strip.dimen.x, strip.dimen.y, strip.painted = 0, 500, true
+    Bar.abandon() -- 按条的坐标重排 cells
+    return kb, host, field, cancel, ok
+end
+
+local function focused(kb) return kb.layout[kb.selected.y][kb.selected.x] end
+
+local function move(kb, dx, dy) return VK.onFocusMove(kb, { dx, dy }) end
+
+do
+    local kb, host, field, cancel, ok = focusScene()
+    -- 键盘刚弹出：焦点在正在输入的字段
+    move(kb, 0, 0)
+    Assert.eq(focused(kb).target, field, "初始焦点在输入字段")
+    Assert.eq(host[1].items[host._focus_idx], field, "弹窗画框跟着焦点")
+    move(kb, 0, 1)
+    Assert.eq(focused(kb).target, cancel, "下 → 按钮行横向最近（字段中心 300 离取消 145 更近）")
+    move(kb, 1, 0)
+    Assert.eq(focused(kb).target, ok, "右 → 确定")
+    move(kb, 1, 0)
+    Assert.eq(focused(kb).target, cancel, "行尾再右环绕到行首")
+    move(kb, 0, 1)
+    Assert.eq(focused(kb), kb.layout[3][3], "没在拼写：下 → 键位行，落到横向最近的键（取消中心 145）")
+    Assert.is_true(focused(kb).focused, "键收到 Focus")
+    Assert.eq(host._focus_idx, false, "焦点离开弹窗：弹窗不画框")
+    move(kb, 0, 1)
+    Assert.eq(focused(kb).target, field, "最底再下环绕到最上")
+    move(kb, 0, -1)
+    Assert.eq(focused(kb), kb.layout[3][5], "最上再上环绕到最底（字段中心 300）")
+    Assert.eq(kb.native_move, nil, "全程不落原生 FocusManager")
+end
+
+-- 打字：候选出来时焦点在弹窗 → 跳到首个候选；左右选词；选完回到字段
+do
+    local kb, host, field = focusScene()
+    move(kb, 0, 0)
+    typeAndLookup(kb, "nihao")
+    Assert.eq(focused(kb).word, "你好", "候选出来焦点落在首个候选词")
+    Assert.eq(host._focus_idx, false)
+    move(kb, 1, 0)
+    Assert.eq(focused(kb).word, "你好吗")
+    Assert.eq(stripOf(kb).focus_role, 2, "条上高亮跟着焦点")
+    VK.onPress(kb)
+    Assert.eq(kb.pressed.word, "你好吗", "中心键点的是焦点所在的候选")
+    focused(kb).callback() -- 点按的效果：选词
+    Assert.eq(text(kb), "你好吗")
+    Assert.eq(focused(kb).target, field, "选完候选行消失，焦点回到输入字段")
+end
+
+-- 空格上屏焦点所在的词；翻页时焦点留在 ▶
+do
+    local kb = focusScene()
+    move(kb, 0, 0)
+    typeAndLookup(kb, "nihao")
+    move(kb, -1, 0)
+    Assert.eq(focused(kb).role, "next", "首词再左环绕到 ▶（第 1 页 ◀ 不可点，不进焦点）")
+    Bar.lookup.pages[3] = { "多一页" }
+    focused(kb).callback()
+    Assert.eq(focused(kb).role, "next", "翻页后焦点仍在 ▶")
+    focused(kb).callback()
+    local row = kb.layout[kb.selected.y]
+    Assert.eq(focused(kb), row[#row], "末页 ▶ 失效：焦点落到同行最近的项（末个词）")
+    Assert.eq(focused(kb).word, "多一页")
+    move(kb, 1, 0)
+    Assert.eq(focused(kb).role, "prev", "行尾再右环绕到 ◀")
+    move(kb, 1, 0)
+    VK.addChar(kb, " ")
+    Assert.eq(text(kb), "多一页", "空格上屏焦点所在的候选")
+end
+
+-- 焦点在键上打字（屏幕键盘打字）不被候选抢走；键盘关闭把焦点还给弹窗
+do
+    local kb, host = focusScene()
+    move(kb, 0, 0)
+    move(kb, 0, 1)
+    move(kb, 0, 1)
+    local on_key = focused(kb)
+    typeAndLookup(kb, "nihao")
+    Assert.eq(focused(kb), on_key, "焦点在键上，候选出来也不动")
+    VK.onCloseWidget(kb)
+    Assert.is_nil(host._focus_idx, "键盘关闭：弹窗重新取焦点")
+    Assert.is_true(host._focus_dirty)
+    Assert.is_false(on_key.focused, "键盘上的焦点框清掉")
+end
+
+-- 焦点在键上用实体键打字：焦点交回字段，候选出来落到首个候选词
+do
+    local kb, _host, field = focusScene()
+    move(kb, 0, 0)
+    move(kb, 0, 1)
+    move(kb, 0, 1)
+    local on_key = focused(kb)
+    Bar.lookup.code = "x" -- 拼写中、候选还没回来
+    Bar.lookup.pages = {}
+    InputTextProto.onKeyPress(kb.inputbox, key(" "))
+    Assert.is_false(on_key.focused, "键位焦点框清掉")
+    Assert.eq(focused(kb).target, field, "实体键打字焦点回字段")
+    Bar.abandon()
+    InputTextProto.onKeyPress(kb.inputbox, key("N"))
+    InputTextProto.onKeyPress(kb.inputbox, key("I"))
+    flush()
+    Assert.eq(focused(kb).strip ~= nil, true, "候选出来落到候选行")
+    Assert.eq(focused(kb).role, 1, "首个候选词")
+    focus_on = false
+end
+
+-- 触屏设备（焦点导航关）：方向键走原生
+do
+    local kb = newKeyboard()
+    move(kb, 0, 1)
+    Assert.eq(kb.native_move, 1)
+end
+
 -- 清理：preload 桩不卸会污染后续 spec
 for _, name in ipairs({
     "ui/uimanager", "ui/size", "ffi/blitbuffer", "features.ime.pinyin.dictionary",
     "ui/data/keyboardlayouts/zh_CN_keyboard", "ui/widget/virtualkeyboard",
-    "ui/widget/textwidget",
+    "ui/widget/textwidget", "ui/widget/inputtext", "ui.focus",
 }) do
     package.preload[name] = nil
     package.loaded[name] = nil
