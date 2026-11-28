@@ -92,8 +92,8 @@ package.preload["features.ime.registry"] = function()
         current = function() return method end,
         get = function(id) return id == "pinyin" and method or method end,
         list = function() return { method } end,
-        isAvailable = function() return require("features.ime.pinyin.dictionary").isAvailable() end,
-        fileExists = function() return require("features.ime.pinyin.dictionary").fileExists() end,
+        isAvailable = function() return require("features.ime.pinyin.dictionary"):isAvailable() end,
+        fileExists = function() return require("features.ime.pinyin.dictionary"):fileExists() end,
         entries = function() return require("features.ime.pinyin.dictionary").entries() end,
         builtAt = function() return require("features.ime.pinyin.dictionary").builtAt() end,
     }
