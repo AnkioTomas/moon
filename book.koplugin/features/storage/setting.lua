@@ -374,7 +374,7 @@ local function showDumps(desktop)
     for _idx, item in ipairs(cached and cached.items or {}) do
         list_items[#list_items + 1] = {
             text = item.name,
-            subtitle = _("设备存储") .. " · " .. formatTime(item.mtime),
+            subtitle = _("设备存储空间") .. " · " .. formatTime(item.mtime),
             mandatory = friendly(item.size),
             checked = false,
             dump = item,

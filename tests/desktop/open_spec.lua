@@ -202,7 +202,7 @@ do
     local confirm = Themed.last("confirm")
     Assert.matches(confirm.text, "不是月读的问题")
     Assert.matches(confirm.text, "约 40 MB")
-    Assert.matches(confirm.text, "可用内存约 80 MB")
+    Assert.matches(confirm.text, "可用运行内存约 80 MB")
     confirm.cancel_callback()
     Assert.is_false(done_ok)
     Assert.len(shown, before)

@@ -209,7 +209,7 @@ function FontPicker.show(opts, items)
             local name = item.name or item.id
             if isWoffFont(item) then
                 require("ui.themes.widgets.confirm"):new{
-                    text = T(_("「%1」是 WOFF 格式字体，兼容性差且内存占用较高，建议改用 TTF 字体。仍要使用？"), name),
+                    text = T(_("「%1」是 WOFF 格式字体，兼容性差且运行内存占用较高，建议改用 TTF 字体。仍要使用？"), name),
                     ok_text = _("仍要使用"),
                     ok_callback = function()
                         saveSelection(opts, item.id, name, item)

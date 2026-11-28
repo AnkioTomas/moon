@@ -32,7 +32,7 @@ function Storage.check()
     Storage._warned = true
     require("ui.themes.widgets.confirm"):new{
         title = _("存储空间不足"),
-        text = T(_("设备可用空间只剩 %1 MB，继续使用可能导致书库写入失败。请清理不用的书籍或缓存。"),
+        text = T(_("设备可用存储空间只剩 %1 MB，继续使用可能导致书库写入失败。请清理不用的书籍或缓存。"),
             math.floor(available / 1024 / 1024)),
         ok_text = _("知道了"),
         cancel_text = _("忽略"),

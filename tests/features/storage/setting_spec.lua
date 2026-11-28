@@ -120,7 +120,7 @@ Assert.eq(list.left_icon, "delete")
 Assert.len(list.items, 2)
 Assert.eq(list.items[1].text, f1.name)
 Assert.is_nil(list.items[1].subtitle:find(f1.name, 1, true), "副标题不重复文件名")
-Assert.matches(list.items[1].subtitle, "设备存储")
+Assert.matches(list.items[1].subtitle, "设备存储空间")
 Assert.matches(list.items[2].subtitle, "未知时间")
 Assert.is_nil(list.items[1].mandatory:find("·", 1, true), "右侧只显示体积")
 

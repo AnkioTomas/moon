@@ -83,7 +83,7 @@ return {
     ["反选"] = "Invert",
     ["发送失败: %1"] = "Send failed: %1",
     ["取消全选"] = "Deselect all",
-    ["可用存储"] = "Free storage",
+    ["可用存储空间"] = "Free storage",
     ["名称"] = "Name",
     ["后退"] = "Back",
     ["图片显示比例"] = "Image scale",

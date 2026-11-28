@@ -59,7 +59,7 @@ function Setting.entries(desktop)
             group = "maintenance",
             order = 5,
             id = "manage", icon = "delete_sweep", title = _("功能开关"),
-            subtitle = _("停用用不到的功能，减少内存占用"),
+            subtitle = _("停用用不到的功能，减少运行内存占用"),
             page = {
                 title = _("功能开关"),
                 docs = "/manual/maintenance/storage",

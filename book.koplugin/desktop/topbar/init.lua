@@ -102,7 +102,7 @@ local ITEMS = {
     },
     {
         id = "memory",
-        label = _("剩余内存"), icon = "memory", sample = "128M", bar_icon = "memory",
+        label = _("剩余运行内存"), icon = "memory", sample = "128M", bar_icon = "memory",
         minute = true,
         read = function()
             local avail = util.calcFreeMem()
@@ -130,7 +130,7 @@ local ITEMS = {
     },
     {
         id = "storage",
-        label = _("剩余存储"), icon = "hard_drive", sample = "2.1G", bar_icon = "hard_drive",
+        label = _("剩余存储空间"), icon = "hard_drive", sample = "2.1G", bar_icon = "hard_drive",
         minute = true,
         read = function()
             local disk = require("utils.fs").disk(DataStorage:getDataDir())

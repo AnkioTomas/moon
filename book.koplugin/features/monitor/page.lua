@@ -160,16 +160,16 @@ local function alertSection(desktop)
     end
 
     return {
-        title = _("KOReader 内存警报"),
+        title = _("KOReader 运行内存警报"),
         rows = {
-            toggleRow(_("高内存用量警报"), _("KOReader 总占用（RSS，含字体等文件映射）超过阈值时提醒"), "device_status_memory_alarm", true, function()
+            toggleRow(_("高运行内存用量警报"), _("KOReader 总占用（RSS，含字体等文件映射）超过阈值时提醒"), "device_status_memory_alarm", true, function()
                 if settings:isTrue("device_status_memory_alarm") then
                     ds:startMemoryChecker(true)
                 else
                     ds:stopMemoryChecker()
                 end
             end),
-            spinRow(_("内存阈值"), ds.memory_threshold .. " MB",
+            spinRow(_("运行内存阈值"), ds.memory_threshold .. " MB",
                 { value = ds.memory_threshold, min = 20, max = 500, step = 5, label = "MB" },
                 function(value)
                     ds.memory_threshold = value
@@ -218,7 +218,7 @@ function Page.sections(desktop)
         {
             title = _("整机"),
             rows = {
-                infoRow(_("内存"), T(_("已用 %1 / 共 %2"), size(used), size(sample.mem_total))),
+                infoRow(_("运行内存"), T(_("已用 %1 / 共 %2"), size(used), size(sample.mem_total))),
                 infoRow(_("CPU"), percent(sample.cpu)),
             },
         },
@@ -227,10 +227,10 @@ function Page.sections(desktop)
     if own then
         local lua_kb = math.floor(collectgarbage("count"))
         sections[#sections + 1] = {
-            title = _("KOReader 内存构成"),
+            title = _("KOReader 运行内存构成"),
             rows = {
                 infoRow(_("总占用 (RSS)"), size(own.rss)),
-                infoRow(_("私有内存"), size(own.anon)),
+                infoRow(_("私有运行内存"), size(own.anon)),
                 infoRow(_("　其中 Lua 堆"), size(lua_kb)),
                 infoRow(_("　其中 非 Lua（排版、缓存等）"), size(math.max(0, own.anon - lua_kb))),
                 infoRow(_("文件映射（字体、库）"), size(own.file)),
@@ -240,7 +240,7 @@ function Page.sections(desktop)
     sections[#sections + 1] = luaSection(desktop)
     sections[#sections + 1] = alertSection(desktop)
     sections[#sections + 1] = {
-        title = s.sort == "cpu" and _("进程（按 CPU 从高到低）") or _("进程（按内存从高到低）"),
+        title = s.sort == "cpu" and _("进程（按 CPU 从高到低）") or _("进程（按运行内存从高到低）"),
         rows = rows,
     }
     return sections

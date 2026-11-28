@@ -53,7 +53,7 @@ function POST.upload(q, cb)
     if not affordable then
         logger.warn("book.font upload refused", filename, mem_err)
         os.remove(temp)
-        return cb(413, { error = _("内存不足，无法安装这么大的字体") })
+        return cb(413, { error = _("运行内存不足，无法安装这么大的字体") })
     end
     require("utils.paths").ensureDir(Fonts.settingsFontsDir())
     Catalog.installAsync(temp, filename, function(ok, detail)

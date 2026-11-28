@@ -304,8 +304,8 @@ function Source:openBookAsync(identity, _opts, cb)
         local file_mb = Mem.mb(size) or 1
         local free_mb = Mem.mb(Mem.availableBytes())
         local text = free_mb
-            and T(_("这本书文件很大（约 %1 MB；当前可用内存约 %2 MB）。首次打开需要由 kindle.koplugin 转换成 EPUB，转换过程内存占用很高，在 Kindle 上可能卡死或被系统强制结束，并可能耗时很久。\n\n仍要转换并打开吗？"), file_mb, free_mb)
-            or T(_("这本书文件很大（约 %1 MB）。首次打开需要由 kindle.koplugin 转换成 EPUB，转换过程内存占用很高，在 Kindle 上可能卡死或被系统强制结束，并可能耗时很久。\n\n仍要转换并打开吗？"), file_mb)
+            and T(_("这本书文件很大（约 %1 MB；当前可用运行内存约 %2 MB）。首次打开需要由 kindle.koplugin 转换成 EPUB，转换过程运行内存占用很高，在 Kindle 上可能卡死或被系统强制结束，并可能耗时很久。\n\n仍要转换并打开吗？"), file_mb, free_mb)
+            or T(_("这本书文件很大（约 %1 MB）。首次打开需要由 kindle.koplugin 转换成 EPUB，转换过程运行内存占用很高，在 Kindle 上可能卡死或被系统强制结束，并可能耗时很久。\n\n仍要转换并打开吗？"), file_mb)
         require("ui.themes.widgets.confirm"):new{
             text = text,
             ok_text = _("仍然转换"),

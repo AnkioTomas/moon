@@ -60,7 +60,7 @@ local function statusErr(code)
     elseif n == 404 then
         return _("WebDAV 路径不存在：请检查地址和目录")
     elseif n == 507 then
-        return _("WebDAV 空间不足")
+        return _("WebDAV 存储空间不足")
     elseif n and n >= 500 then
         return T(_("WebDAV 服务器出错（HTTP %1）"), n)
     elseif n then

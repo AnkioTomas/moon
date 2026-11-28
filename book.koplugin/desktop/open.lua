@@ -85,8 +85,8 @@ local function showReader(plugin, path, generation, done, title)
             local file_mb = Mem.mb(size) or 1
             local free_mb = Mem.mb(Mem.availableBytes())
             local text = free_mb
-                and T(_("这本书文件很大（约 %1 MB；当前可用内存约 %2 MB），首次打开时可能占满内存，导致卡死甚至被系统强制结束。这通常是 KOReader 处理超大文件的限制，不是月读的问题。对 EPUB 已默认关闭内嵌字体与内嵌样式以减轻负担；若仍卡死，建议先拆分书籍或压缩其中的图片。\n\n仍要打开吗？"), file_mb, free_mb)
-                or T(_("这本书文件很大（约 %1 MB），首次打开时可能占满内存，导致卡死甚至被系统强制结束。这通常是 KOReader 处理超大文件的限制，不是月读的问题。对 EPUB 已默认关闭内嵌字体与内嵌样式以减轻负担；若仍卡死，建议先拆分书籍或压缩其中的图片。\n\n仍要打开吗？"), file_mb)
+                and T(_("这本书文件很大（约 %1 MB；当前可用运行内存约 %2 MB），首次打开时可能占满运行内存，导致卡死甚至被系统强制结束。这通常是 KOReader 处理超大文件的限制，不是月读的问题。对 EPUB 已默认关闭内嵌字体与内嵌样式以减轻负担；若仍卡死，建议先拆分书籍或压缩其中的图片。\n\n仍要打开吗？"), file_mb, free_mb)
+                or T(_("这本书文件很大（约 %1 MB），首次打开时可能占满运行内存，导致卡死甚至被系统强制结束。这通常是 KOReader 处理超大文件的限制，不是月读的问题。对 EPUB 已默认关闭内嵌字体与内嵌样式以减轻负担；若仍卡死，建议先拆分书籍或压缩其中的图片。\n\n仍要打开吗？"), file_mb)
             require("ui.themes.widgets.confirm"):new{
                 text = text,
                 ok_text = _("仍然打开"),

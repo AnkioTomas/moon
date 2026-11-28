@@ -25,7 +25,7 @@ package.preload["desktop.topbar"] = function()
             return {
                 { id = "clock", label = "时钟", icon = "schedule" },
                 { id = "source", label = "数据源", icon = "source" },
-                { id = "memory", label = "剩余内存", icon = "memory" },
+                { id = "memory", label = "剩余运行内存", icon = "memory" },
                 { id = "bluetooth", label = "蓝牙", icon = "bluetooth" },
             }
         end,
@@ -49,7 +49,7 @@ Assert.len(rows, 4)
 Assert.eq(rows[4](600).title, "蓝牙")
 Assert.is_true(rows[4](600).toggle, "不在配置里的项按开处理")
 local memory = rows[3](600)
-Assert.eq(memory.title, "剩余内存")
+Assert.eq(memory.title, "剩余运行内存")
 Assert.is_true(memory.toggle)
 memory.callback()
 Assert.is_false(home.home_topbar_items.memory)

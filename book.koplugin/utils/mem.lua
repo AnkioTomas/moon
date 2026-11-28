@@ -188,10 +188,10 @@ function Mem.promptInsufficient(opts)
     local offer = Mem.canOfferNoFramework()
     local text
     if offer then
-        text = T(_("当前可用内存约 %1 MB，完成「%2」大约需要 %3 MB，继续的话可能被系统强制结束。可以用 no-framework 模式重启（关闭 Kindle 系统界面以腾出内存），然后再试一次。"),
+        text = T(_("当前可用运行内存约 %1 MB，完成「%2」大约需要 %3 MB，继续的话可能被系统强制结束。可以用 no-framework 模式重启（关闭 Kindle 系统界面以腾出运行内存），然后再试一次。"),
             avail_mb, what, need_mb)
     else
-        text = T(_("当前可用内存约 %1 MB，完成「%2」大约需要 %3 MB，内存不足，无法继续。"),
+        text = T(_("当前可用运行内存约 %1 MB，完成「%2」大约需要 %3 MB，运行内存不足，无法继续。"),
             avail_mb, what, need_mb)
     end
     local confirm = {

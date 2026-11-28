@@ -253,7 +253,7 @@ do
     Assert.eq(listErr(401), "WebDAV 认证失败：用户名或密码错误")
     Assert.eq(listErr(403), "WebDAV 没有权限：该账号无法读写这个目录")
     Assert.eq(listErr("404"), "WebDAV 路径不存在：请检查地址和目录")
-    Assert.eq(listErr(507), "WebDAV 空间不足")
+    Assert.eq(listErr(507), "WebDAV 存储空间不足")
     Assert.eq(listErr(500), "WebDAV 服务器出错（HTTP 500）")
     Assert.eq(listErr(400), "WebDAV 请求失败（HTTP 400）")
     -- 非数字状态码

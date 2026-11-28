@@ -9,7 +9,7 @@ local _ = require("gettext")
 
 return {
     name = _("功能开关"),
-    description = _("停用用不到的功能，减少内存占用"),
+    description = _("停用用不到的功能，减少运行内存占用"),
     abilities = { _("停用与再启用功能") },
     removable = false,
 }
