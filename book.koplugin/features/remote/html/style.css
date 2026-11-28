@@ -645,6 +645,8 @@ a.act:hover { background: var(--accent-soft) }
     background: rgba(0, 0, 0, .4);
 }
 .overlay.on { display: flex }
+/* 复制、移动、上传碰到同名项时进度框还开着。选择层盖在进度框上面，否则点不到。 */
+.sheet-overlay { z-index: 34 }
 .dialog {
     width: min(400px, 100%);
     padding: 22px 24px 16px;

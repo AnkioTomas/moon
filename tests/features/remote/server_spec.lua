@@ -1715,6 +1715,12 @@ do
     for _, id in ipairs({ 'id="upprog"', 'id="pg-title"', 'id="pg-name"', 'id="pg-fill"', 'id="pg-stats"', 'id="pg-cancel"' }) do
         has(html, id)
     end
+    local c_css = newClient({ "GET /style.css HTTP/1.1\r\n\r\n" }, { no_token = true })
+    drain(serve(c_css))
+    local _ccss, css = parseResponse(c_css:output())
+    local sheet_z = tonumber(css:match("%.sheet%-overlay%s*{[^}]*z%-index:%s*(%d+)"))
+    local overlay_z = tonumber(css:match("%.overlay%s*{[^}]*z%-index:%s*(%d+)"))
+    Assert.is_true(sheet_z > overlay_z, "冲突选择要盖在进度框上面")
     -- 新文案有英文/繁体翻译
     local en = require("features.remote.l10n.web.en")
     local tw = require("features.remote.l10n.web.zh_TW")
