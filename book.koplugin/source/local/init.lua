@@ -24,6 +24,8 @@ end
 ---@field _auto_sync_at number|nil 上次自动同步开始时间（失败清掉）
 local Source = setmetatable({}, { __index = SourceBase })
 Source.__index = Source
+-- 绝对路径身份（纯本地书）没有远端：脏标记只防扫盘下架，推不掉，不能让它每次唤醒都触发 WebDAV 推脏。
+Source.shelf_push_prefix = "webdav://"
 
 --- 构造本地源实例。
 ---@return LocalSource

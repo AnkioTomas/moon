@@ -489,6 +489,42 @@ do
     clearMods()
 end
 
+-- ── reconcile prefix：快照只覆盖该前缀的身份（local 源 WebDAV 书目不下架纯本地书） ──
+do
+    local connection, calls = makeConn({
+        resultset = function(sql)
+            if sql:find("SELECT stable_id FROM books", 1, true) then
+                return { { "/books/a.epub", "webdav://gone.epub", "webdav://keep.epub" } }, 3
+            end
+            return nil, 0
+        end,
+    })
+    local DbBase, BookDB = loadBook(connection)
+    local ok, hidden = BookDB.reconcile("local", { { stable_id = "webdav://keep.epub" } }, { prefix = "webdav://" })
+    Assert.is_true(ok)
+    Assert.eq(hidden, 1, "前缀外的绝对路径身份不算缺席")
+    local deactivate
+    for _, call in ipairs(calls) do
+        if call.sql:find("UPDATE books SET deleted=1", 1, true) then deactivate = call end
+    end
+    Assert.eq(deactivate.argc, 2)
+    Assert.eq(deactivate.args[2], "webdav://gone.epub")
+
+    connection, calls = makeConn({ resultset = function() return { {} }, 0 end })
+    DbBase.close()
+    clearMods()
+    DbBase, BookDB = loadBook(connection)
+    Assert.is_true(BookDB.reconcile("local", {}, { allow_empty = true, prefix = "webdav://" }))
+    local scoped
+    for _, call in ipairs(calls) do
+        if call.sql:find("UPDATE books SET deleted=1", 1, true) then scoped = call end
+    end
+    Assert.matches(scoped.sql, "instr%(stable_id, %?%)=1")
+    Assert.eq(scoped.args[2], "webdav://", "空快照下架也只限前缀")
+    DbBase.close()
+    clearMods()
+end
+
 -- ── mergeReaderPrefs：逐行把旧 payload 交给 update，nil 跳过，按身份回写，不新建行 ──
 do
     local connection, calls = makeConn({
@@ -568,6 +604,9 @@ do
     Assert.is_true(q.sql:find("sync_status=0", 1, true) ~= nil)
     Assert.is_nil(q.sql:find("deleted", 1, true))
     Assert.eq(q.args[1], "wechat")
+    Assert.eq(q.args[2], "", "缺省前缀不限身份")
+    Assert.is_true(BookDB.hasUnsynced("local", "webdav://"))
+    Assert.eq(calls[#calls].args[2], "webdav://")
     dirty = false
     Assert.is_false(BookDB.hasUnsynced("wechat"))
     DbBase.close()

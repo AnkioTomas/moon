@@ -444,11 +444,12 @@ end
 --- 以前是「全表 deleted=1 再逐本救回」：千本书架每次同步多写一遍；现在只碰缺席的。
 ---@param source_id string
 ---@param books table[]
----@param opts { clear_missing_paths: boolean|nil, force: boolean|nil, allow_empty: boolean|nil, inserted_at_from_row: boolean|nil, incomplete: boolean|nil }|nil
+---@param opts { clear_missing_paths: boolean|nil, force: boolean|nil, allow_empty: boolean|nil, inserted_at_from_row: boolean|nil, incomplete: boolean|nil, prefix: string|nil }|nil
 ---   force：用户强制刷新，快照里的 meta 覆盖已有键；
 ---   allow_empty：空快照也照常下架（仅本地 / kindle 扫盘：快照来自本机文件系统，空就是真空）；
 ---   inserted_at_from_row：行自带权威加入时间（源提供），覆盖本地占位值
 ---   incomplete：响应中有坏行，仅合入合法成员，不据缺席下架
+---   prefix：快照只覆盖这个前缀的身份（local 源的 WebDAV 书目只管 webdav://，纯本地书不归它下架）
 ---@return boolean ok
 ---@return integer|nil hidden 原本在架、本次快照里缺席的行数
 function BookDB.reconcile(source_id, books, opts)
@@ -457,6 +458,7 @@ function BookDB.reconcile(source_id, books, opts)
     if #books == 0 and not opts.allow_empty then
         return true, 0
     end
+    local prefix = opts.prefix or ""
     local hidden = DB.transaction(function()
         local missing = {}
         if not opts.incomplete then
@@ -465,16 +467,18 @@ function BookDB.reconcile(source_id, books, opts)
                 if book.stable_id ~= nil then incoming[tostring(book.stable_id)] = true end
             end
             for _idx, stable_id in ipairs(BookDB.libraryStableIdsBySource(source_id)) do
-                if not incoming[stable_id] then missing[#missing + 1] = stable_id end
+                if not incoming[stable_id] and stable_id:sub(1, #prefix) == prefix then
+                    missing[#missing + 1] = stable_id
+                end
             end
             if #books == 0 then
-                -- 空快照 + allow_empty：整源已同步在架行全部下架。
+                -- 空快照 + allow_empty：整源（prefix 范围内）已同步在架行全部下架。
                 local deactivate = opts.clear_missing_paths
                     and [[UPDATE books SET deleted=1, path=NULL
-                        WHERE source_id=? AND deleted=0 AND sync_status=1;]]
+                        WHERE source_id=? AND deleted=0 AND sync_status=1 AND instr(stable_id, ?)=1;]]
                     or [[UPDATE books SET deleted=1
-                        WHERE source_id=? AND deleted=0 AND sync_status=1;]]
-                if not DB.exec(deactivate, source_id) then return nil end
+                        WHERE source_id=? AND deleted=0 AND sync_status=1 AND instr(stable_id, ?)=1;]]
+                if not DB.exec(deactivate, source_id, prefix) then return nil end
             elseif not softDeleteIds(source_id, missing, opts.clear_missing_paths) then
                 return nil
             end
@@ -936,9 +940,11 @@ end
 
 --- 是否有待上传的书架行（含墓碑）：只查存在性，不把行读出来。
 ---@param source_id string
+---@param prefix string|nil 只看这个前缀的身份（缺省全部）
 ---@return boolean
-function BookDB.hasUnsynced(source_id)
-    return DB.rowexec("SELECT 1 FROM books WHERE source_id=? AND sync_status=0 LIMIT 1;", source_id) ~= nil
+function BookDB.hasUnsynced(source_id, prefix)
+    return DB.rowexec("SELECT 1 FROM books WHERE source_id=? AND sync_status=0 AND instr(stable_id, ?)=1 LIMIT 1;",
+        source_id, prefix or "") ~= nil
 end
 
 --- push 成功后清脏。

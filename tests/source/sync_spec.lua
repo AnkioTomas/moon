@@ -6,7 +6,13 @@ local Assert = require("support.assert")
 
 local books, notes, stats_rows, progress = {}, {}, {}, {}
 package.preload["book.books_db"] = function()
-    return { hasUnsynced = function() return #books > 0 end }
+    return { hasUnsynced = function(_id, prefix)
+        prefix = prefix or ""
+        for _idx, row in ipairs(books) do
+            if (row.stable_id or ""):sub(1, #prefix) == prefix then return true end
+        end
+        return false
+    end }
 end
 package.preload["book.note_db"] = function()
     return { hasUnsynced = function() return #notes > 0 end }
@@ -111,9 +117,26 @@ do
     Assert.eq(table.concat(names, ","), "books,notes,stats,progress")
 end
 
+-- local 源书架域只认 webdav:// 脏行：纯本地书（绝对路径）的脏标记推不掉，不能每次唤醒都触发 WebDAV 推脏。
+do
+    books, notes, stats_rows, progress = { { stable_id = "/books/a.epub" } }, {}, {}, {}
+    local source = sourceOf("local")
+    source._client = { isWebdav = function() return true end }
+    local Local = require("source.local").new()
+    source.pushDirty, source.shelf_push_prefix = Local.pushDirty, Local.shelf_push_prefix
+    Assert.is_true(SourceBase.hasDirty("local"), "hasDirty 不过滤，由 pushDirty 按源再筛")
+    enqueued = {}
+    source:pushDirty()
+    Assert.len(enqueued, 0, "只有纯本地书脏不入队")
+    books = { { stable_id = "/books/a.epub" }, { stable_id = "webdav://b.epub" } }
+    runPush(source)
+    Assert.eq(source.calls[1][1], "books")
+    books = {}
+end
+
 -- WebDAV 可先推独立的进度，不等整份书目、笔记和统计传完；默认顺序保持不变。
 do
-    books, notes, stats_rows, progress = { {} }, { {} }, { {} }, { {} }
+    books, notes, stats_rows, progress = { { stable_id = "webdav://a.epub" } }, { {} }, { {} }, { {} }
     local source = sourceOf("local")
     source._client = { isWebdav = function() return true end }
     source.pushDirty = require("source.local").new().pushDirty

@@ -212,6 +212,7 @@ function SourceCapabilities.supportsEdit(source)
 end
 
 ---@class SourceBase : BookSource
+---@field shelf_push_prefix string|nil 书架推脏只认这个前缀的身份；缺省全部
 local SourceBase = {}
 
 --- 读 `source/<id>/_meta.lua`。返回浅拷贝：源实例直接以它为实例表，不能共享模块缓存里的那份。
@@ -286,9 +287,12 @@ end
 --- 推送顺序：书架、笔记、统计，进度最后（微信时长上报会写云端位置，最后落地的必须是精确进度）。
 --- 域能不能推看源有没有对应的上行方法（书架人人都有）；阅读会话对每个源都写脏行，
 --- 没远端的域（jjwxc / kindle 的进度、大多数源的笔记统计）不算脏，否则每次唤醒都入队一条空任务。
+--- 书架域只看源声明的 shelf_push_prefix 身份（local 的纯本地书没有远端，脏标记永远推不掉）；hasDirty 没有源实例，不过滤。
 local DOMAINS = {
     { method = "syncBooksAsync", capability = "shelf_push",
-        dirty = function(id) return require("book.books_db").hasUnsynced(id) end },
+        dirty = function(id, source)
+            return require("book.books_db").hasUnsynced(id, source and source.shelf_push_prefix)
+        end },
     { method = "syncNotesAsync", push = "pushNotesAsync", dirty = function(id) return require("book.note_db").hasUnsynced(id) end },
     { method = "syncStatsAsync", push = "pushStatsAsync", dirty = function(id) return #require("book.stats_db").unsyncedBySource(id, 1) > 0 end },
     { method = "syncProgressAsync", push = "putProgressAsync", dirty = function(id) return require("book.progress_db").hasUnsynced(id) end },
@@ -303,7 +307,7 @@ local function dirtyDomains(source)
     for _idx, domain in ipairs(DOMAINS) do
         -- 能力被显式关掉的域不算脏：只拉的源不要为了一个 no-op 书架调用去建任务。
         local allowed = not domain.capability or not caps or caps[domain.capability] ~= false
-        if allowed and (not domain.push or type(source[domain.push]) == "function") and domain.dirty(source.id) then
+        if allowed and (not domain.push or type(source[domain.push]) == "function") and domain.dirty(source.id, source) then
             out[#out + 1] = domain.method
         end
     end

@@ -462,7 +462,8 @@ local function pullBooksSync(self, run, done)
             rows[i] = row
         end
         run.report(T(_("正在写入书架（%1 本）"), #rows))
-        if not BookDB.reconcile(SOURCE_ID, rows) then
+        -- 书目只管 webdav:// 身份；按绝对路径登记的本地书（没上传的）不在书目里，不能被它下架。
+        if not BookDB.reconcile(SOURCE_ID, rows, { prefix = remoteStableId("") }) then
             return done("failed to save WebDAV book metadata")
         end
         local known, known_device = knownVersion(self)
@@ -694,13 +695,18 @@ local function indexLocal(self, run, done)
     local rows, local_rows = BookDB.getMany(SOURCE_ID, ids), BookDB.getMany(SOURCE_ID, paths)
     local pending = {}
     for i, rel in ipairs(rels) do
-        local item, row = run.local_files[rel], rows[ids[i]]
+        local item, row, local_row = run.local_files[rel], rows[ids[i]], local_rows[paths[i]]
         if remote[rel] then
             if trusted and not (row and row.deleted == 1 and row.sync_status == 0)
-                and (not row or row.path ~= item.path or local_rows[item.path])
+                and (not row or row.path ~= item.path or local_row)
                 and not adoptLocal(item, ids[i]) then return done(_("更新书籍身份失败")) end
-        elseif not row and not local_rows[paths[i]] then
+        elseif not row and not local_row then
             pending[#pending + 1] = item
+        elseif local_row and local_row.deleted == 1 and local_row.sync_status == 1 then
+            -- 书还在书库目录里却已下架（早先版本的书目对账误下架过纯本地书）：同扫盘，在盘上就重新上架。
+            if not BookDB.upsertRemote({ source_id = SOURCE_ID, stable_id = paths[i], deleted = 0 }) then
+                return done(_("更新书籍身份失败"))
+            end
         end
         if trusted and uploadEnabled() and not remote[rel] and not (row and row.deleted == 1 and row.sync_status == 0)
             and os.time() - (self.upload_failed[rel] or 0) > UPLOAD_COOLDOWN then
