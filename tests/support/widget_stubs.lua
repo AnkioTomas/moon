@@ -282,6 +282,11 @@ function Kit.canvas()
             self.pixels = self.pixels + math.max(0, (w or 0) * (h or 0))
             ops[#ops + 1] = { op = "blit", x = x, y = y, w = w, h = h }
         end,
+        -- 网点先画进离屏缓冲再整块贴上。ink 是缓冲里写过的点数，用来核对「每 4 像素一点」。
+        alphablitFrom = function(self, src, x, y, _ox, _oy, w, h)
+            self.pixels = self.pixels + (src and src.ink or 0)
+            ops[#ops + 1] = { op = "alphablit", x = x, y = y, w = w, h = h }
+        end,
         colorblitFrom = function(_, _source, x, y, _ox, _oy, w, h)
             ops[#ops + 1] = { op = "colorblit", x = x, y = y, w = w, h = h }
         end,
@@ -330,20 +335,24 @@ function Kit.install(theme)
             new = function(w, h, typ)
                 local pixels = {}
                 local function key(px, py) return py * w + px end
-                return {
-                    w = w, h = h,
+                local buf
+                local function mark(px, py, color)
+                    local k = key(px, py)
+                    if pixels[k] == nil then buf.ink = buf.ink + 1 end
+                    pixels[k] = color
+                end
+                buf = {
+                    w = w, h = h, ink = 0,
                     getType = function() return typ end,
                     fill = function(_, color)
                         for py = 0, h - 1 do
-                            for px = 0, w - 1 do pixels[key(px, py)] = color end
+                            for px = 0, w - 1 do mark(px, py, color) end
                         end
                     end,
                     getPixel = function(_, px, py) return pixels[key(px, py)] or 255 end,
-                    setPixel = function(_, px, py, color) pixels[key(px, py)] = color end,
+                    setPixel = function(_, px, py, color) mark(px, py, color) end,
                     setPixelClamped = function(_, px, py, color)
-                        if px >= 0 and py >= 0 and px < w and py < h then
-                            pixels[key(px, py)] = color
-                        end
+                        if px >= 0 and py >= 0 and px < w and py < h then mark(px, py, color) end
                     end,
                     blitFrom = function(self, src, dx, dy, sx, sy, bw, bh)
                         for row = 0, (bh or 0) - 1 do
@@ -354,6 +363,7 @@ function Kit.install(theme)
                     end,
                     free = function() end,
                 }
+                return buf
             end,
         },
         ["ffi/util"] = {
