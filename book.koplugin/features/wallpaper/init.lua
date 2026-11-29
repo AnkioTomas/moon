@@ -9,6 +9,8 @@
 
 阅读页（reader，默认关）：crengine 把正文整屏铺满不透明，垫在下面看不见，所以改用它自带的
 平铺背景图接口：按屏幕尺寸渲染成 PNG 交给 `document:setBackgroundImage`，正文直接画在图上。
+夜间这张图按原样进排版引擎（灰度不走它的反色）。不透明白底会盖住已经反成浅色的正文，
+所以夜间先压暗再写 PNG。
 只有 crengine 文档（EPUB / TXT / HTML 等）有这个接口，PDF / 漫画不生效；打开书时设置，改开关下次开书生效。
 两件与刷新相关的事：
 1. `setBackgroundImage` 把整屏背景计入 drawn-images；KOReader 用 coverage≥7.5% 判「图片页」
@@ -18,8 +20,12 @@
    每次翻页的 REAGL FULL 看起来就像「关了全刷还是每页闪」。装阅读壁纸时把 partial 临时
    降到 GL16（保持 PARTIAL），关书再还原。
 
-位图按「路径 + 尺寸 + 铺法 + 透明度」只缓存一张：两个作用面尺寸不同会来回换，但界面
-一次只画一处，换一次解一次可接受；改设置经 invalidate 丢弃。
+位图按「路径 + 尺寸 + 铺法 + 透明度」留最近两张。只留一张时，两个作用面来回切会把刚解好的
+扔掉再解一整屏，切页就卡一下。改设置经 invalidate 丢掉。
+壁纸一律铺成灰度。彩屏上整屏 RGB32 每帧都在做彩色渲染，夜间再叠反色就卡。
+背景不透明的图在夜间再压暗（大约留两成亮度），白底不再铺满屏幕；带透明通道的图保持原亮度。
+贴图只把缓存的 inverse 标成和画布一样，像素不再翻成底片，之后走 C。
+这张图已经在缓存里时，不再铺页面底色：紧接着就被整屏盖住，夜间那一屏是白画。
 
 界面上「铺满整片的底色」不止一层：页根一层、Sections 正文框又一层（所以只摘
 页根的话只有上面一条透得出来）。hollow 整棵树走一遍，把这些层一起摘掉；卡片、
@@ -140,10 +146,13 @@ function M.setContain(on)
 end
 
 --- 壁纸不透明度（百分比，10~100，缺省 30）。scope 有覆盖用覆盖。
+--- 覆盖值不是数就当没设：布尔写进透明度会在解码里拿去和数字比，整屏解码每帧重来。
 ---@param scope string|nil
 ---@return integer
 function M.opacity(scope)
-    return scope and M.override(scope, "opacity") or conf().wallpaper_opacity
+    local own = scope and M.override(scope, "opacity")
+    if type(own) == "number" then return own end
+    return conf().wallpaper_opacity
 end
 
 ---@param percent integer
@@ -245,16 +254,56 @@ end
 local revision = 0
 ---@type { revision: number, [string]: string|false }
 local resolved = { revision = -1 }
-local cache = { key = nil, bb = nil }
+--- 最近用到的铺好的位图，末尾是刚用过的。两张够盖住「桌面 ↔ 设置」来回切。
+---@type { key: string, bb: table }[]
+local cached = {}
+local CACHE_SLOTS = 2
+-- 硬件夜间把像素反成底片之后记在这里。缓存释放时清掉，避免 cdata 键把缓冲钉住。
+local negated = {}
 -- paintTo 只 blit 已就绪缓存；整屏 decode 放下一拍，避免弹窗首帧卡死 Kindle。
 local pending = {}
+
+local function dropCached()
+    for _idx, slot in ipairs(cached) do
+        if slot.bb then
+            negated[slot.bb] = nil
+            if slot.bb.free then slot.bb:free() end
+        end
+    end
+    cached = {}
+end
+
+--- 命中则把这张挪到末尾（当最近使用）。
+---@param key string
+---@return table|nil
+local function takeCached(key)
+    for i = 1, #cached do
+        if cached[i].key == key then
+            local slot = table.remove(cached, i)
+            cached[#cached + 1] = slot
+            return slot
+        end
+    end
+end
+
+---@param key string
+---@param bb table
+local function storeCached(key, bb)
+    cached[#cached + 1] = { key = key, bb = bb }
+    while #cached > CACHE_SLOTS do
+        local old = table.remove(cached, 1)
+        if old.bb then
+            negated[old.bb] = nil
+            if old.bb.free then old.bb:free() end
+        end
+    end
+end
 
 --- 丢掉已解析的路径与位图；改了任何设置之后调用。
 function M.invalidate()
     revision = revision + 1
     pending = {}
-    if cache.bb and cache.bb.free then cache.bb:free() end
-    cache.key, cache.bb = nil, nil
+    dropCached()
 end
 
 --- 该界面实际用的壁纸文件（专用图优先，专用图读不了回全局图）；scope 缺省取全局图。图不可读返回 nil。
@@ -275,15 +324,41 @@ function M.path(scope)
     return (resolved[id] or nil) --[[@as string|nil]]
 end
 
+--- 彩色画布也压成灰度。RGB32 整屏才是彩色渲染；BB4 仍跟画布走，类型不一致时 C 贴图会直接退出。
+---@param bpp integer|nil
+---@return integer
+local function bufferType(bpp)
+    if bpp == Blitbuffer.TYPE_BB4 or bpp == Blitbuffer.TYPE_BB8 then return bpp end
+    return Blitbuffer.TYPE_BB8
+end
+
+--- 解码结果没有透明像素就算背景不透明。RGB32 以外的类型没有 alpha。
+---@param source BlitBuffer
+---@return boolean
+local function sourceOpaque(source)
+    if not source.getType or source:getType() ~= Blitbuffer.TYPE_BBRGB32 then return true end
+    local data = require("ffi").cast("uint8_t*", source.data)
+    local stride = tonumber(source.stride)
+    for y = 0, source:getHeight() - 1 do
+        local row = y * stride
+        for x = 0, source:getWidth() - 1 do
+            if data[row + x * 4 + 3] ~= 255 then return false end
+        end
+    end
+    return true
+end
+
 --- 同步解一张铺好的位图；失败返回 nil。只给异步队列和阅读页预热用，禁止进 paintTo。
+--- dim：夜间且背景不透明时压暗。阅读页也走这里，灰度 PNG 排版引擎不会再反一次。
 ---@param path string
 ---@param w number
 ---@param h number
 ---@param bpp integer|nil
 ---@param contain boolean
 ---@param opacity number
+---@param dim boolean|nil
 ---@return table|nil
-local function decodeSurface(path, w, h, bpp, contain, opacity)
+local function decodeSurface(path, w, h, bpp, contain, opacity, dim)
     ---@type BlitBuffer|nil
     local bb
     local ok, err = pcall(function()
@@ -293,6 +368,7 @@ local function decodeSurface(path, w, h, bpp, contain, opacity)
         if not iw or not ih or iw <= 0 or ih <= 0 then
             error("cannot decode wallpaper: " .. tostring(path))
         end
+        local opaque = dim and sourceOpaque(source)
         local image = require("ui/widget/imagewidget"):new{
             image = source,
             image_disposable = true,
@@ -300,13 +376,16 @@ local function decodeSurface(path, w, h, bpp, contain, opacity)
             height = h,
             scale_factor = (contain and math.min or math.max)(w / iw, h / ih),
             alpha = true,
+            -- 夜间反色由本模块决定。这里再反一次，白底会原样铺回屏幕。
+            original_in_nightmode = false,
         }
-        bb = Blitbuffer.new(w, h, bpp or ((Screen.isColorEnabled and Screen:isColorEnabled())
-            and Blitbuffer.TYPE_BBRGB32 or Blitbuffer.TYPE_BB8)) --[[@as BlitBuffer]]
+        bb = Blitbuffer.new(w, h, bufferType(bpp)) --[[@as BlitBuffer]]
         bb:fill(Blitbuffer.COLOR_WHITE)
         image:paintTo(bb, 0, 0)
         image:free()
         if opacity < 100 then bb:lightenRect(0, 0, w, h, 1 - opacity / 100) end
+        -- 留大约两成：纯白落到 50 上下，线稿还在，白底不再刺眼。
+        if opaque then bb:darkenRect(0, 0, w, h, 0.8) end
     end)
     if not ok then
         if bb and bb.free then bb:free() end
@@ -317,10 +396,9 @@ local function decodeSurface(path, w, h, bpp, contain, opacity)
 end
 
 --- 按目标尺寸取已就绪的位图；miss 时排队下一拍解码并返回 nil（本帧保留底色）。
---- bpp 用目标画布的类型：C 版 addblitFrom 两张图类型不同会直接退出进程。
 ---@param w number
 ---@param h number
----@param bpp integer|nil 缺省按屏幕是否彩色选 BB8 / RGB32
+---@param bpp integer|nil 目标画布类型；彩色压成 BB8
 ---@param scope string 界面（专用图按它取）
 ---@return table|nil
 local function surface(w, h, bpp, scope)
@@ -328,8 +406,13 @@ local function surface(w, h, bpp, scope)
     if not path then return nil end
     local contain = M.contain(scope)
     local opacity = M.opacity(scope)
-    local key = table.concat({ path, w, h, contain and "contain" or "cover", bpp or "auto", opacity }, "|")
-    if cache.key == key then return cache.bb end
+    local dim = Screen.night_mode and true or false
+    local key = table.concat({
+        path, w, h, contain and "contain" or "cover", bufferType(bpp), opacity,
+        dim and "night" or "day",
+    }, "|")
+    local hit = takeCached(key)
+    if hit then return hit.bb end
     if pending[key] then return nil end
     pending[key] = true
     local queued_rev = revision
@@ -337,11 +420,11 @@ local function surface(w, h, bpp, scope)
     UIManager:nextTick(require("ui.guard").wrap("wallpaper.decode", function()
         pending[key] = nil
         if queued_rev ~= revision then return end
-        if cache.key == key then return end
-        local bb = decodeSurface(path, w, h, bpp, contain, opacity)
+        if (Screen.night_mode and true or false) ~= dim then return end
+        if takeCached(key) then return end
+        local bb = decodeSurface(path, w, h, bpp, contain, opacity, dim)
         if not bb then return end
-        if cache.bb and cache.bb.free then cache.bb:free() end
-        cache.key, cache.bb = key, bb
+        storeCached(key, bb)
         -- 只脏顶层窗口：全屏 setDirty("all") 在墨水屏上比局刷贵。
         local stack = UIManager._window_stack
         local top = stack and stack[#stack]
@@ -349,6 +432,56 @@ local function surface(w, h, bpp, scope)
     end))
     return nil
 end
+
+--- 缓存里是该看到的亮度。软件夜间画布 inverse=1，拷贝即可。
+--- 硬件夜间画布 inverse 仍是 0，面板会再反一次，先把像素反过去，只做这一次。
+---@param dest BlitBuffer
+---@param src BlitBuffer
+local function alignInverse(dest, src)
+    if not (dest.getInverse and src.setInverse and src.invertRect) then return end
+    local hw = Screen.night_mode and dest:getInverse() == 0
+    if hw ~= (negated[src] == true) then
+        src:invertRect(0, 0, src:getWidth(), src:getHeight())
+        negated[src] = hw or nil
+    end
+    local inv = dest:getInverse()
+    if inv ~= src:getInverse() then src:setInverse(inv) end
+end
+
+---@param dest BlitBuffer
+---@param src BlitBuffer
+---@param x number
+---@param y number
+---@param sx number
+---@param sy number
+---@param w number
+---@param h number
+local function blitWallpaper(dest, src, x, y, sx, sy, w, h)
+    alignInverse(dest, src)
+    dest:blitFrom(src, x, y, sx, sy, w, h)
+end
+
+--- 壁纸已经解好：页面底色会被整屏盖住。夜间这层底色走软件反色，切页签时整屏白画。
+---@param scope string
+---@return boolean
+function M.skipPageBg(scope)
+    if not M.enabled(scope) then return false end
+    local w, h = Screen:getWidth(), Screen:getHeight()
+    local screen_bb = Screen.bb
+    local path = M.path(scope)
+    if not path then return false end
+    local key = table.concat({
+        path, w, h, M.contain(scope) and "contain" or "cover",
+        bufferType(screen_bb and screen_bb.getType and screen_bb:getType() or nil),
+        M.opacity(scope),
+        Screen.night_mode and "night" or "day",
+    }, "|")
+    for i = 1, #cached do
+        if cached[i].key == key then return true end
+    end
+    return false
+end
+
 --- 把壁纸铺进目标画布。没开、没图、解图失败都不画，返回 false 让调用方保留底色。
 ---@param bb BlitBuffer
 ---@param x number
@@ -363,7 +496,7 @@ function M.paintTo(bb, x, y, w, h, scope)
     if w <= 0 or h <= 0 then return false end
     local img = surface(w, h, bb.getType and bb:getType() or nil, scope)
     if not img then return false end
-    bb:blitFrom(img, x, y, 0, 0, w, h)
+    blitWallpaper(bb, img, x, y, 0, 0, w, h)
     return true
 end
 
@@ -476,7 +609,7 @@ function M.paintWindow(bb, x, y, w, h, scope)
     if w <= 0 or h <= 0 then return false end
     local img = surface(sw, sh, bb.getType and bb:getType() or nil, scope)
     if not img then return false end
-    bb:blitFrom(img, sx, sy, sx, sy, w, h)
+    blitWallpaper(bb, img, sx, sy, sx, sy, w, h)
     return true
 end
 
@@ -576,6 +709,7 @@ end
 
 --- 阅读页壁纸：首帧后再解码写 PNG，交给 crengine 平铺（不挡开书）。
 --- 同一张图 / 尺寸 / 铺法 / 透明度本进程只写一次。
+--- 这本书已经挂上同一张就不再 setBackgroundImage：那会清掉 crengine 的缩放缓存，下一页重画整屏。
 ---@param plugin BookPlugin
 function M.onReaderReady(plugin)
     local ui = plugin.ui
@@ -591,24 +725,32 @@ function M.onReaderReady(plugin)
         return
     end
     local contain, opacity = M.contain("reader"), M.opacity("reader")
-    local key = table.concat({ path, w, h, contain and "contain" or "cover", opacity }, "|")
+    local dim = Screen.night_mode and true or false
+    local key = table.concat({
+        path, w, h, contain and "contain" or "cover", opacity, dim and "night" or "day",
+    }, "|")
     Paths.ensureCacheRoot()
     local file = Paths.cacheDir() .. "/wallpaper_reader.png"
     if reader_key == key and lfs.attributes(file, "mode") then
-        document:setBackgroundImage(file)
-        M.ignoreReaderBackgroundStats(document)
-        M.demoteReaderReagl()
+        if document._moon_wallpaper_key ~= key then
+            document:setBackgroundImage(file)
+            document._moon_wallpaper_key = key
+            M.ignoreReaderBackgroundStats(document)
+            M.demoteReaderReagl()
+        end
         return
     end
     local queued_rev = revision
     require("ui/uimanager"):nextTick(require("ui.guard").wrap("wallpaper.reader", function()
         if queued_rev ~= revision then return end
         if ui.document ~= document then return end
-        local img = decodeSurface(path, w, h, nil, contain, opacity)
+        if (Screen.night_mode and true or false) ~= dim then return end
+        local img = decodeSurface(path, w, h, nil, contain, opacity, dim)
         if not img then return end
         img:writePNG(file)
         img:free()
         reader_key = key
+        document._moon_wallpaper_key = key
         document:setBackgroundImage(file)
         M.ignoreReaderBackgroundStats(document)
         M.demoteReaderReagl()
@@ -619,6 +761,13 @@ end
 M.events = {
     CloseDocument = function(_plugin)
         M.restoreReaderPartial()
+    end,
+    -- 开着书切昼夜。事件到达时屏幕标志可能还没翻，下一拍再铺，避免沿用旧亮度。
+    SetNightMode = function(plugin, _on)
+        if not (plugin.ui and plugin.ui.document) then return end
+        require("ui/uimanager"):nextTick(function()
+            if plugin.ui and plugin.ui.document then M.onReaderReady(plugin) end
+        end)
     end,
 }
 
@@ -634,6 +783,7 @@ Ext.add("desktop.backdrop", {
     plain_tabbar = function(tab) return M.plainTabbar() and M.bars().bottom and M.enabled(tab) end,
     translucent_tabbar = function(tab) return M.translucentTabbar() and M.bars().bottom and M.enabled(tab) end,
     wrap = function(w, h, child, tab) return M.wrap(tab, w, h, child) end,
+    skip_page_bg = function(tab) return M.skipPageBg(tab) end,
 })
 
 Ext.add("modal.backdrop", function(modal, bb, x, y)

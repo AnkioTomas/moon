@@ -37,6 +37,11 @@ Assert.eq(painted.x, 10 + 40)
 Assert.eq(painted.y, 20 + 20)
 Assert.eq(card.dimen.x, 10, "绘制回写坐标，供点击命中")
 
+-- 壁纸已经盖住整屏时不铺底色。
+bb = Kit.canvas()
+Box:new{ style = { bg = 0xFF }, width = 10, height = 10, skip_bg = function() return true end }:paintTo(bb, 0, 0)
+Assert.eq(#bb.ops, 0)
+
 -- bg_alpha < 100：不铺底色，改为按比例提亮下层。
 bb = Kit.canvas()
 Box:new{ style = { bg = 0xFF }, width = 40, height = 20, bg_alpha = 30, child }:paintTo(bb, 5, 6)

@@ -38,6 +38,7 @@ local Wallpaper = require("features.wallpaper")
 local desktop = Ext.last("desktop.backdrop")
 Assert.is_true(desktop ~= nil)
 Assert.is_true(Ext.last("modal.backdrop") ~= nil)
+Assert.is_false(desktop.skip_page_bg("home"))
 
 local function tree()
     return { { box_w = 1, style = { bg = 1 } }, { box_w = 1, style = { bg = 1, radius = 4 } } }
@@ -114,6 +115,10 @@ do
     Assert.eq(Wallpaper.opacity("home"), 60)
     Wallpaper.setOverride("library", "opacity", nil)
     Assert.eq(Wallpaper.opacity("library"), 60)
+    -- 布尔覆盖不能当成透明度，否则解码里和数字比较，每帧重解
+    Wallpaper.setOverride("library", "opacity", true)
+    Assert.eq(Wallpaper.opacity("library"), 60)
+    Wallpaper.setOverride("library", "opacity", nil)
 end
 
 -- 文件夹壁纸（全局与单个界面都可以是文件夹）：同一轮固定，唤醒后换一张

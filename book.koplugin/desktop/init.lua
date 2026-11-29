@@ -733,6 +733,9 @@ function Desktop:build()
     local backdrop = Ext.last("desktop.backdrop")
     self[1] = Box:new{
         style = { bg = Theme.current().color.page },
+        skip_bg = backdrop and backdrop.skip_page_bg and function()
+            return backdrop.skip_page_bg(self.tab)
+        end or nil,
         width = self.dimen.w,
         height = self.dimen.h,
         backdrop and backdrop.wrap(self.dimen.w, self.dimen.h, self.layers, self.tab) or self.layers,

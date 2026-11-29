@@ -110,10 +110,11 @@ function Box:paintTo(bb, x, y)
     -- 角外底色在阴影之后、本体之前抄：阴影偏右下，角外该露阴影的地方还原成阴影，
     -- 否则右下角会被还原成白底，把阴影的圆角切出一块白色矩形。
     local saved = r > 0 and snapshotCorners(bb, x, y, w, h, r) or nil
-    if s.bg and self.bg_alpha and self.bg_alpha < 100 then
+    local draw_bg = s.bg and not (self.skip_bg and self.skip_bg())
+    if draw_bg and self.bg_alpha and self.bg_alpha < 100 then
         -- 白底按比例向白提亮即「白色 + 透明度」；直角提亮冒出的角外靠收尾还原。
         bb:lightenRect(x, y, w, h, self.bg_alpha / 100)
-    elseif s.bg then
+    elseif draw_bg then
         -- Theme.isRgb：令牌是数字时 >0xFF 走 RGB32；已是 ColorRGB32 时不能和 0xFF 比。
         local paint = Theme.isRgb(s.bg) and bb.paintRoundedRectRGB32 or bb.paintRoundedRect
         paint(bb, x, y, w, h, Theme.color(s.bg), r)
