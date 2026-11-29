@@ -489,3 +489,56 @@ do -- 软件夜间：阅读页整页贴屏走 C，不逐像素
     bb4:free()
     package.loaded["document/credocument"] = nil
 end
+
+do -- 图书馆封面是 BB8。标志已是 1 时直接 invertRect，for 上界不是 number
+    local BB = require("ffi/blitbuffer")
+    local ImageWidget = { paintTo = function() end }
+    package.loaded["ui/widget/imagewidget"] = ImageWidget
+    NightMode.alignImageBlits()
+
+    local raw = BB.new(2, 2, BB.TYPE_BB8)
+    raw:setInverse(1)
+    Assert.errors(function()
+        raw:invertRect(0, 0, raw:getWidth(), raw:getHeight())
+    end, "number")
+    raw:free()
+
+    local src = BB.new(2, 2, BB.TYPE_BB8)
+    src:getPixelP(0, 0)[0].a = 10
+    local screen = BB.new(1, 1, BB.TYPE_BB8)
+    local widget = { hide = false, getSize = function() end, _bb = src }
+    if BB.has_cblitbuffer then
+        local function pixel(bb)
+            return bb:getPixelP(0, 0)[0].a
+        end
+        screen:setInverse(1)
+        ImageWidget.paintTo(widget, screen, 0, 0)
+        Assert.eq(pixel(src), 245, "夜间把封面反一次")
+        screen:setInverse(0)
+        ImageWidget.paintTo(widget, screen, 0, 0)
+        Assert.eq(pixel(src), 10, "回到白天再反回去")
+        Assert.eq(src:getInverse(), 0)
+    else
+        -- 测试进程没有 C 贴图，BB8 的 Lua 反色本身就会崩。只确认反色前标志已被清回 0。
+        local seen
+        local mt = debug.getmetatable(src)
+        local prev = mt.__index
+        mt.__index = function(obj, key)
+            if key == "invertRect" then
+                return function(self)
+                    seen = tonumber(self:getInverse())
+                end
+            end
+            if type(prev) == "function" then return prev(obj, key) end
+            return prev[key]
+        end
+        src:setInverse(1)
+        local ok, err = pcall(ImageWidget.paintTo, widget, screen, 0, 0)
+        mt.__index = prev
+        Assert.is_true(ok, err)
+        Assert.eq(seen, 0, "反色前标志必须是 0，否则 BB8 走 Lua 会崩")
+        Assert.eq(src:getInverse(), 0)
+    end
+    src:free()
+    screen:free()
+end

@@ -22,8 +22,10 @@ local mesh
 local function alignInverse(dest, src)
     if not (dest.getInverse and src.setInverse) then return end
     if dest:getInverse() == src:getInverse() then return end
+    -- 标志已经是 1 时 invertRect 走 Lua，size_t 上界会让 for 崩。先清回 0。
+    if src.getInverse and src:getInverse() ~= 0 then src:setInverse(0) end
     src:invertRect(0, 0, src:getWidth(), src:getHeight())
-    src:setInverse(dest:getInverse())
+    if dest:getInverse() ~= src:getInverse() then src:setInverse(dest:getInverse()) end
 end
 
 local function meshBuffer(w, h, night)

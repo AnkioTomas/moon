@@ -55,8 +55,9 @@ function QR:init()
         local src = self._bb
         if src and bb.getInverse and src.getInverse and src.setInverse
                 and bb:getInverse() ~= src:getInverse() then
+            if src:getInverse() ~= 0 then src:setInverse(0) end
             src:invertRect(0, 0, src:getWidth(), src:getHeight())
-            src:setInverse(bb:getInverse())
+            if bb:getInverse() ~= src:getInverse() then src:setInverse(bb:getInverse()) end
         end
         return paint(self, bb, x, y)
     end

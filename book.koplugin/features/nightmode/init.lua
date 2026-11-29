@@ -372,8 +372,11 @@ local function alignImageBlits()
             self:getSize()
             local src = self._bb
             if src and src.setInverse and bb:getInverse() ~= src:getInverse() then
+                -- 标志已经是 1 时 invertRect 走 Lua。BB8 封面的 stride 是 size_t，
+                -- for 上界不是 number，图书馆一绘制就崩。先清回 0，反色走 C。
+                if src:getInverse() ~= 0 then src:setInverse(0) end
                 src:invertRect(0, 0, src:getWidth(), src:getHeight())
-                src:setInverse(bb:getInverse())
+                if bb:getInverse() ~= src:getInverse() then src:setInverse(bb:getInverse()) end
             end
         end
         return ImageWidget._moon_align(self, bb, x, y)
@@ -434,6 +437,7 @@ end
 --- 插件 onCreate：FM / Reader 两个实例都会调，tick 幂等。
 NightMode.alignColorBlits = alignColorBlits
 NightMode.alignDocumentBlit = alignDocumentBlit
+NightMode.alignImageBlits = alignImageBlits
 
 function NightMode.onCreate()
     alignImageBlits()
