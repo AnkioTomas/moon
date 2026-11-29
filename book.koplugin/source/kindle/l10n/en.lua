@@ -6,7 +6,6 @@ return {
     ["「%1」已转换完成，可以打开了"] = "\"%1\" is converted and ready to open",
     ["「%1」转换失败"] = "\"%1\" conversion failed",
     ["这本书正在转换，请稍后再试"] = "This book is being converted, try again later",
-    ["Kindle 书库"] = "Kindle Library",
     ["Kindle 书库里找不到这本书"] = "This book was not found in the Kindle library",
     ["需要先安装并启用 kindle.koplugin"] = "Install and enable kindle.koplugin first",
     ["请点按「kindle.koplugin」那一行安装"] = "Tap the kindle.koplugin row to install it",
