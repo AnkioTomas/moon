@@ -22,7 +22,8 @@
 
 位图按「路径 + 尺寸 + 铺法 + 透明度」留最近两张。只留一张时，两个作用面来回切会把刚解好的
 扔掉再解一整屏，切页就卡一下。改设置经 invalidate 丢掉。
-壁纸一律铺成灰度。彩屏上整屏 RGB32 每帧都在做彩色渲染，夜间再叠反色就卡。
+白天跟画布走，彩屏保留颜色。夜间彩屏压成灰度：整屏 RGB32 再叠反色太贵，
+阅读页的灰度图排版引擎也不会再反一次。
 背景不透明的图在夜间再压暗（大约留两成亮度），白底不再铺满屏幕；带透明通道的图保持原亮度。
 贴图只把缓存的 inverse 标成和画布一样，像素不再翻成底片，之后走 C。
 这张图已经在缓存里时，不再铺页面底色：紧接着就被整屏盖住，夜间那一屏是白画。
@@ -324,12 +325,15 @@ function M.path(scope)
     return (resolved[id] or nil) --[[@as string|nil]]
 end
 
---- 彩色画布也压成灰度。RGB32 整屏才是彩色渲染；BB4 仍跟画布走，类型不一致时 C 贴图会直接退出。
+--- 墨水屏跟画布走。彩屏白天保留 RGB32；夜间压成灰度，避免整屏彩色再叠反色。
+--- BB4 不能改类型，否则 C 贴图直接退出。
 ---@param bpp integer|nil
+---@param dim boolean|nil
 ---@return integer
-local function bufferType(bpp)
+local function bufferType(bpp, dim)
     if bpp == Blitbuffer.TYPE_BB4 or bpp == Blitbuffer.TYPE_BB8 then return bpp end
-    return Blitbuffer.TYPE_BB8
+    if dim then return Blitbuffer.TYPE_BB8 end
+    return bpp or Blitbuffer.TYPE_BBRGB32
 end
 
 --- 解码结果没有透明像素就算背景不透明。RGB32 以外的类型没有 alpha。
@@ -349,7 +353,7 @@ local function sourceOpaque(source)
 end
 
 --- 同步解一张铺好的位图；失败返回 nil。只给异步队列和阅读页预热用，禁止进 paintTo。
---- dim：夜间且背景不透明时压暗。阅读页也走这里，灰度 PNG 排版引擎不会再反一次。
+--- dim：夜间且背景不透明时压暗。阅读页也走这里；夜间写成灰度，排版引擎不会再反一次。
 ---@param path string
 ---@param w number
 ---@param h number
@@ -379,7 +383,7 @@ local function decodeSurface(path, w, h, bpp, contain, opacity, dim)
             -- 夜间反色由本模块决定。这里再反一次，白底会原样铺回屏幕。
             original_in_nightmode = false,
         }
-        bb = Blitbuffer.new(w, h, bufferType(bpp)) --[[@as BlitBuffer]]
+        bb = Blitbuffer.new(w, h, bufferType(bpp, dim)) --[[@as BlitBuffer]]
         bb:fill(Blitbuffer.COLOR_WHITE)
         image:paintTo(bb, 0, 0)
         image:free()
@@ -408,7 +412,7 @@ local function surface(w, h, bpp, scope)
     local opacity = M.opacity(scope)
     local dim = Screen.night_mode and true or false
     local key = table.concat({
-        path, w, h, contain and "contain" or "cover", bufferType(bpp), opacity,
+        path, w, h, contain and "contain" or "cover", bufferType(bpp, dim), opacity,
         dim and "night" or "day",
     }, "|")
     local hit = takeCached(key)
@@ -472,7 +476,7 @@ function M.skipPageBg(scope)
     if not path then return false end
     local key = table.concat({
         path, w, h, M.contain(scope) and "contain" or "cover",
-        bufferType(screen_bb and screen_bb.getType and screen_bb:getType() or nil),
+        bufferType(screen_bb and screen_bb.getType and screen_bb:getType() or nil, Screen.night_mode),
         M.opacity(scope),
         Screen.night_mode and "night" or "day",
     }, "|")
@@ -745,7 +749,9 @@ function M.onReaderReady(plugin)
         if queued_rev ~= revision then return end
         if ui.document ~= document then return end
         if (Screen.night_mode and true or false) ~= dim then return end
-        local img = decodeSurface(path, w, h, nil, contain, opacity, dim)
+        local screen_bb = Screen.bb
+        local bpp = screen_bb and screen_bb.getType and screen_bb:getType() or nil
+        local img = decodeSurface(path, w, h, bpp, contain, opacity, dim)
         if not img then return end
         img:writePNG(file)
         img:free()
