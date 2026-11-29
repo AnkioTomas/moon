@@ -47,6 +47,19 @@ function QR:init()
     local code = self.image and require("ui/widget/imagewidget"):new{
         image = self.image, width = size, height = size, scale_factor = 0,
     } or QRWidget:new{ text = self.text, width = size, height = size }
+    -- 软件夜间把屏幕标成 inverse。二维码位图标志对不上时，C 贴图退回 Lua，
+    -- 半屏大的码每次重绘都要一秒。像素反一次再贴，观感和原来一样。
+    local paint = code.paintTo
+    function code:paintTo(bb, x, y)
+        self:getSize()
+        local src = self._bb
+        if src and bb.getInverse and src.getInverse and src.setInverse
+                and bb:getInverse() ~= src:getInverse() then
+            src:invertRect(0, 0, src:getWidth(), src:getHeight())
+            src:setInverse(bb:getInverse())
+        end
+        return paint(self, bb, x, y)
+    end
     local body = VerticalGroup:new{
         align = "center",
         CenterContainer:new{
