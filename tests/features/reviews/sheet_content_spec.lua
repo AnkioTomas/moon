@@ -44,6 +44,7 @@ Assert.eq(fake.page, 2, "全文翻页不前进到另一人的段评")
 viewer:close()
 Assert.eq(fake.page, 2)
 Assert.is_nil(fake:card(2).onTapThemeArea, "短评论不增加无用点击区")
+Assert.is_true(type(fake:card(2).onHoldThemeArea) == "function", "短评论长按存成笔记")
 
 -- avail 更小（第一页扣掉引用后）时截断更狠，而不是按整页高截完再整条搬走。
 local function lastLines()
@@ -144,12 +145,17 @@ do -- 内嵌预览是独立二级列表；不联网、不伪造完整数量或�
         inline_images = inline_images }
     local source = { paragraphReviewPageAsync = function() error("预览不能请求主评论接口") end }
     local identity = { source = source }
-    local parent = setmetatable({ theme = theme, identity = identity }, { __index = Sheet })
+    local parent = setmetatable({
+        theme = theme, identity = identity,
+        spot = { pos0 = "p0", pos1 = "p1", text = "原句", total = 1 },
+    }, { __index = Sheet })
     local line = parent:replyLine(item)
     Assert.len(Kit.find(line, function(w) return w.text == "回复预览（2/65）" end), 1)
     Kit.taps(line)[1]:onTapThemeArea()
     local child = Kit.shown[#Kit.shown]
     Assert.is_true(child.reply_page)
+    Assert.eq(child.passage.pos0, "p0", "回复页保留原句坐标")
+    Assert.eq(child.passage.pos1, "p1")
     Assert.eq(child.items, preview)
     Assert.eq(child.spot.text, "主评论")
     Assert.eq(child.spot.inline_images, inline_images, "回复页引用保留主评论表情")
@@ -166,6 +172,14 @@ do -- 内嵌预览是独立二级列表；不联网、不伪造完整数量或�
         replies = 65, reply_preview = {} }), "空预览不提供入口")
     child:close()
 
+    local chapter = setmetatable({
+        theme = theme, identity = identity,
+        spot = { range = "section", text = "本章", total = 4 },
+    }, { __index = Sheet })
+    Kit.taps(chapter:replyLine(item))[1]:onTapThemeArea()
+    Assert.is_nil(Kit.shown[#Kit.shown].passage, "没有定位的章末评论不把引用当成原句")
+    Kit.shown[#Kit.shown]:close()
+
     local full_calls = 0
     source.paragraphReviewRepliesAsync = function(_self, _identity, review_id, _cursor, cb)
         full_calls = full_calls + 1
@@ -178,6 +192,7 @@ do -- 内嵌预览是独立二级列表；不联网、不伪造完整数量或�
     local full = Kit.shown[#Kit.shown]
     Assert.eq(full_calls, 1, "已有完整接口的源仍使用原回复接口")
     Assert.is_nil(full.reply_preview)
+    Assert.eq(full.passage.pos0, "p0", "完整回复页同样保留原句坐标")
     Assert.len(full.items, 1)
     full:close()
 end
@@ -221,3 +236,40 @@ Kit.taps(thumbs)[1]:onTapThemeArea()
 local custom_viewer = Kit.shown[#Kit.shown]
 local full_image = Kit.find(custom_viewer, function(widget) return widget.src == custom_image.url end)[1]
 Assert.eq(full_image.image_opts.headers, custom_headers, "展开图片不误发其它源的 Referer")
+
+do -- 长按把当前卡片和原句坐标交给存笔记，回复页用打开时留下的坐标。
+    local calls = {}
+    local saved_mod = package.loaded["features.reviews.save"]
+    local toast_mod = package.loaded["ui.themes.widgets.toast"]
+    package.loaded["features.reviews.save"] = {
+        comment = function(spot, item)
+            calls[#calls + 1] = { spot = spot, content = item.content }
+            return "已存为笔记"
+        end,
+    }
+    package.loaded["ui.themes.widgets.toast"] = {
+        new = function(_toast, opts)
+            return { show = function() calls[#calls + 1] = opts.text end }
+        end,
+    }
+    local spot = { pos0 = "p0", pos1 = "p1", text = "原句" }
+    local holder = setmetatable({
+        theme = theme, inner_w = 500, body_h = 200, cards = {}, spot = spot,
+        items = { { author = "甲", content = "值得记下", likes = 1, time = 1 } },
+    }, { __index = Sheet }):card(1)
+    holder:onHoldThemeArea()
+    Assert.eq(calls[1].content, "值得记下")
+    Assert.eq(calls[1].spot, spot)
+    Assert.eq(calls[2], "已存为笔记")
+
+    local reply = setmetatable({
+        theme = theme, inner_w = 500, body_h = 200, cards = {}, reply_page = true,
+        passage = spot, spot = { range = "c1", text = "父评论", total = 1 },
+        items = { { author = "乙", content = "回复正文", likes = 0, time = 1 } },
+    }, { __index = Sheet }):card(1)
+    reply:onHoldThemeArea()
+    Assert.eq(calls[3].content, "回复正文")
+    Assert.eq(calls[3].spot, spot, "回复长按记在原句上")
+    package.loaded["features.reviews.save"] = saved_mod
+    package.loaded["ui.themes.widgets.toast"] = toast_mod
+end

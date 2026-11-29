@@ -18,6 +18,7 @@
   +-------------------------------+
 有回复数、且属主源实现了 paragraphReviewRepliesAsync 或附带 reply_preview 时，卡片底部那行点开回复页
 （同一张表，引用换成这条评论）。回复页不再往下开。楼中楼写在正文前缀「回复 某人：」。
+长按一条评论，把已定位的原句划线、评论正文存成自己的笔记（见 save.lua）。回复页沿用原句坐标。
 
 @module koplugin.book.features.reviews.sheet
 --]]
@@ -79,6 +80,7 @@ end
 ---@field identity BookIdentity
 ---@field spot { range: string, text: string, total: integer, inline_images?: table }
 ---@field reply_page boolean|nil 打开的是某条评论的回复，而不是段评本身
+---@field passage { pos0: string, pos1: string }|nil 回复页保留的原句坐标，存笔记用。不能叫 anchor，那是弹窗定位。
 ---@field reply_preview WechatReview[]|nil 直接显示已有预览，不请求或假造完整回复分页
 ---@field snapshot ReviewSheetItem[]|nil 整书评论首批，只做本地排版翻页
 ---@field title string|nil 整书评论标题
@@ -188,7 +190,25 @@ function Sheet:gap()
     return Theme.px(t.space.md) * 2 + Theme.px(t.row.divider)
 end
 
---- 第 i 条段评的卡片；正文过长截到可用高度内，点按卡片分页查看完整正文。
+--- 存笔记用的原文坐标。回复页沿用打开它的那句；书评、章末没有定位过则为 nil。
+---@return table|nil
+function Sheet:located()
+    local spot = self.passage
+    if type(spot) ~= "table" then spot = self.spot end
+    if type(spot) ~= "table" then return nil end
+    if type(spot.pos0) ~= "string" or spot.pos0 == "" then return nil end
+    if type(spot.pos1) ~= "string" or spot.pos1 == "" then return nil end
+    return spot
+end
+
+--- 长按评论：原文划线，评论正文写入笔记。结果用提示告诉用户。
+---@param item WechatReview|ReviewSheetItem
+function Sheet:saveComment(item)
+    local text = require("features.reviews.save").comment(self:located() or self.spot, item)
+    require("ui.themes.widgets.toast"):new{ text = text, timeout = 2 }:show()
+end
+
+--- 第 i 条段评的卡片；正文过长截到可用高度内，点按卡片分页查看完整正文。长按存成笔记。
 ---@param i integer
 ---@param avail number|nil 卡片所在页的可用高度（第一页要先扣掉引用）；缺省按整页算。
 --- 只由 paginate 在分页时首建卡片，缓存后不要再换 avail 调用。
@@ -276,7 +296,8 @@ function Sheet:card(i, avail)
                 inline_images = item.inline_images,
                 fullscreen = self.covers_fullscreen ~= false,
             }:show()
-        end or nil)
+        end or nil,
+        function() self:saveComment(item) end)
     return self.cards[i]
 end
 
@@ -316,7 +337,7 @@ function Sheet:replyLine(item)
     local label = preview and T(_("回复预览（%1/%2）"), #preview, item.replies) or T(_("%1 条回复"), item.replies)
     local line = Text.line("caption", label, { color = self.theme.color.muted })
     return require("ui.themes.widgets.tap").wrap(line, function()
-        Sheet.openReplies(self.identity, item)
+        Sheet.openReplies(self.identity, item, self:located())
     end)
 end
 
@@ -478,11 +499,13 @@ end
 --- 打开某条评论的回复。range 带评论 id，引用是这条评论的正文。
 ---@param identity BookIdentity
 ---@param item WechatReview
-function Sheet.openReplies(identity, item)
+---@param passage { pos0: string, pos1: string }|nil 原句坐标，回复也能存成同一处笔记
+function Sheet.openReplies(identity, item, passage)
     local source = identity.source --[[@as ParagraphReviewSource]]
     Sheet:new{
         identity = identity,
         reply_page = true,
+        passage = passage,
         reply_preview = not source.paragraphReviewRepliesAsync and item.reply_preview or nil,
         spot = { range = item.id, text = item.content, total = item.replies, inline_images = item.inline_images },
     }:show()
