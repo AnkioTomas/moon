@@ -20,6 +20,7 @@ local T = require("ffi/util").template
 ---@field refreshing_toc boolean|nil 用户手动刷新目录进行中（防连点）
 ---@field toc_refresh_dialog table|nil 手动刷新进度窗；关书时要顺手关掉
 ---@field switching boolean|nil 已进入 switchDocument，同步 CloseDocument 应保留本书会话
+---@field travel "prev"|"next"|nil 上次切章方向；用来预排前进或后退的邻章
 
 local Chapter = {}
 
@@ -34,6 +35,7 @@ local chapter_session
 ---@type { cancel: fun() }|nil
 local prefetch_job
 local transition_notice
+local warm_tick
 
 local function closeTransitionNotice()
     if transition_notice then
@@ -59,11 +61,65 @@ local function cancelPrefetch()
     if job and job.cancel then job.cancel() end
 end
 
+local function cancelWarmTick()
+    local tick = warm_tick
+    warm_tick = nil
+    if tick then require("ui/uimanager"):unschedule(tick) end
+end
+
+--- 下一章（或刚往回翻时的上一章）的 HTML。文件还没落下就返回 nil。
+---@param chapter ReaderChapterSession
+---@return string|nil
+local function neighborPath(chapter)
+    local identity = chapter.identity
+    local idx = identity and tonumber(identity.chapter_idx)
+    if not idx or type(identity.stable_id) ~= "string" or type(identity.source_id) ~= "string" then
+        return nil
+    end
+    local neighbor = idx + (chapter.travel == "prev" and -1 or 1)
+    if neighbor < 1 then return nil end
+    if type(chapter.toc) == "table" and neighbor > #chapter.toc then return nil end
+    local path = require("utils.paths").chapterPath(identity.stable_id, neighbor, identity.source_id)
+    local variant = require("utils.extension").call("reader.chapter_variant", identity, neighbor, path)
+    if type(variant) == "string" and variant ~= "" then path = variant end
+    if not path:match("%.html$") then return nil end
+    if require("libs/libkoreader-lfs").attributes(path, "mode") ~= "file" then return nil end
+    return path
+end
+
+--- 当前章已经排完再预排邻章。没有 crengine 文档（测试桩、PDF）直接跳过。
+---@param chapter ReaderChapterSession
+---@param ui table
+local function scheduleWarm(chapter, ui)
+    cancelWarmTick()
+    if not (ui and ui.document and ui.document._document) then return end
+    local tries = 0
+    local function tick()
+        if chapter_session ~= chapter or warm_tick ~= tick then return end
+        local path = neighborPath(chapter)
+        if path then
+            warm_tick = nil
+            require("reader.session.cre_cache").warm(ui, path)
+            return
+        end
+        tries = tries + 1
+        if tries >= 20 then
+            warm_tick = nil
+            return
+        end
+        require("ui/uimanager"):scheduleIn(1, tick)
+    end
+    warm_tick = tick
+    require("ui/uimanager"):nextTick(tick)
+end
+
 ---@param session ReaderSessionSnapshot|nil
 function Chapter.clearActiveChapter(session)
     local chapter = chapter_session
     chapter_session = nil
     cancelPrefetch()
+    cancelWarmTick()
+    require("reader.session.cre_cache").stop()
     if session then session.chapter = nil end
     if chapter and chapter.request and chapter.request.cancel then chapter.request.cancel() end
     if chapter and chapter.toc_job and chapter.toc_job.cancel then chapter.toc_job.cancel() end
@@ -220,6 +276,7 @@ function Chapter.onReaderReady(plugin, session)
     end
     session.chapter = chapter
     if nav_target then closeTransitionNotice() end
+    scheduleWarm(chapter, ui)
     applyChapterTarget(chapter, ui)
     wrapChapterReaderUi(ui)
     Snapshot.refresh(session)
@@ -395,6 +452,7 @@ local function requestChapter(chapter, idx, opts)
             direction = direction,
             xpointer = opts.xpointer,
         }
+        chapter.travel = direction
 
         local ReaderUI = require("apps/reader/readerui")
         local UIManager = require("ui/uimanager")
@@ -414,6 +472,8 @@ local function requestChapter(chapter, idx, opts)
                 return
             end
             chapter.switching = true
+            -- 邻章若已在子进程排完，这里等它把缓存落盘。switchDocument 随后按缓存打开。
+            require("reader.session.cre_cache").finish(path)
             local ok, switch_err = pcall(function()
                 if ReaderUI.instance then
                     ReaderUI.instance:switchDocument(path, true)
