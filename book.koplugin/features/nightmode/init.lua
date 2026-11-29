@@ -315,8 +315,130 @@ end
 
 -- ── 生命周期（Features 钩子）───────────────────────
 
+--- 字形蒙版走 colorblit。夜间屏幕 inverse=1 时 C 通道直接拒绝，整段文字退回逐像素。
+--- 蒙版只是透明度，不能把像素反色（反了字就没了）。跟上标志后走 C，颜色按 Lua 那条
+--- 预先反一次：C 写原始字节，不看 inverse。
+local function alignColorBlits()
+    local Blitbuffer = require("ffi/blitbuffer")
+    local function install(mt)
+        if type(mt) ~= "table" or mt._moon_color then return end
+        local raw = mt.__index
+        if type(raw) ~= "function" then return end
+        local cache = {}
+        local function wrapped(rgb, fn)
+            return function(self, source, dest_x, dest_y, offs_x, offs_y, width, height, color)
+                if source and source.setInverse and self.getInverse
+                        and self:getInverse() ~= source:getInverse() then
+                    source:setInverse(self:getInverse())
+                end
+                if color and self.canUseCbbTogether and self:canUseCbbTogether(source)
+                        and self:getInverse() == 1 then
+                    local got = rgb and color:getColorRGB32() or color:getColor8A()
+                    color = got:invert()
+                end
+                return fn(self, source, dest_x, dest_y, offs_x, offs_y, width, height, color)
+            end
+        end
+        mt._moon_color = true
+        mt.__index = function(self, key)
+            if key == "colorblitFrom" or key == "colorblitFromRGB32" then
+                local fn = cache[key]
+                if not fn then
+                    fn = wrapped(key == "colorblitFromRGB32", raw(self, key))
+                    cache[key] = fn
+                end
+                return fn
+            end
+            return raw(self, key)
+        end
+    end
+    for id = 0, 6 do
+        local ok, buf = pcall(Blitbuffer.new, 1, 1, id)
+        if ok and buf then
+            install(debug.getmetatable(buf))
+            buf:free()
+        end
+    end
+end
+
+--- 软件夜间把屏幕缓冲标成 inverse。图片位图没跟上时，C 贴图整块退回 Lua，
+--- 换一页书库封面就要一秒以上。像素反一次再贴，观感和逐像素那条相同。
+local function alignImageBlits()
+    local ImageWidget = require("ui/widget/imagewidget")
+    if ImageWidget._moon_align then return end
+    ImageWidget._moon_align = ImageWidget.paintTo
+    function ImageWidget:paintTo(bb, x, y)
+        if not self.hide and bb.getInverse then
+            self:getSize()
+            local src = self._bb
+            if src and src.setInverse and bb:getInverse() ~= src:getInverse() then
+                src:invertRect(0, 0, src:getWidth(), src:getHeight())
+                src:setInverse(bb:getInverse())
+            end
+        end
+        return ImageWidget._moon_align(self, bb, x, y)
+    end
+end
+
+--- 软件夜间屏幕 inverse=1，crengine 页缓冲 inverse=0。
+--- 这一下 blitFrom 对不上，整页退回 Lua 逐像素，翻页是一秒级。
+--- cre 不看 inverse，开画前把标志清回 0（这一页会整块盖掉旧像素）。
+--- 贴屏前在标志仍为 0 时整页反一次（这条走 C），再对齐标志，两端一致走 memcpy。
+--- 硬件夜间 / Android 的 C 通道本来就不看 inverse。BB4 的 C 贴图是空操作，留在 Lua。
+local function alignDocumentBlit()
+    local ok, CreDocument = pcall(require, "document/credocument")
+    if not ok or type(CreDocument) ~= "table" or CreDocument._moon_night_blit then return end
+    local orig = CreDocument.drawCurrentView
+    if type(orig) ~= "function" then return end
+    local bb4 = require("ffi/blitbuffer").TYPE_BB4
+    CreDocument._moon_night_blit = orig
+    function CreDocument:drawCurrentView(target, x, y, rect, pos)
+        local buffer = self.buffer
+        if buffer and buffer.setInverse and buffer:getInverse() ~= 0 then
+            buffer:setInverse(0)
+        end
+        local fast = target and target.getInverse and target:getInverse() == 1
+            and target.getType and target:getType() ~= bb4
+            and not (target.canUseCbb and target:canUseCbb())
+        if not fast then
+            return orig(self, target, x, y, rect, pos)
+        end
+        -- ffi.metatype 的 __index 是 C 函数，方法表上的 blitFrom 替换不到。
+        -- 这一次开画期间换掉 __index，贴完立刻还原。
+        local mt = debug.getmetatable(target)
+        local prev = mt and mt.__index
+        if type(prev) ~= "function" and type(prev) ~= "table" then
+            return orig(self, target, x, y, rect, pos)
+        end
+        local function lookup(obj, key)
+            if type(prev) == "function" then return prev(obj, key) end
+            return prev[key]
+        end
+        mt.__index = function(obj, key)
+            if key ~= "blitFrom" then return lookup(obj, key) end
+            return function(dest, source, ...)
+                mt.__index = prev
+                if source and source.invertRect and source.getInverse and source:getInverse() == 0 then
+                    source:invertRect(0, 0, source:getWidth(), source:getHeight())
+                    source:setInverse(1)
+                end
+                return lookup(dest, "blitFrom")(dest, source, ...)
+            end
+        end
+        local drew, err = pcall(orig, self, target, x, y, rect, pos)
+        mt.__index = prev
+        if not drew then error(err, 0) end
+    end
+end
+
 --- 插件 onCreate：FM / Reader 两个实例都会调，tick 幂等。
+NightMode.alignColorBlits = alignColorBlits
+NightMode.alignDocumentBlit = alignDocumentBlit
+
 function NightMode.onCreate()
+    alignImageBlits()
+    alignColorBlits()
+    alignDocumentBlit()
     local UIManager = require("ui/uimanager")
     UIManager:nextTick(NightMode.tick)
     UIManager:nextTick(NightMode.sense)

@@ -409,3 +409,83 @@ do -- 没有前光：不做任何亮度动作
     Device.hasFrontlight = function() return false end
     Assert.is_nil(NightMode.lightSource())
 end
+
+do -- 软件夜间：阅读页整页贴屏走 C，不逐像素
+    local BB = require("ffi/blitbuffer")
+    local paint = 200
+    local fail = false
+    local CreDocument = {}
+    function CreDocument:drawCurrentView(target, x, y, rect)
+        if fail then error("draw failed") end
+        if not self.buffer then
+            self.buffer = BB.new(rect.w, rect.h, BB.TYPE_BBRGB32)
+        end
+        -- cre 直接写原始字节，不看 inverse。夜间字是浅色。
+        local px = self.buffer:getPixelP(0, 0)[0]
+        px.r, px.g, px.b, px.alpha = paint, paint, paint, 255
+        target:blitFrom(self.buffer, x, y, 0, 0, rect.w, rect.h)
+    end
+    package.loaded["document/credocument"] = CreDocument
+    NightMode.alignDocumentBlit()
+
+    local function stored(bb)
+        return bb:getPixelP(0, 0)[0].r
+    end
+    local rect = { w = 2, h = 2 }
+    local doc = setmetatable({}, { __index = CreDocument })
+    local night = BB.new(2, 2, BB.TYPE_BBRGB32)
+    night:setInverse(1)
+
+    fail = true
+    Assert.errors(function()
+        doc:drawCurrentView(night, 0, 0, rect)
+    end, "draw failed")
+    fail = false
+    local probe = BB.new(2, 2, BB.TYPE_BBRGB32)
+    probe:getPixelP(0, 0)[0].r = 1
+    night:blitFrom(probe, 0, 0, 0, 0, 2, 2)
+    Assert.eq(probe:getInverse(), 0, "开画失败也要把贴图钩子摘掉")
+    probe:free()
+
+    doc:drawCurrentView(night, 0, 0, rect)
+    Assert.eq(stored(night), 255 - paint, "软件夜间落的是反色字节")
+    Assert.eq(doc.buffer:getInverse(), 1, "页缓冲标志与屏幕对齐")
+    Assert.eq(stored(doc.buffer), 255 - paint)
+
+    paint = 10
+    doc:drawCurrentView(night, 0, 0, rect)
+    Assert.eq(stored(night), 255 - paint, "下一页只反一次")
+    Assert.eq(doc.buffer:getInverse(), 1)
+
+    paint = 40
+    local day = BB.new(2, 2, BB.TYPE_BBRGB32)
+    doc:drawCurrentView(day, 0, 0, rect)
+    Assert.eq(stored(day), paint, "白天不反页缓冲")
+    Assert.eq(doc.buffer:getInverse(), 0)
+
+    paint = 80
+    local mt = debug.getmetatable(night)
+    local prev = mt.__index
+    mt.__index = function(obj, key)
+        if key == "canUseCbb" then return function() return true end end
+        if type(prev) == "function" then return prev(obj, key) end
+        return prev[key]
+    end
+    doc:drawCurrentView(night, 0, 0, rect)
+    mt.__index = prev
+    Assert.eq(doc.buffer:getInverse(), 0, "Android 的 C 通道不看 inverse，不能再反一次")
+
+    paint = 60
+    local bb4 = BB.new(2, 2, BB.TYPE_BB4)
+    bb4:setInverse(1)
+    doc:drawCurrentView(bb4, 0, 0, rect)
+    Assert.eq(doc.buffer:getInverse(), 0, "BB4 的 C 贴图是空操作，不预反")
+    -- 60 收成 4bit 再展开不是 60；空白缓冲在 inverse=1 下读出来是 255。
+    Assert.is_true(bb4:getPixel(0, 0):getColor8().a < 128, "BB4 仍由 Lua 贴上夜间的字")
+
+    doc.buffer:free()
+    night:free()
+    day:free()
+    bb4:free()
+    package.loaded["document/credocument"] = nil
+end
