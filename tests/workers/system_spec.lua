@@ -10,7 +10,11 @@ end)
 Stubs.install()
 
 package.preload["utils.log"] = function()
-    return { dbg = function() end }
+    return {
+        dbg = function() end,
+        warn = function() end,
+        flushSync = function() end,
+    }
 end
 package.loaded["utils.log"] = nil
 
@@ -91,6 +95,25 @@ package.loaded["ffi/posix"] = nil
 local Job = require("workers.job")
 local System = require("workers.system")
 local Protocol = require("workers.protocol")
+
+-- 低于余量不 fork：19MB 是这次日志里子进程被 SIGKILL 的水位
+local saved_mem = System.memAvailableMB
+System.memAvailableMB = function() return 19 end
+Assert.eq(System:concurrency(), 0)
+local refused = Job.run(function() return "nope" end, {
+    name = "sys.oom",
+    kind = "medium",
+})
+Assert.eq(refused.state, "failed")
+Assert.matches(refused.error, "memory insufficient")
+Assert.matches(refused.error, "avail=19MB")
+System.memAvailableMB = function() return 40 end
+Assert.eq(System:concurrency(), 0, "40MB 仍低于 48MB 余量，打包日志会把子进程杀掉")
+System.memAvailableMB = function() return 60 end
+Assert.eq(System:concurrency(), 1)
+System.memAvailableMB = function() return nil end
+Assert.eq(System:concurrency(), 4)
+System.memAvailableMB = saved_mem
 
 function System:concurrency() return 1 end
 util.alive = false

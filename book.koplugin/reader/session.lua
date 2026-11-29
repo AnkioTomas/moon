@@ -392,6 +392,11 @@ function Session.onCloseDocument(plugin)
     Session._snapshot = nil
     span:lap("rest")
     span:finish(Session.SLOW_READY_MS)
+    -- Restart → quit(85) 不发 Exit。进度已经在上面落盘，这里再走退出收尾，清掉 .running。
+    if plugin._restarting then
+        plugin._restarting = nil
+        plugin:onExit()
+    end
 end
 
 --- PageUpdate（分页视图）：结清上一页统计、刷新快照，并通知属主源。重画归 ReaderView，这里不再 setDirty（会多一次整屏刷新）。

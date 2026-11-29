@@ -88,6 +88,32 @@ local function pushDirty()
     require("moon_sync").kick()
 end
 
+--- KOReader 的 Restart 最终是 quit(85)，不广播 Exit。阅读器侧先记下实例，
+--- CloseDocument 落盘后再 onExit；直接 restartKOReader（没走 Restart 事件）由这里兜住。
+local restart_plugin
+local restart_hooked = false
+
+local function hookRestart()
+    if restart_hooked then return end
+    local UIManager = require("ui/uimanager")
+    local orig = UIManager.restartKOReader
+    if type(orig) ~= "function" then return end
+    restart_hooked = true
+    function UIManager:restartKOReader()
+        local plugin = restart_plugin
+        restart_plugin = nil
+        if not require("ui.exit_windows").exiting then
+            if not (plugin and plugin.onExit) then
+                local loader = package.loaded.pluginloader
+                local loaded = loader and loader.loaded_plugins
+                plugin = loaded and loaded.book
+            end
+            if plugin and plugin.onExit then plugin:onExit() end
+        end
+        return orig(self)
+    end
+end
+
 --- 插件初始化：挂接 KOReader 宿主（菜单 / 开机打开等）与各增强模块。
 --- KOReader 的 pcall 只会静默跳过插件，经 guard 才能弹错误页让用户反馈。
 ---@param self BookPlugin
@@ -97,6 +123,8 @@ local function init(self)
     Guard.call("source.legacy_ext", require("source.legacy_ext").run)
     logger.info("book plugin init", self.ui.document and "reader" or "filemanager")
     Guard.call("mem.cre", require("utils.mem").limitCreCache)
+    Guard.call("mem.rss", require("utils.mem").guardDeviceStatus, self.ui and self.ui.devicestatus)
+    hookRestart()
     Desktop.startInDataDir(self)
     local started_at = Perf.now()
     require("ui.fonts").onCreate(self.ui)
@@ -160,10 +188,27 @@ BookPlugin.onSetDimensions = Guard.wrap("onSetDimensions", function()
     end
 end)
 
+--- 重启：文件管理器侧 exitOrRestart 已经同步 quit(85)，事件才到这里，进程还没退。
+--- 阅读器侧先排下一拍 onClose，这里只记账，关文档时再收尾。
+function BookPlugin:onRestart()
+    if self.ui and self.ui.document then
+        self._restarting = true
+        restart_plugin = self
+        return
+    end
+    self:onExit()
+end
+
 --- 退出：停更新任务、远程服务；桌面在窗口栈上时自行收 Exit（销毁并关窗），这里再兜底清残留。
+--- quit(85) 的路径会再进一次，第二次只补删 .running。
 function BookPlugin:onExit()
+    local windows = require("ui.exit_windows")
+    if windows.exiting then
+        Wake.exit()
+        return
+    end
     logger.info("book plugin exit")
-    require("ui.exit_windows").exiting = true
+    windows.exiting = true
     Guard.call("page_diag.uninstall", require("reader.page_diag").uninstall)
     Features.emit("onExit", self)
     Guard.call("exit.closeWindows", require("ui.exit_windows").close)

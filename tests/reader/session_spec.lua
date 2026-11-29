@@ -1452,6 +1452,16 @@ do
     Assert.eq(document.doc_props.title, "旧章书")
 end
 
+-- Restart 的关文档发生在 quit(85) 之前：进度落盘后要走插件 onExit，否则 .running 留着，下次启动误报崩溃
+do
+    local exited = false
+    local plugin = { _restarting = true, onExit = function() exited = true end }
+    Session.onCloseDocument(plugin)
+    Assert.is_true(exited)
+    Assert.is_nil(plugin._restarting)
+    Session.onCloseDocument({ onExit = function() error("chapter close must not exit") end })
+end
+
 -- 清理：fake 经 package.preload 安装，runner 只清 package.loaded。
 for _, name in ipairs({
     "book.store", "reader.session.stats", "reader.session.progress",

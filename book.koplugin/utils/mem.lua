@@ -17,6 +17,10 @@ OOM 杀掉系统进程，表现为整机重启；重启后缓存清空，所以�
 
 Kindle 启动模式复用官方环境变量 STOP_FRAMEWORK（koreader.sh --framework_stop）。
 
+KOReader 的高内存警报看的是 RSS（含字体文件映射）。PaperWhite 2 上一打开中文书就过 100MB，
+再开着「阅读中自动重启」就会每几分钟 quit(85)。可用内存还高于 workers.system 的余量时，
+把这次检查的阈值临时抬高，警报和重启都不触发；真的低于余量时仍走 KOReader 原逻辑。
+
 @module koplugin.book.utils.mem
 --]]
 
@@ -203,6 +207,36 @@ function Mem.promptInsufficient(opts)
         confirm.ok_callback = function() require("utils.restart").noFramework() end
     end
     require("ui.themes.widgets.confirm"):new(confirm):show()
+end
+
+--- 可用内存仍高于 fork 余量时，RSS 超阈值是字体映射，不是快被杀掉。
+--- 读不到 MemAvailable 时不拦截。
+---@param available_mb number|nil
+---@return boolean
+function Mem.rssRestartIsFalseAlarm(available_mb)
+    if type(available_mb) ~= "number" then return false end
+    return available_mb >= require("workers.system").RESERVE_MB
+end
+
+--- 包住 ReaderDeviceStatus.checkHighMemoryUsage（FM / Reader 各一份，只包一次）。
+--- 原函数用 self.memory_threshold 做判断，并在末尾自己预约下一次。假警报时临时抬高阈值再调它。
+---@param ds table|nil
+function Mem.guardDeviceStatus(ds)
+    if type(ds) ~= "table" or ds._moon_rss_guard or type(ds.checkHighMemoryUsage) ~= "function" then
+        return
+    end
+    ds._moon_rss_guard = true
+    local orig = ds.checkHighMemoryUsage
+    ds.checkHighMemoryUsage = function(sync)
+        local saved
+        if Mem.rssRestartIsFalseAlarm(require("workers.system"):memAvailableMB()) then
+            saved = ds.memory_threshold
+            ds.memory_threshold = 1e9
+        end
+        local ok, err = pcall(orig, sync)
+        if saved ~= nil then ds.memory_threshold = saved end
+        if not ok then error(err, 0) end
+    end
 end
 
 local cre_cache_limited = false

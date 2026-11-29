@@ -117,8 +117,9 @@ function Page.toggleSort(desktop)
 end
 
 --- KOReader 自带的「设备状态警报 → 高内存用量」（ReaderDeviceStatus，注册为 ui.devicestatus）。
---- 阈值是 KOReader 自身进程的常驻内存，不是整机可用内存；设置键沿用它的 `device_status_memory_*`，
---- 两边改的是同一份。阈值与间隔在模块实例里有缓存，所以要同步改实例字段。
+--- 阈值是 KOReader 自身进程的常驻内存（含字体映射）；设置键沿用 `device_status_memory_*`，两边改的是同一份。
+--- 可用内存仍高于 fork 余量时，utils.mem.guardDeviceStatus 会跳过这次警报，避免阅读中被 100MB RSS 反复重启。
+--- 阈值与间隔在模块实例里有缓存，所以要同步改实例字段。
 ---@param desktop BookDesktop
 ---@return BookThemeSection|nil
 local function alertSection(desktop)
@@ -183,7 +184,8 @@ local function alertSection(desktop)
                     ds:stopMemoryChecker()
                     ds:startMemoryChecker(true)
                 end),
-            toggleRow(_("自动重启"), _("超过阈值且正在阅读时直接重启，否则弹窗询问"),
+            toggleRow(_("自动重启"), T(_("可用内存低于 %1MB 时才生效：正在阅读则直接重启，否则弹窗询问"),
+                require("workers.system").RESERVE_MB),
                 "device_status_memory_auto_restart",
                 alarm_on and require("device"):canRestart()),
         },

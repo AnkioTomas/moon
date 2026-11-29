@@ -206,3 +206,38 @@ do
     G_reader_settings = nil
     package.loaded["document/credocument"] = nil
 end
+
+-- RSS 警报：可用内存还高于 fork 余量时抬高阈值，检查完恢复；低于余量或读不到时不动
+do
+    local avail_mb = 80
+    package.loaded["workers.system"] = {
+        RESERVE_MB = 48,
+        memAvailableMB = function() return avail_mb end,
+    }
+    Assert.is_true(Mem.rssRestartIsFalseAlarm(80))
+    Assert.is_true(Mem.rssRestartIsFalseAlarm(48))
+    Assert.is_false(Mem.rssRestartIsFalseAlarm(47))
+    Assert.is_false(Mem.rssRestartIsFalseAlarm(19))
+    Assert.is_false(Mem.rssRestartIsFalseAlarm(nil))
+
+    local seen = {}
+    local ds = { memory_threshold = 100 }
+    function ds.checkHighMemoryUsage(sync)
+        seen[#seen + 1] = { sync = sync, threshold = ds.memory_threshold }
+    end
+    Mem.guardDeviceStatus(ds)
+    Mem.guardDeviceStatus(ds)
+    avail_mb = 80
+    ds.checkHighMemoryUsage(true)
+    avail_mb = 19
+    ds.checkHighMemoryUsage(false)
+    avail_mb = nil
+    ds.checkHighMemoryUsage(nil)
+    Assert.eq(ds.memory_threshold, 100)
+    Assert.eq(#seen, 3)
+    Assert.eq(seen[1].threshold, 1e9)
+    Assert.eq(seen[1].sync, true)
+    Assert.eq(seen[2].threshold, 100)
+    Assert.eq(seen[3].threshold, 100)
+    package.loaded["workers.system"] = nil
+end
