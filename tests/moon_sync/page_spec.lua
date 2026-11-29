@@ -50,7 +50,7 @@ for _idx, section in ipairs(sections) do
 end
 Assert.eq(table.concat(titles, ","), table.concat({
     "WebDAV 地址", "WebDAV 用户名", "WebDAV 密码", "WebDAV 目录", "测试 WebDAV 连接",
-    "同步字体", "同步书籍附属数据", "同步登录凭证", "立即同步",
+    "同步字体", "同步书籍附属数据", "同步登录凭证", "同步插件配置", "立即同步",
 }, ","))
 
 local path_row = sections[1].rows[4](100)

@@ -143,6 +143,24 @@ function MoonSync.credentialIds()
     return ids
 end
 
+--- 这一份设置文件要不要同步。登录凭证不走这里。
+---@param id string settings/<id>.lua
+---@return boolean
+function MoonSync.syncConfig(id)
+    return require("moon_sync.configs").syncs(MoonSync.config().sync_configs, id)
+end
+
+--- 设置页的勾选列表。磁盘上多出来的设置文件也列上，默认关。
+---@return { id: string, title: string, device: boolean, on: boolean }[]
+function MoonSync.configItems()
+    local ids = {}
+    for _idx, name in ipairs(require("utils.fs").list(require("utils.paths").settingsDir())) do
+        local id = name:match("^([^/]+)%.lua$")
+        if id then ids[#ids + 1] = id end
+    end
+    return require("moon_sync.configs").items(MoonSync.config().sync_configs, MoonSync.credentialIds(), ids)
+end
+
 --- 源没有对应的上行方法，这一项才交给月读同步。有方法的走源自己的云。
 --- 书架不在这里：有书架同步的源走自己的 syncBooksAsync。
 ---@param source table

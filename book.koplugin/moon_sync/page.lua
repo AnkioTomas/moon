@@ -1,5 +1,5 @@
 --[[--
-月读同步设置页。WebDAV 连接、字体、书籍附属数据和登录凭证开关都写 moon_sync。
+月读同步设置页。WebDAV 连接、字体、书籍附属数据、登录凭证和插件配置勾选都写 moon_sync。
 上传书籍在本地书源账号里。阅读数据没有开关。
 
 @module koplugin.book.moon_sync.page
@@ -160,6 +160,36 @@ function Page.sections(desktop)
                         ok_callback = save,
                     }:show()
                 end),
+                function(iw)
+                    return Row.widget({
+                        width = iw, chevron = true, kind = "nav", icon = "tune",
+                        title = _("同步插件配置"),
+                        subtitle = _("屏幕、首页和栏位默认留在本机，避免换设备后显示错乱"),
+                        callback = function()
+                            local items = {}
+                            for _idx, item in ipairs(MoonSync.configItems()) do
+                                items[#items + 1] = {
+                                    text = item.title,
+                                    value = item.id,
+                                    checked = item.on,
+                                    subtitle = item.device and _("留在本机") or _("设备间共用"),
+                                }
+                            end
+                            require("ui.themes.widgets.list"):new{
+                                title = _("同步插件配置"),
+                                multi = true,
+                                items = items,
+                                on_toggle = function(id, on)
+                                    local sync = MoonSync.config()
+                                    sync.sync_configs = sync.sync_configs or {}
+                                    sync.sync_configs[id] = on
+                                    Settings.save("moon_sync")
+                                end,
+                                close_callback = function() repaint(desktop) end,
+                            }:show()
+                        end,
+                    })
+                end,
                 function(iw)
                     return Row.widget({
                         width = iw, chevron = false, kind = "action", icon = "cloud_sync",

@@ -37,6 +37,14 @@ local on = { fonts = true, credentials = true, credential_ids = off.credential_i
 Assert.is_false(Plan.excluded("fonts/a.ttf", on))
 Assert.is_false(Plan.excluded("secrets/marketplace.json", on))
 Assert.is_false(Plan.excluded("settings/moon.lua", on))
+local picked = {
+    fonts = true, credentials = true, credential_ids = off.credential_ids,
+    sync_config = function(id) return id == "reader" end,
+}
+Assert.is_true(Plan.excluded("settings/ui.lua", picked), "没勾选的界面配置留下")
+Assert.is_false(Plan.excluded("settings/reader.lua", picked))
+Assert.is_false(Plan.excluded("settings/moon_sync.lua", picked), "同步自己的配置始终带走")
+Assert.is_false(Plan.excluded("settings/moon.lua", picked), "登录凭证开着时账号文件仍同步")
 
 local upload, download = Plan.files({
     ["settings/a.lua"] = { hash = "1", mtime = 10 },

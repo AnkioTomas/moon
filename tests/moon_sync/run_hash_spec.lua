@@ -14,6 +14,7 @@ package.loaded["moon_sync"] = {
     syncFonts = function() return false end,
     syncCredentials = function() return false end,
     credentialIds = function() return {} end,
+    syncConfig = function() return true end,
 }
 
 local Fs = require("utils.fs")

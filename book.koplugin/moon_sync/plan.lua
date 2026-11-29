@@ -23,16 +23,21 @@ function Plan.safeRel(rel)
     return false
 end
 
---- 这一轮不碰的文件：没勾选时的字体和登录凭证。不碰的既不上传也不下载，远端清单里原样留着。
+--- 这一轮不碰的文件。不碰的既不上传也不下载，远端清单里原样留着。
+--- 字体、登录凭证各看自己的开关。其余 settings/<id>.lua 看 sync_config；
+--- 没提供时沿用旧行为（设置文件照常同步）。moon_sync.lua 始终同步。
 ---@param rel string
----@param scope { fonts: boolean, credentials: boolean, credential_ids: table<string, true> }
+---@param scope { fonts: boolean, credentials: boolean, credential_ids: table<string, true>, sync_config: (fun(id: string): boolean)|nil }
 ---@return boolean
 function Plan.excluded(rel, scope)
     if rel:sub(1, 6) == "fonts/" then return not scope.fonts end
-    if scope.credentials then return false end
-    if rel:sub(1, 8) == "secrets/" then return true end
-    local id = rel:match("^settings/(.+)%.lua$")
-    return id ~= nil and scope.credential_ids[id] == true
+    if rel:sub(1, 8) == "secrets/" then return not scope.credentials end
+    local id = rel:match("^settings/([^/]+)%.lua$")
+    if not id then return false end
+    if scope.credential_ids[id] then return not scope.credentials end
+    if id == "moon_sync" then return false end
+    if scope.sync_config then return not scope.sync_config(id) end
+    return false
 end
 
 --- 按内容哈希和修改时间决定上传还是下载。哈希相同就不动。

@@ -15,6 +15,7 @@ package.loaded["moon_sync"] = {
     syncFonts = function() return false end,
     syncCredentials = function() return credentials end,
     credentialIds = function() return { zz_scope_account = true } end,
+    syncConfig = function(id) return id ~= "zz_scope_skip" end,
 }
 
 local Fs = require("utils.fs")

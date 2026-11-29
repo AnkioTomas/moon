@@ -348,6 +348,7 @@ function Run.payload(handle, dav, root, report, cb)
         fonts = MoonSync.syncFonts(),
         credentials = MoonSync.syncCredentials(),
         credential_ids = MoonSync.credentialIds(),
+        sync_config = function(id) return MoonSync.syncConfig(id) end,
     }
     local function skip(rel) return Plan.excluded(rel, scope) end
     local manifest_path = root .. "/" .. ROOT_NAME .. "/manifest.json"
