@@ -8,7 +8,7 @@ Moon 目录布局（$DATA/.moon）
     cache/
       <source>/
         book/<slug>/     slug = md5(stable_id)。章节是 N.html，整本是 book.*
-                         衍生版一律在子目录里：bilingual/ reflow/ hanzi-s2t/ hanzi-t2s/
+                         衍生版一律在子目录里：bilingual/ reflow/
                          整本是 book.epub（或 fb2/html）加 meta.json
                          双语章是 bilingual/N.html，路径由章号拼出，不跟原章坐在一层
         image/           网络图片 / 封面
@@ -246,11 +246,13 @@ function P.legacyBilingualChapterPath(path, tag)
     return (origin:gsub("%.html$", "")) .. ".bi-" .. tag .. ".html"
 end
 
---- 双语章 → 原章。新排版在 bilingual/ 下，自带译文是同目录的 `N.embed.html`，旧排版是 `N.bi-<tag>.html`。其它路径原样返回。
+--- 双语章 → 原章。新排版在 bilingual/ 下（`N.html` 或全文 `N.full.html`），
+--- 自带译文是同目录的 `N.embed.html`，旧排版是 `N.bi-<tag>.html`。其它路径原样返回。
 ---@param path string
 ---@return string
 function P.chapterOrigin(path)
-    local dir, idx = path:match("^(.*)/bilingual/(%d+)%.html$")
+    local dir, idx = path:match("^(.*)/bilingual/(%d+)%.full%.html$")
+    if not dir then dir, idx = path:match("^(.*)/bilingual/(%d+)%.html$") end
     if dir then return dir .. "/" .. idx .. ".html" end
     path = path:gsub("%.embed%.html$", ".html")
     return (path:gsub("%.bi%-[^/]+%.html$", ".html"))

@@ -34,6 +34,7 @@ local ChapterBi = require("features.translate.chapter")
 -- 路径：双语章在 bilingual/ 下，能换算回原章；旧的同目录文件也能换算；普通文件不变。
 Assert.eq(Paths.bilingualChapterPath("/w/3.html"), "/w/bilingual/3.html")
 Assert.eq(Paths.chapterOrigin("/w/bilingual/3.html"), "/w/3.html")
+Assert.eq(Paths.chapterOrigin("/w/bilingual/3.full.html"), "/w/3.html")
 Assert.eq(Paths.chapterOrigin("/w/3.bi-edge-en.html"), "/w/3.html")
 Assert.eq(Paths.chapterOrigin("/w/3.html"), "/w/3.html")
 Assert.eq(Paths.chapterOrigin("/w/3.embed.html"), "/w/3.html")

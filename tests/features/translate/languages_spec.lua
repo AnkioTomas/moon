@@ -55,6 +55,14 @@ Assert.eq(Languages.displayName(translator, "auto", "en"), "English")
 Assert.eq(Languages.displayName(translator, "auto", "zh-Hans"), "Chinese (Simplified)")
 Assert.eq(Languages.displayName(translator, "auto", nil), "自动检测")
 Assert.eq(Languages.displayName(translator, "zh", nil), "Chinese (Simplified)")
+Assert.eq(Languages.displayName(translator, "zh-TW", nil), "中文（繁体）")
+Assert.eq(Languages.displayName(translator, "zh_TW", nil), "中文（繁体）")
+
+local seen_traditional = false
+for _, item in ipairs(picker) do
+    if item.value == "zh-TW" and item.text == "中文（繁体）" then seen_traditional = true end
+end
+Assert.is_true(seen_traditional, "目标语言里有繁体")
 
 Languages.applySource("auto")
 Assert.eq(G_reader_settings._data.translator_from_auto_detect, true)

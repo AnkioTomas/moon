@@ -233,7 +233,8 @@ function Markup.points(inner, unit)
         local key = collapse(decoded:sub(range.from, range.to))
         local html_at = at[range.to]
         if html_at and key:find("[%a\128-\255]") then
-            points[#points + 1] = { key = key, at = html_at }
+            local html_from = range.from > 1 and at[range.from - 1] or 1
+            points[#points + 1] = { key = key, at = html_at, from = html_from }
         end
     end
     if #points == 0 then return { { key = whole, at = #inner + 1 } } end
@@ -247,9 +248,10 @@ end
 ---@param lookup table<string, string> 原文 → 译文
 ---@param style string|nil 译文的附加内嵌样式（`color:#555555;font-size:90%;`），nil 跟随原文
 ---@param unit "paragraph"|"sentence"|nil 缺省按段落
+---@param replace boolean|nil 全文翻译：原文换成译文。缺省是双语，译文接在原文后面
 ---@return string html
 ---@return integer count 插入的段数
-function Markup.inject(html, lookup, style, unit)
+function Markup.inject(html, lookup, style, unit, replace)
     local open = '<br/><span class="' .. Markup.CLASS .. '" style="display:block' .. (style and (";" .. style) or "") .. '">'
     local out, pos, count = {}, 1, 0
     for _idx, block in ipairs(Markup.blocks(html)) do
@@ -259,12 +261,25 @@ function Markup.inject(html, lookup, style, unit)
         for index = #points, 1, -1 do
             local point = points[index]
             local translated = lookup[point.key]
-            parts[#parts + 1] = inner:sub(point.at, cursor - 1)
-            if translated and translated:gsub("%s+", "") ~= point.key:gsub("%s+", "") then
-                parts[#parts + 1] = open .. Text.xmlEscape(translated) .. "</span>"
-                count = count + 1
+            local changed = translated and translated:gsub("%s+", "") ~= point.key:gsub("%s+", "")
+            if replace then
+                local from = point.from or 1
+                parts[#parts + 1] = inner:sub(point.at, cursor - 1)
+                if changed then
+                    parts[#parts + 1] = Text.xmlEscape(translated)
+                    count = count + 1
+                else
+                    parts[#parts + 1] = inner:sub(from, point.at - 1)
+                end
+                cursor = from
+            else
+                parts[#parts + 1] = inner:sub(point.at, cursor - 1)
+                if changed then
+                    parts[#parts + 1] = open .. Text.xmlEscape(translated) .. "</span>"
+                    count = count + 1
+                end
+                cursor = point.at
             end
-            cursor = point.at
         end
         parts[#parts + 1] = inner:sub(1, cursor - 1)
         out[#out + 1] = html:sub(pos, block.open - 1)

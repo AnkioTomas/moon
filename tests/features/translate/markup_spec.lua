@@ -113,3 +113,8 @@ Assert.eq(keys("One sentence"), "One sentence")
 local sentence_html = '<p>Hello <i>world</i>. Next.</p>'
 Assert.eq((Markup.inject(sentence_html, { ["Hello world."] = "你好。", ["Next."] = "下一句。" }, nil, "sentence")),
     '<p>Hello <i>world</i>.<br/><span class="moon-tr" style="display:block">你好。</span> Next.<br/><span class="moon-tr" style="display:block">下一句。</span></p>')
+
+-- 全文翻译：原文换成译文，不再在后面追加。
+Assert.eq((Markup.inject("<p>Hello</p>", { Hello = "你好" }, nil, nil, true)), "<p>你好</p>")
+Assert.eq((Markup.inject(sentence_html, { ["Hello world."] = "你好。", ["Next."] = "下一句。" }, nil, "sentence", true)),
+    "<p>你好。 下一句。</p>")

@@ -137,6 +137,16 @@ function ChapterBi.embedFile(origin)
     return nil
 end
 
+--- 生成稿路径。双语是 `bilingual/N.html`，全文是 `bilingual/N.full.html`，避免两种结果互相覆盖。
+---@param origin string
+---@param layout "full"|nil
+---@return string
+local function outputPath(origin, layout)
+    local path = Paths.bilingualChapterPath(origin)
+    if layout == "full" then return (path:gsub("%.html$", ".full.html")) end
+    return path
+end
+
 --- 当前这本书的双语章路径。没开双语、也没有自带译文副本时是空表。
 --- 生成稿在前，旧路径其次，自带译文副本在最后。
 ---@param identity BookIdentity
@@ -146,8 +156,8 @@ function ChapterBi.variants(identity, origin)
     local list = {}
     local conf = ChapterBi.get(identity)
     if conf and conf.engine ~= "embed" then
-        list[1] = Paths.bilingualChapterPath(origin)
-        list[2] = ChapterBi.legacyPath(origin, conf)
+        list[1] = outputPath(origin, conf.layout)
+        if conf.layout ~= "full" then list[2] = ChapterBi.legacyPath(origin, conf) end
     end
     local keep = Paths.embedChapterPath(origin)
     if lfs.attributes(keep, "mode") == "file" then list[#list + 1] = keep end
@@ -173,9 +183,10 @@ function ChapterBi.input(identity, origin, conf)
     assert(Paths.ensureDir(dir))
     return {
         kind = "dom", chapter = true, origin = origin, source = origin,
-        dest = Paths.bilingualChapterPath(origin), dir = dir,
+        dest = outputPath(origin, conf.layout), dir = dir,
         cache = dir .. "/" .. conf.engine .. "-" .. conf.lang .. ".jsonl",
         engine = conf.engine, lang = conf.lang,
+        replace = conf.layout == "full" or nil,
     }
 end
 
@@ -191,8 +202,13 @@ function ChapterBi.resolve(identity, _idx, path)
         ChapterBi.materialize(origin)
         return nil
     end
+    if conf.layout == "full" then
+        local dest = outputPath(origin, "full")
+        if fresh(origin, dest) then return dest end
+        return nil
+    end
     if conf.engine ~= "embed" then
-        local dest = Paths.bilingualChapterPath(origin)
+        local dest = outputPath(origin, nil)
         if fresh(origin, dest) then return dest end
         local old = ChapterBi.legacyPath(origin, conf)
         if fresh(origin, old) then return old end

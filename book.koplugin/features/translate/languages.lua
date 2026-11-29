@@ -65,6 +65,7 @@ end
 ---@param code string
 ---@return string
 local function languageName(translator, code)
+    if code == "zh_TW" or code == "zh-TW" then return _("中文（繁体）") end
     return (translator:getLanguageName(code, code))
 end
 
@@ -132,6 +133,7 @@ function Languages.pickerItems(translator, include_auto, current)
     ---@param code string|nil 语言代码，nil 直接跳过
     ---@param text string|nil 显示文案，缺省取语言本地化名
     local function add(code, text)
+        if code == "zh_TW" then code = "zh-TW" end
         if not code or seen[code] then
             return
         end
@@ -147,6 +149,7 @@ function Languages.pickerItems(translator, include_auto, current)
     for _idx, code in ipairs(Languages.favoriteCodes()) do
         add(code)
     end
+    add("zh-TW", _("中文（繁体）"))
     if current and not seen[current] then
         add(current)
     end
@@ -163,8 +166,8 @@ function Languages.allItems(translator, include_auto)
     if include_auto then
         items[#items + 1] = { text = _("自动检测"), value = "auto" }
     end
-    for code, name in ffiUtil.orderedPairs(supportedMap(translator)) do
-        items[#items + 1] = { text = name, value = code }
+    for code, _name in ffiUtil.orderedPairs(supportedMap(translator)) do
+        items[#items + 1] = { text = languageName(translator, code), value = code }
     end
     return items
 end

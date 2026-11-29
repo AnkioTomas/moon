@@ -12,6 +12,9 @@ Setting.defaults = {
     edge_translation_enabled = true,
     bilingual_color = "",
     bilingual_scale = 0,
+    bilingual_engine = "edge",
+    bilingual_unit = "paragraph",
+    bilingual_layout = "bilingual",
     translate_languages = { "en", "zh", "ja", "fr", "de", "ko", "es", "ru", "zh_TW" },
 }
 

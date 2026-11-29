@@ -37,6 +37,7 @@ Bilingual.DIR = "bilingual"
 --- 每次请求的段数、字符数上限与并发数。AI 输出要逐条对齐，批小一些。
 local ENGINES = {
     edge = { size = 40, chars = 4000, parallel = 3 },
+    offline = { size = 40, chars = 4000, parallel = 1 },
     ai = { size = 20, chars = 2000, parallel = 2 },
 }
 
@@ -45,6 +46,23 @@ function ENGINES.edge.translate(texts, lang, cb)
     return require("features.translate.edge").translateListAsync(texts, lang, nil, function(list, _detected, err)
         cb(list, err)
     end)
+end
+
+--- 离线：只把正文转成繁体，不联网。其它目标语言没有离线译文。
+function ENGINES.offline.translate(texts, lang, cb)
+    local function stop(err)
+        cb(nil, err)
+        return { cancel = function() end }
+    end
+    if lang ~= "zh_TW" and lang ~= "zh-TW" then
+        return stop(_("离线引擎只支持繁体"))
+    end
+    local ok, converted = pcall(function()
+        return require("features.ime.script").convertTexts(texts, "traditional")
+    end)
+    if not ok or type(converted) ~= "table" then return stop(converted) end
+    cb(converted)
+    return { cancel = function() end }
 end
 
 ---@param value any
@@ -318,7 +336,7 @@ local function rewriteEpub(input, map, dest)
     for entry in reader:iterate() do
         if entry.mode == "file" and entry.path ~= "mimetype" then
             local data = assert(reader:extractToMemory(entry.path), reader.err)
-            if isHtml(entry.path) then data = Markup.inject(data, map, input.style, input.unit) end
+            if isHtml(entry.path) then data = Markup.inject(data, map, input.style, input.unit, input.replace) end
             assert(writer:addFileFromMemory(entry.path, data, mtime), writer.err)
         end
     end
@@ -348,7 +366,7 @@ end
 local function build(input)
     local map = loadCache(input.cache)
     if input.kind == "dom" then
-        local html = Markup.inject(assert(readFile(input.source)), map, input.style, input.unit)
+        local html = Markup.inject(assert(readFile(input.source)), map, input.style, input.unit, input.replace)
         if input.chapter then html = nestRefs(html) end
         assert(Fs.write(input.dest, html))
         return true
@@ -430,10 +448,11 @@ end
 ---@field cache string 译文缓存
 ---@field dest string 双语版
 ---@field dir string
----@field engine "edge"|"ai"
+---@field engine "edge"|"offline"|"ai"
 ---@field lang string
 ---@field style string|nil 译文附加样式（`Markup.style`），任务开始时取自设置
 ---@field unit "paragraph"|"sentence"|nil 对照粒度，翻译时由用户选择；缺省按段落
+---@field replace boolean|nil 全文翻译：原文换成译文。缺省双语，译文接在原文后
 
 --- 任务体：分析 → 翻译缺的段落 → 生成双语版 → 写 meta。返回 run(report, done)，done 恰好一次。
 --- run 返回 { cancel }：取消时停掉在途请求与子进程、删半截的 .part 和 pending；已译段落留在缓存，下次接着翻。
@@ -602,7 +621,7 @@ end
 --- 准备任务输入；非 EPUB 此刻从打开的文档导出 DOM（只有这时手里有文档）。
 ---@param ui table
 ---@param identity BookIdentity
----@param engine "edge"|"ai"
+---@param engine "edge"|"offline"|"ai"
 ---@param lang string
 ---@return BilingualInput
 local function prepare(ui, identity, engine, lang)
@@ -648,13 +667,14 @@ end
 --- 失败、取消后重来时已译段落从缓存续上。
 ---@param ui table
 ---@param identity BookIdentity
----@param engine "edge"|"ai"
+---@param engine "edge"|"offline"|"ai"
 ---@param lang string 目标语言
 ---@param chapter { input: BilingualInput, touch: table }|nil 章节源：只翻本章，完成后重开本章
 ---@param unit "paragraph"|"sentence"|nil 这次翻译的对照粒度，缺省按段落
-local function start(ui, identity, engine, lang, chapter, unit)
+---@param layout "bilingual"|"full"|nil 缺省双语对照；full 把原文换成译文
+local function start(ui, identity, engine, lang, chapter, unit, layout)
     local Toast = require("ui.themes.widgets.toast")
-    if not require("ui/network/manager"):isConnected() then
+    if engine ~= "offline" and not require("ui/network/manager"):isConnected() then
         Toast:new{ text = _("网络不可用，请先连接 Wi-Fi") }:show()
         return
     end
@@ -662,11 +682,13 @@ local function start(ui, identity, engine, lang, chapter, unit)
     local translate = require("utils.settings").get("features.translate")
     input.style = Markup.style(translate)
     input.unit = unit == "sentence" and "sentence" or nil
+    input.replace = layout == "full" or nil
     local run = task(input)
+    local full = layout == "full"
     require("workers.ui.task_dialog").start{
         key = taskKey(identity),
         kind = "convert",
-        title = T(_("%1（双语）"), identity.book and identity.book.title or ""),
+        title = T(full and _("%1（全文）") or _("%1（双语）"), identity.book and identity.book.title or ""),
         restartable = true,
         run = function(report, done)
             return run(function(text, count, total)
@@ -675,16 +697,17 @@ local function start(ui, identity, engine, lang, chapter, unit)
         end,
         on_done = function(result)
             if not result.ok then
-                Toast:new{ text = T(_("双语翻译失败：%1"), tostring(result.err):match("[^\n]*")) }:show()
+                local fail = full and _("全文翻译失败：%1") or _("双语翻译失败：%1")
+                Toast:new{ text = T(fail, tostring(result.err):match("[^\n]*")) }:show()
                 return
             end
             local reader = require("apps/reader/readerui").instance
             if not (reader and reader.document and reader.document.file == input.origin) then
-                Toast:new{ text = _("双语对照已生成") }:show()
+                Toast:new{ text = full and _("全文翻译已生成") or _("双语对照已生成") }:show()
                 return
             end
             require("ui.themes.widgets.confirm"):new{
-                text = _("双语对照已生成，现在打开？"),
+                text = full and _("全文翻译已生成，现在打开？") or _("双语对照已生成，现在打开？"),
                 ok_text = _("打开"),
                 ok_callback = function()
                     switchTo(reader, identity, input.dest, reader.document:getXPointer(), chapter and chapter.touch)
@@ -718,21 +741,44 @@ function Bilingual.available(ui)
     return DerivedNote.originOf(ui.document.file) == nil or Bilingual.active(ui)
 end
 
---- 翻译前的表单：语言、对照方式、引擎当场选，点「开始」才翻。对照方式不进设置。
----@param opts { lang: string, translator: table, languages: table, embed: boolean|nil, can_clear: fun(): boolean|nil, on_clear: fun(page: table)|nil, on_open: fun()|nil, on_close: fun()|nil, on_start: fun(engine: string, lang: string, unit: string) }
+--- 翻译前的表单：双语对照或全文翻译，语言、对照方式、引擎当场选，点「开始」才翻。
+---@param opts { lang: string, translator: table, languages: table, embed: boolean|nil, can_clear: fun(): boolean|nil, on_clear: fun()|nil, on_open: fun()|nil, on_close: fun()|nil, on_start: fun(engine: string, lang: string, unit: string, layout: string) }
 local function openForm(opts)
+    local Settings = require("utils.settings")
+    local saved = Settings.get("features.translate")
     local lang = opts.lang
-    local unit = "paragraph"
+    local unit = saved.bilingual_unit == "sentence" and "sentence" or "paragraph"
+    local layout = saved.bilingual_layout == "full" and "full" or "bilingual"
     local ai = require("ai").isConfigured()
     local engines = {}
     if opts.embed then engines[#engines + 1] = { value = "embed", text = _("书中译文") } end
     engines[#engines + 1] = { value = "edge", text = "Edge" }
+    engines[#engines + 1] = { value = "offline", text = _("离线（繁简转换）") }
     if ai then engines[#engines + 1] = { value = "ai", text = _("AI") } end
     local engine = engines[1].value
+    for _idx, item in ipairs(engines) do
+        if item.value == saved.bilingual_engine then engine = item.value end
+    end
+    local function remember()
+        saved.bilingual_engine = engine
+        saved.bilingual_unit = unit
+        saved.bilingual_layout = layout
+        Settings.save("features.translate")
+        if opts.languages.applyTarget then opts.languages.applyTarget(lang) end
+    end
     require("ui.themes.widgets.settings"):new{
-        title = _("双语对照"),
+        title = _("翻译"),
         items = function(page)
             local items = {
+                {
+                    title = _("翻译方式"),
+                    items = {
+                        { value = "bilingual", text = _("双语对照") },
+                        { value = "full", text = _("全文翻译") },
+                    },
+                    current = layout,
+                    on_select = function(value) layout = value remember() end,
+                },
                 {
                     title = _("目标语言"),
                     items = opts.languages.pickerItems(opts.translator, false, lang),
@@ -748,6 +794,7 @@ local function openForm(opts)
                         end
                         opts.languages.applyTarget(value)
                         lang = value
+                        remember()
                     end,
                 },
             }
@@ -759,7 +806,7 @@ local function openForm(opts)
                         { value = "sentence", text = _("按句子") },
                     },
                     current = unit,
-                    on_select = function(value) unit = value end,
+                    on_select = function(value) unit = value remember() end,
                 }
             end
             if #engines > 1 then
@@ -767,7 +814,7 @@ local function openForm(opts)
                     title = _("翻译引擎"),
                     items = engines,
                     current = engine,
-                    on_select = function(value) engine = value end,
+                    on_select = function(value) engine = value remember() end,
                 }
             end
             return items
@@ -788,12 +835,14 @@ local function openForm(opts)
             end
             if opts.on_clear and opts.can_clear() then
                 buttons[#buttons + 1] = { text = _("清除译文"), callback = function()
-                    opts.on_clear(page)
+                    page:close()
+                    opts.on_clear()
                 end }
             end
             buttons[#buttons + 1] = { text = _("开始"), variant = "primary", callback = function()
                 page:close()
-                opts.on_start(engine, lang, unit)
+                remember()
+                opts.on_start(engine, lang, unit, layout)
             end }
             return buttons
         end,
@@ -801,7 +850,7 @@ local function openForm(opts)
 end
 
 --- 章节源：按书开关。按段落且本章已有生成稿就直接打开；按句子则按所选粒度翻译。
---- 没生成稿时默认打开书中译文。点「清除译文」之后，Edge / AI 才按用户选的引擎和粒度现译。
+--- 没生成稿时默认打开书中译文。点「清除译文」关掉表单并打开原章；之后 Edge / AI 才按所选引擎现译。
 ---@param ui table
 ---@param identity BookIdentity
 local function showChapter(ui, identity)
@@ -830,20 +879,19 @@ local function showChapter(ui, identity)
             if ChapterBi.get(identity) ~= nil or ChapterBi.hasGenerated(identity) then return true end
             return not ChapterBi.embedSuppressed(identity) and ChapterBi.embedFile(origin) ~= nil
         end,
-        on_clear = function(page)
+        on_clear = function()
             ChapterBi.suppressEmbed(identity)
             ChapterBi.clearGenerated(identity)
             ChapterBi.set(identity, nil)
-            if ui.document.file ~= origin then openAt(origin) end
+            openAt(origin)
             require("ui.themes.widgets.toast"):new{ text = _("译文已清除") }:show()
-            page:updateView()
         end,
         on_close = current and function()
             ChapterBi.set(identity, nil)
             ChapterBi.materialize(origin)
             openAt(origin)
         end or nil,
-        on_start = function(engine, picked, unit)
+        on_start = function(engine, picked, unit, layout)
             if engine == "embed" then
                 ChapterBi.set(identity, { engine = "embed", lang = picked })
                 local dest = touch.chapter_idx and ChapterBi.resolve(identity, touch.chapter_idx, origin)
@@ -852,13 +900,14 @@ local function showChapter(ui, identity)
             end
             local conf = { engine = engine, lang = picked }
             if unit == "sentence" then conf.unit = "sentence" end
+            if layout == "full" then conf.layout = "full" end
             ChapterBi.set(identity, conf)
             local dest = touch.chapter_idx and ChapterBi.resolve(identity, touch.chapter_idx, origin)
             if dest and unit ~= "sentence" then
                 openAt(dest)
                 return
             end
-            start(ui, identity, engine, picked, { input = ChapterBi.input(identity, origin, conf), touch = touch }, unit)
+            start(ui, identity, engine, picked, { input = ChapterBi.input(identity, origin, conf), touch = touch }, unit, layout)
         end,
     }
 end
@@ -888,8 +937,8 @@ function Bilingual.show(ui)
         on_open = meta and meta.origin == ui.document.file and function()
             switchTo(ui, identity, meta.file, xpointer)
         end or nil,
-        on_start = function(engine, lang, unit)
-            start(ui, identity, engine, lang, nil, unit)
+        on_start = function(engine, picked, unit, layout)
+            start(ui, identity, engine, picked, nil, unit, layout)
         end,
     }
 end

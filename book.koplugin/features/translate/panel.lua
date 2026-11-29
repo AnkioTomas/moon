@@ -1,4 +1,4 @@
---[[-- 双语对照快捷动作。
+--[[-- 翻译快捷动作。
 @module koplugin.book.features.translate.panel
 --]]
 
@@ -11,7 +11,7 @@ local Panel = {}
 function Panel.actions()
     return {{
         id = "bilingual",
-        title = _("双语对照"),
+        title = _("翻译"),
         icon = "translate",
         scope = "reader",
         ---@param ctx BookQuickPanelContext|nil

@@ -470,6 +470,11 @@ do
     end
     package.preload["ai"] = function() return { isConfigured = function() return false end } end
     local started, followed, running
+    local translate_settings = { bilingual_color = "", bilingual_scale = 0 }
+    package.preload["utils.settings"] = function()
+        return { get = function() return translate_settings end, save = function() end }
+    end
+    package.loaded["utils.settings"] = nil
     package.preload["workers.ui.task_dialog"] = function()
         return { start = function(spec) started = spec end, follow = function(task) followed = task end }
     end
@@ -485,9 +490,20 @@ do
     Bilingual.show(ui)
     local form = Themed.last("settings")
     local fields = form.items(form)
-    Assert.eq(fields[2].title, "对照方式")
-    Assert.eq(fields[2].current, "paragraph")
-    fields[2].on_select("sentence")
+    Assert.eq(fields[1].title, "翻译方式")
+    Assert.eq(fields[1].items[1].text, "双语对照")
+    Assert.eq(fields[1].items[2].text, "全文翻译")
+    Assert.eq(fields[1].current, "bilingual")
+    Assert.eq(fields[2].title, "目标语言")
+    Assert.eq(fields[3].title, "对照方式")
+    Assert.eq(fields[3].current, "paragraph")
+    fields[3].on_select("sentence")
+    Assert.eq(fields[4].title, "翻译引擎")
+    Assert.eq(fields[4].current, "edge")
+    Assert.eq(#fields[4].items, 2)
+    Assert.eq(fields[4].items[1].value, "edge")
+    Assert.eq(fields[4].items[2].value, "offline")
+    Assert.eq(fields[4].items[2].text, "离线（繁简转换）")
     local buttons = form.buttons(form)
     Assert.eq(buttons[#buttons].text, "开始")
     buttons[#buttons].callback()
@@ -509,6 +525,18 @@ do
     reader_instance.instance = ui
     started.on_done({ ok = true, file = "/x" })
     Assert.eq(Themed.last("confirm").text, "双语对照已生成，现在打开？")
+    Assert.eq(translate_settings.bilingual_engine, "edge")
+    Assert.eq(translate_settings.bilingual_unit, "sentence")
+    Assert.eq(translate_settings.bilingual_layout, "bilingual")
+    translate_settings.bilingual_engine = "offline"
+    Bilingual.show(ui)
+    local again = Themed.last("settings").items(Themed.last("settings"))
+    Assert.eq(again[1].current, "bilingual")
+    Assert.eq(again[3].current, "sentence", "对照方式记着上次的")
+    Assert.eq(again[4].current, "offline", "引擎记着上次的")
+    translate_settings.bilingual_engine = "google"
+    Bilingual.show(ui)
+    Assert.eq(Themed.last("settings").items(Themed.last("settings"))[4].current, "edge", "删掉的引擎回到 Edge")
     -- 重复：同一本书正在翻译，入口不再弹菜单，直接跟随
     running = { key = started.key }
     local sheets = #Themed.made
@@ -601,19 +629,53 @@ do
     Assert.is_nil(started, "没清除时按段落打开书中译文，不翻译")
     Assert.eq(switched, Paths.embedChapterPath(origin))
 
+    local full = Paths.bilingualChapterPath(origin):gsub("%.html$", ".full.html")
+    assert(Paths.ensureDir(full:match("^(.*)/")))
+    f = assert(io.open(full, "wb"))
+    f:write("<p>Hello</p>")
+    f:close()
+    ui.document.file = full
     Bilingual.show(ui)
     form = Themed.last("settings")
+    switched = nil
     button(form, "清除译文").callback()
+    Assert.is_true(form.closed, "清除后关掉表单")
+    Assert.eq(switched, origin, "清除后打开原章")
     Assert.eq(Themed.last("toast").text, "译文已清除")
     Assert.is_true(ChapterBi.embedSuppressed(identity))
     Assert.is_nil(ChapterBi.get(identity))
-    Assert.is_nil(button(form, "清除译文"), "清完就没有可清的了")
+    ui.document.file = origin
     started, switched = nil, nil
+    Bilingual.show(ui)
+    form = Themed.last("settings")
+    Assert.is_nil(button(form, "清除译文"), "清完就没有可清的了")
     engineField(form).on_select("edge")
     button(form, "开始").callback()
     Assert.eq(started.key, "bilingual\0wechat\0bilingual-clear")
     Assert.is_nil(switched, "清除后按段落走 Edge")
     require("ffi/util").purgeDir(work)
 end
+
+-- 离线引擎只做繁体，别的目标语言直接失败。
+package.loaded["features.ime.script"] = nil
+package.preload["features.ime.script"] = function()
+    return { convertTexts = function(texts, target)
+        local out = {}
+        for i, text in ipairs(texts) do out[i] = target .. ":" .. text end
+        return out
+    end }
+end
+local offline_list, offline_err
+Bilingual.ENGINES.offline.translate({ "头发" }, "zh-TW", function(list, err)
+    offline_list, offline_err = list, err
+end)
+Assert.eq(offline_list[1], "traditional:头发")
+Assert.is_nil(offline_err)
+offline_list = nil
+Bilingual.ENGINES.offline.translate({ "头发" }, "en", function(list, err)
+    offline_list, offline_err = list, err
+end)
+Assert.is_nil(offline_list)
+Assert.eq(offline_err, "离线引擎只支持繁体")
 
 os.execute("rm -rf '" .. dir .. "'")
