@@ -277,3 +277,17 @@ do
     Assert.is_true(bb_settings.wiped, "全屏设置页仍铺界面壁纸")
     Wallpaper.paintWindow = orig
 end
+
+do -- 阅读页切夜间：菜单发的是 ToggleNightMode，不重铺底部壁纸就停在旧亮度
+    local ticks = 0
+    package.loaded["ui/uimanager"] = {
+        nextTick = function(_, fn) ticks = ticks + 1; return fn end,
+    }
+    local plugin = { ui = { document = {} } }
+    Wallpaper.events.ToggleNightMode(plugin)
+    Wallpaper.events.SetNightMode(plugin, false)
+    Assert.eq(ticks, 2, "两种切换都要重铺阅读壁纸")
+    ticks = 0
+    Wallpaper.events.ToggleNightMode({ ui = {} })
+    Assert.eq(ticks, 0, "不在阅读页不铺")
+end

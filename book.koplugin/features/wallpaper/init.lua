@@ -758,17 +758,22 @@ function M.onReaderReady(plugin)
     end))
 end
 
+--- 开着书切昼夜时重铺阅读壁纸。菜单和快捷面板发 ToggleNightMode，
+--- 自动夜间发 SetNightMode。事件到达时屏幕标志可能还没翻，下一拍再铺。
+---@param plugin BookPlugin
+local function refreshReaderWallpaper(plugin)
+    if not (plugin.ui and plugin.ui.document) then return end
+    require("ui/uimanager"):nextTick(function()
+        if plugin.ui and plugin.ui.document then M.onReaderReady(plugin) end
+    end)
+end
+
 M.events = {
     CloseDocument = function(_plugin)
         M.restoreReaderPartial()
     end,
-    -- 开着书切昼夜。事件到达时屏幕标志可能还没翻，下一拍再铺，避免沿用旧亮度。
-    SetNightMode = function(plugin, _on)
-        if not (plugin.ui and plugin.ui.document) then return end
-        require("ui/uimanager"):nextTick(function()
-            if plugin.ui and plugin.ui.document then M.onReaderReady(plugin) end
-        end)
-    end,
+    SetNightMode = refreshReaderWallpaper,
+    ToggleNightMode = refreshReaderWallpaper,
 }
 
 function M.onExit(_plugin)
