@@ -256,7 +256,7 @@ function Page.sections(desktop)
         items = layoutItems(false), current = contain and "contain" or "cover",
         apply = function(value) Core.setContain(value == "contain") end,
     })
-    local opacity = Core.opacity()
+    local opacity = tonumber(Core.opacity()) or 30
     rows[#rows + 1] = choiceRow(desktop, {
         icon = "opacity", title = _("壁纸透明度"), status = opacity .. "%",
         items = opacityItems(false), current = tostring(opacity),
