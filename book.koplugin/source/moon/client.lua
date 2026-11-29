@@ -18,25 +18,36 @@ local md5 = require("ffi/sha2").md5
 local Auth = require("source.auth")
 
 ---@class MoonClient
----@field base_url string
----@field token string
+---@field _cfg { base_url: string|nil, token: string|nil }
 local Client = {}
 Client.__index = Client
 
---- 构造 Moon HTTP 客户端。
+--- 读服务器与令牌。配置表就是 settings 的那张表，同步重读会把缺键清成 nil；
+--- nil 与空字符串都是未配置。不把客户端元表安到配置表上，也不回写归一化结果。
+---@param self MoonClient
+---@return string base_url
+---@return string token
+local function creds(self)
+    local cfg = self._cfg
+    local base = cfg and cfg.base_url
+    local token = cfg and cfg.token
+    if type(base) ~= "string" then base = "" else base = Text.rtrimSlashes(base) end
+    if type(token) ~= "string" then token = "" end
+    return base, token
+end
+
+--- 构造 Moon HTTP 客户端。o 是配置表的引用，之后就地修改（含重读）立刻生效。
 ---@param o { base_url: string|nil, token: string|nil }|table|nil
 ---@return MoonClient
 function Client:new(o)
-    o = setmetatable(o or {}, self)
-    o.base_url = Text.rtrimSlashes(o.base_url or "")
-    o.token = o.token or ""
-    return o
+    return setmetatable({ _cfg = o or {} }, self)
 end
 
 --- 是否已配置服务器与令牌。
 ---@return boolean
 function Client:configured()
-    return self.base_url ~= "" and self.token ~= ""
+    local base, token = creds(self)
+    return base ~= "" and token ~= ""
 end
 
 --- 拼接 API URL（含 query）。
@@ -44,10 +55,11 @@ end
 ---@param query table|nil
 ---@return string|nil, string|nil
 function Client:_url(path, query)
-    if not self:configured() then
+    local base, token = creds(self)
+    if base == "" or token == "" then
         return nil, _("未配置服务器或令牌")
     end
-    local url = self.base_url .. path
+    local url = base .. path
     if query and next(query) then
         url = url .. "?" .. Text.formEncode(query)
     end
@@ -73,13 +85,14 @@ function Client:coverRequest(filename)
     if not filename or filename == "" then
         return nil, _("无效文件名")
     end
-    if not self:configured() then
+    local base, token = creds(self)
+    if base == "" or token == "" then
         return nil, _("未配置服务器或令牌")
     end
     return {
-        url = self.base_url .. coverPath(filename),
+        url = base .. coverPath(filename),
         headers = {
-            ["Authorization"] = "Bearer " .. self.token,
+            ["Authorization"] = "Bearer " .. token,
             ["Accept"] = "*/*",
             ["Connection"] = "close",
         },
@@ -94,18 +107,19 @@ end
 ---@return { cancel: fun() }|nil
 function Client:_jsonAsync(method, path, opts, cb)
     opts = opts or {}
+    local base, token = creds(self)
     local url, cfg_err = self:_url(path, opts.query)
     if not url then return require("source.base").defer(cb, nil, cfg_err) end
     local cache_ttl = opts.cache_ttl or 0
     local cache_key
     if method == "GET" and cache_ttl > 0 then
-        local cache_scope = md5(self.token)
+        local cache_scope = md5(token)
         ---@cast cache_scope string
-        cache_key = Cache.key(method, self.base_url .. path, opts.query, cache_scope)
+        cache_key = Cache.key(method, base .. path, opts.query, cache_scope)
     end
 
     local headers = {
-        ["Authorization"] = "Bearer " .. self.token,
+        ["Authorization"] = "Bearer " .. token,
         ["Connection"] = "keep-alive",
         ["Accept"] = "application/json",
     }
@@ -270,13 +284,14 @@ end
 ---@param cb fun(ok: boolean, err: string|nil)
 ---@return { cancel: fun() }|nil
 function Client:downloadBookAsync(filename, dest, on_progress, cb)
+    local token = select(2, creds(self))
     local url, cfg_err = self:_url("/index/book/file", { filename = filename })
     if not url then return require("source.base").defer(cb, false, cfg_err) end
     return Request.download({
         url = url,
         method = "GET",
         headers = {
-            ["Authorization"] = "Bearer " .. self.token,
+            ["Authorization"] = "Bearer " .. token,
             ["Connection"] = "close",
             ["Accept"] = "*/*",
         },

@@ -5,6 +5,7 @@ Book (moon) 数据源门面
 
 书架分页拉全量，先 Shelf.pushDeletes 再 reconcile；没有加书 API，本地新加的书推不上去。
 进度、笔记、统计双向；统计 pull 是账户级快照，入库前按 replace 清掉已同步行，避免与本地页记录双计。
+服务端按 device_id 分栏。每台设备用自己的标识，不能共用一个固定值，否则后推的注解和统计会盖掉先推的那台。
 
 @module koplugin.book.source.moon
 --]]
@@ -345,7 +346,7 @@ function Source:pushStatsAsync(rows, cb)
     return self._client:syncStatsAsync({
         books = books,
         stats = stats,
-        device_id = "koreader",
+        device_id = require("utils.device_id").ensure(),
     }, cb)
 end
 
@@ -389,7 +390,7 @@ end
 function Source:pushNotesAsync(identity, annotations, cb)
     return self._client:syncAnnotationsAsync({
         filename = identity.stable_id,
-        device_id = "koreader",
+        device_id = require("utils.device_id").ensure(),
         annotations = annotations,
     }, cb)
 end

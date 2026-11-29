@@ -18,6 +18,10 @@ local open_dir = os.tmpname() .. ".moon-open"
 os.remove(open_dir)
 assert(lfs.mkdir(open_dir))
 
+package.preload["utils.device_id"] = function()
+    return { ensure = function() return "dev-moon" end }
+end
+
 package.preload["utils.settings"] = function()
     return {
         getSource = function() return {} end,
@@ -498,7 +502,7 @@ do
     end)
     Assert.not_nil(ok)
     Assert.eq(rec.annotations_payload.filename, "a.epub")
-    Assert.eq(rec.annotations_payload.device_id, "koreader")
+    Assert.eq(rec.annotations_payload.device_id, "dev-moon")
     Assert.eq(rec.annotations_payload.annotations[1].page, "/p")
 end
 
@@ -524,7 +528,7 @@ do
     Assert.eq(rec.stats_payload.books[1].filename, "a.epub")
     Assert.eq(rec.stats_payload.stats[1].filename, "a.epub")
     Assert.is_nil(rec.stats_payload.stats[1].stable_id)
-    Assert.eq(rec.stats_payload.device_id, "koreader")
+    Assert.eq(rec.stats_payload.device_id, "dev-moon")
 end
 
 -- 统计拉取：Moon 源一次获取账户完整快照。
@@ -588,6 +592,7 @@ end
 
 -- 还原 preload/loaded，避免影响本文件之后的用例
 for _, name in ipairs({
+    "utils.device_id",
     "utils.settings",
     "utils.paths",
     "book.books_db",

@@ -107,7 +107,7 @@ Assert.eq(err5, "timeout")
 -- GET 缓存必须按令牌隔离，但缓存键中不能落明文令牌。
 response = { res = { code = 200, body = "{}" } }
 client:_jsonAsync("GET", "/api/private", { cache_ttl = 60 }, function() end)
-client.token = "another-token"
+client._cfg.token = "another-token"
 client:_jsonAsync("GET", "/api/private", { cache_ttl = 60 }, function() end)
 Assert.eq(#cache_keys, 2)
 Assert.not_nil(cache_keys[1][4])
@@ -115,3 +115,20 @@ Assert.not_nil(cache_keys[2][4])
 Assert.is_true(cache_keys[1][4] ~= cache_keys[2][4])
 Assert.is_true(cache_keys[1][4] ~= "t")
 Assert.is_true(cache_keys[2][4] ~= "another-token")
+
+-- 地址缺键（nil）但令牌还在：不能当成已配置去拼接 URL。
+-- 配置表被同步重读时会把缺的键清掉，以前这里直接崩在 base_url .. path。
+local bare_cfg = { token = "t" }
+local bare = Client:new(bare_cfg)
+Assert.is_false(bare:configured())
+Assert.is_nil(getmetatable(bare_cfg))
+Assert.is_nil(bare_cfg.base_url)
+local bare_url, bare_err = bare:_url("/index/stats/daily")
+Assert.is_nil(bare_url)
+Assert.eq(bare_err, "未配置服务器或令牌")
+bare_cfg.base_url = "https://example.com/"
+Assert.is_true(bare:configured())
+local live_url = bare:_url("/index/stats/daily")
+Assert.eq(live_url, "https://example.com/index/stats/daily")
+bare_cfg.base_url = nil
+Assert.is_false(bare:configured())
