@@ -51,6 +51,22 @@ local function writeLink(ui, identity, link)
     end
 end
 
+--- 作者和译者拼成一行。译本的作者经常一样，译者才是区分字段。
+--- 作者串里已经带了这个译者（有的书源把「王语之 译」写进 author）就不再拼一次。
+---@param book { author: string|nil, translator: string|nil }
+---@return string|nil
+function Link.credit(book)
+    local author = type(book.author) == "string" and book.author:gsub("[\r\n]+", " ") or ""
+    local translator = type(book.translator) == "string" and book.translator:match("^%s*(.-)%s*$") or ""
+    if translator ~= "" and not author:find(translator, 1, true) then
+        if not translator:find("译$") then translator = translator .. " 译" end
+        author = author == "" and translator or (author .. " / " .. translator)
+    end
+    author = author:match("^%s*(.-)%s*$") or ""
+    if author == "" then return nil end
+    return author
+end
+
 ---@param ui table
 ---@param source ParagraphReviewSource
 ---@param book WechatSearchBook
@@ -100,7 +116,7 @@ local function search(ui, source, identity)
                 for i, book in ipairs(books) do
                     items[i] = {
                         text = book.title,
-                        mandatory = book.author,
+                        subtitle = Link.credit(book),
                         callback = function() choose(ui, source, book, identity) end,
                     }
                 end

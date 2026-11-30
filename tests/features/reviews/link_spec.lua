@@ -25,3 +25,15 @@ Assert.is_false(Link.available(ui), "订阅文章不能关联")
 identity = nil
 Assert.is_false(Link.available(ui))
 package.loaded["reader.session"] = real_session
+
+Assert.eq(Link.credit({ author = "[俄]陀思妥耶夫斯基", translator = "曾思艺" }),
+    "[俄]陀思妥耶夫斯基 / 曾思艺 译", "译者补在作者后面")
+Assert.eq(Link.credit({ author = "[俄]陀思妥耶夫斯基著 王语之 译", translator = "王语之" }),
+    "[俄]陀思妥耶夫斯基著 王语之 译", "作者串里已有译者不再拼")
+Assert.eq(Link.credit({ author = "陀思妥耶夫斯基", translator = "荣如德;刘晨" }),
+    "陀思妥耶夫斯基 / 荣如德;刘晨 译")
+Assert.eq(Link.credit({ author = "余华" }), "余华", "没有译者只显示作者")
+Assert.eq(Link.credit({ author = "[俄]陀思妥耶夫斯基著\n王语之 译" }),
+    "[俄]陀思妥耶夫斯基著 王语之 译", "作者里的换行收成一行")
+Assert.eq(Link.credit({ translator = "曾思艺" }), "曾思艺 译", "只有译者")
+Assert.is_nil(Link.credit({}), "作者译者都空")
