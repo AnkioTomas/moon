@@ -30,24 +30,56 @@ local Scan = {}
 
 local SCAN_BATCH = 100
 
---- 从文件名解析标题与作者（引擎解析失败时的兜底，保证扫到的书都入库）。
---- 支持格式："作者 - 书名.ext" / "书名 - 作者.ext" / "书名.ext"
+--- 文件名只当书名。`A - B` 既可能是「书名 - 作者」也可能是「作者 - 书名」，
+--- 空格分不出方向；猜错就会把作者和书名对调，文档元数据再去补。
 ---@param filename string
----@return string title, string|nil authors
+---@return string title, nil
 local function parseFilename(filename)
-    local name = filename:gsub("%.[^.]+$", "")
-    name = Text.trim(name:gsub("[%[%(].-[%]%)]", ""))
-    -- "作者 - 书名"（含空格的分隔符优先）
-    local a, b = name:match("^(.+)%s+%-%s+(.+)$")
-    if a and b then
-        return b, a
+    local name = Text.trim(filename:gsub("%.[^.]+$", ""))
+    return name ~= "" and name or filename, nil
+end
+
+--- `A - B` / `A-B` 的两半。括号备注先去掉，和旧兜底同一套切法。
+---@param filename string
+---@return string|nil left, string|nil right
+local function filenameHalves(filename)
+    local stem = Text.trim(filename:gsub("%.[^.]+$", ""))
+    local function pair(s)
+        local left, right = s:match("^(.+)%s+%-%s+(.+)$")
+        if not left then left, right = s:match("^(.+)%-(.+)$") end
+        if not left then return nil end
+        left, right = Text.trim(left), Text.trim(right)
+        if left == "" or right == "" then return nil end
+        return left, right
     end
-    -- "书名 - 作者"（无空格分隔符）
-    a, b = name:match("^(.+)%-(.+)$")
-    if a and b then
-        return a, b
-    end
-    return name, nil
+    local stripped = Text.trim(stem:gsub("[%[%(].-[%]%)]", ""))
+    local left, right = pair(stripped)
+    if left then return left, right end
+    if stripped ~= stem then return pair(stem) end
+    return nil
+end
+
+--- 旧扫盘把「A - B」拆成书名和作者（空格则左右对调）。两半都还在，就仍是那次猜测。
+---@param filename string
+---@param title string|nil
+---@param authors string|nil
+---@return boolean
+local function isLegacySplit(filename, title, authors)
+    local left, right = filenameHalves(filename)
+    if not left or type(title) ~= "string" then return false end
+    authors = type(authors) == "string" and authors or ""
+    return (title == right and authors == left) or (title == left and authors == right)
+end
+
+--- 书名还是文件名兜底（整段文件名，或旧版拆出来的两半），文档元数据可以盖掉。
+---@param filename string
+---@param title string|nil
+---@param authors string|nil
+---@return boolean
+local function needsMeta(filename, title, authors)
+    if type(title) ~= "string" or Text.trim(title) == "" then return true end
+    if title == Text.trim(filename:gsub("%.[^.]+$", "")) then return true end
+    return isLegacySplit(filename, title, authors)
 end
 
 --- 扫盘的进程边界：
@@ -119,11 +151,13 @@ local function parseFile(f, known, digests, index)
     local seen = index[f.path]
     f.md5 = seen and f.fp and seen.fp == f.fp and seen.md5 or util.partialMD5(f.path)
     f.cover_tried = seen and f.md5 and seen.md5 == f.md5 and seen.cover or nil
+    f.props_tried = seen and seen.props or nil
     local old = digests[f.path]
     f.changed = f.md5 ~= nil and old ~= nil and old ~= f.md5
     if f.changed then
         os.remove(coverPath(known[f.path] and known[f.path].stable_id or f.path))
         f.cover_tried = nil
+        f.props_tried = false
     elseif known[f.path] then
         return f
     end
@@ -250,12 +284,14 @@ local function markCoverTried(index, items)
     for i, item in ipairs(items) do
         local was = index[item.path]
         rows[i] = { path = item.path, fp = item.fp or (was and was.fp) or "", md5 = item.md5 or (was and was.md5),
-            cover_tried = true }
+            cover_tried = true, props_tried = item.props_tried }
     end
     if rows[1] then ScanDB.save(index, rows, true) end
 end
 
---- 补齐：缺封面且未试过的在架本地书，子进程开引擎提封面并升级元数据；已有封面只记 tried。
+--- 补齐：未试过的在架本地书开引擎提封面，并把仍是文件名兜底的书名换成文档元数据。
+--- 已有封面且书名不是文件名兜底的，只记 tried，不开文档。
+--- 旧版把「A - B」拆成书名/作者的，即使封面和 tried 都在也再核对一次；核对过记 props，避免每轮重开。
 --- 可取消；崩溃记 skip 并落 tried，避免每轮同书再崩；没做完的下次 ensureEnrich 接着啃。
 ---@param self LocalClient
 ---@param cb fun()|nil
@@ -271,12 +307,16 @@ function Scan.enrichAsync(self, cb, report)
     for path, row in pairs(rows) do
         if row.deleted == 0 and type(row.path) == "string" and remoteRelativePath(path) == nil then
             local seen = index[path]
-            if not (seen and seen.cover) then
+            local name = path:match("([^/]+)$") or path
+            local legacy = isLegacySplit(name, row.title, row.authors)
+            -- 封面试过且不是待核对的旧拆分：跳过。阅读会话会先把封面存下来，不能据此当成元数据已经对过。
+            if not (seen and seen.cover) or (legacy and not (seen and seen.props)) then
                 pending[#pending + 1] = {
                     path = path,
                     fp = seen and seen.fp,
                     md5 = row.md5 or (seen and seen.md5),
                     has_cover = lfs.attributes(coverPath(path), "mode") == "file",
+                    needs_meta = needsMeta(name, row.title, row.authors),
                 }
             end
         end
@@ -293,7 +333,7 @@ function Scan.enrichAsync(self, cb, report)
         local opening
         local todo, tried = {}, {}
         for _idx, item in ipairs(pending) do
-            if item.has_cover or skip[item.path] then
+            if skip[item.path] or (item.has_cover and not item.needs_meta) then
                 tried[#tried + 1] = item
             else
                 todo[#todo + 1] = item
@@ -313,6 +353,7 @@ function Scan.enrichAsync(self, cb, report)
                     path = item.path, fp = item.fp, md5 = item.md5,
                     title = props.title, authors = props.authors,
                     intro = props.intro, language = props.language,
+                    props_tried = item.needs_meta and true or nil,
                 }
             end
             return { books = out }
@@ -329,11 +370,10 @@ function Scan.enrichAsync(self, cb, report)
             on_done = function(result)
                 markCoverTried(index, result.books or {})
                 for _idx, f in ipairs(result.books or {}) do
-                    local row = f.title and f.title ~= "" and BookDB.get(SOURCE_ID, f.path)
                     local name = f.path:match("([^/]+)$") or f.path
-                    -- 只升级仍是文件名兜底的行，用户改过的书名 / 已有元数据不覆盖
-                    local fallback = parseFilename(name)
-                    if row and (not row.title or row.title == "" or row.title == fallback) then
+                    local row = BookDB.get(SOURCE_ID, f.path)
+                    -- 只升级仍是文件名兜底的行，用户改过的书名不覆盖
+                    if row and f.title and f.title ~= "" and needsMeta(name, row.title, row.authors) then
                         BookDB.upsertLocal({
                             source_id = SOURCE_ID, stable_id = f.path,
                             title = f.title, authors = f.authors, intro = f.intro,
@@ -348,7 +388,11 @@ function Scan.enrichAsync(self, cb, report)
                 if opening and not skip[opening] then
                     require("utils.log").warn("book local enrich crashed; skip", opening, err)
                     skip[opening] = true
-                    markCoverTried(index, { { path = opening } })
+                    local props_tried
+                    for _idx, item in ipairs(todo) do
+                        if item.path == opening and item.needs_meta then props_tried = true end
+                    end
+                    markCoverTried(index, { { path = opening, props_tried = props_tried } })
                     -- 已完成的书不在 pending 里重做：只留下 opening 之后的
                     local rest = {}
                     local seen_crash = false

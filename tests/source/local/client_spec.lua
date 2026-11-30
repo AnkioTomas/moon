@@ -10,6 +10,7 @@ local Stubs = require("support.stubs")
 -- a.sdr 模拟 KOReader 边车目录（a.epub → a.sdr）：扫盘不当下钻；moveBook 时的迁移见 book.sidecar 桩
 local DENIED_DIRS = {}
 local COVERS = {}
+local PROPS = {} -- 路径 → getProps 返回值；缺省用 T:/A:/D: 前缀
 local MTIMES = {} -- 路径 → 修改时间（默认 0）：模拟文件被改过
 local TREE = {
     ["/books"] = { "a.epub", "a.sdr", ".moon", ".hidden", "sub", "note.md", "old.cbr", "x.lit" },
@@ -113,16 +114,21 @@ package.preload["source.local.scan_db"] = function()
     return {
         all = function()
             local out = {}
-            for path, row in pairs(scan_rows) do out[path] = { fp = row.fp, md5 = row.md5, cover = row.cover } end
+            for path, row in pairs(scan_rows) do
+                out[path] = { fp = row.fp, md5 = row.md5, cover = row.cover, props = row.props }
+            end
             return out
         end,
         save = function(old, files, partial)
             local seen = {}
             for _, f in ipairs(files) do
                 seen[f.path] = true
+                local was = scan_rows[f.path]
                 local cover = f.cover_tried == true
-                scan_rows[f.path] = { fp = f.fp, md5 = f.md5, cover = cover }
-                if old then old[f.path] = { fp = f.fp, md5 = f.md5, cover = cover } end
+                local props = f.props_tried
+                if props == nil then props = was and was.props or false else props = props == true end
+                scan_rows[f.path] = { fp = f.fp, md5 = f.md5, cover = cover, props = props }
+                if old then old[f.path] = { fp = f.fp, md5 = f.md5, cover = cover, props = props } end
             end
             if not partial then
                 for path in pairs(scan_rows) do
@@ -155,6 +161,7 @@ package.preload["document/documentregistry"] = function()
             return {
                 getProps = function()
                     props_read = props_read + 1
+                    if PROPS[path] then return PROPS[path] end
                     return { title = "T:" .. path, authors = "A:" .. path, description = "D:" .. path }
                 end,
                 getCoverPageImage = function()
@@ -451,6 +458,7 @@ local function reset()
     CRASH_AT = {}
     job_runs = 0
     scan_rows = {}
+    PROPS = {}
 end
 
 -- 已下载的 WebDAV 镜像：关闭 WebDAV 后扫盘 / 单本导入不能重新创建绝对路径身份。
@@ -1414,6 +1422,115 @@ do
     ok, err = Client.new({ path = "/data/.moon/cache" }):validatePath()
     Assert.is_false(ok)
     Assert.eq(err, "书库目录不能是插件数据目录")
+end
+
+-- 文件名「书名 - 作者」不拆、不对调。文档元数据才是书名和作者。
+-- 封面已经在（阅读时先存了封面）或旧版把两半拆反并记过 tried，下一轮仍然核对一次。
+do
+    local fname = "毛泽东传(共6册) - 中央文献研究室.epub"
+    local path = "/books/" .. fname
+    local stem = "毛泽东传(共6册) - 中央文献研究室"
+    local cover = "/data/.moon/cache/local/image/" .. path .. ".png"
+    table.insert(TREE["/books"], fname)
+    local doc = { title = "毛泽东传(共6册)", authors = "中央文献研究室", description = "" }
+
+    local function scan()
+        local ok, err
+        Client.new({ path = "/books" }):scanAsync(function(o, e) ok, err = o, e end)
+        flushScan()
+        return ok, err
+    end
+
+    reset()
+    PROPS[path] = doc
+    Assert.is_true(scan())
+    local guessed
+    for _, row in ipairs(upserts) do
+        if row.path == path or row.stable_id == path then
+            guessed = row.title
+            Assert.eq(row.title, stem, "扫盘不把「书名 - 作者」拆反")
+            Assert.is_nil(row.authors)
+        end
+    end
+    Assert.eq(guessed, stem)
+    local row = db_rows[rowKey("local", path)]
+    Assert.eq(row.title, "毛泽东传(共6册)")
+    Assert.eq(row.authors, "中央文献研究室")
+
+    -- 封面已在、索引还没记 tried：书名仍是整段文件名，必须开文档用元数据盖掉
+    reset()
+    PROPS[path] = doc
+    db_rows[rowKey("local", path)] = {
+        source_id = "local", stable_id = path, path = path, md5 = "keep",
+        title = stem, deleted = 0, sync_status = 1,
+    }
+    scan_rows[path] = { fp = "10:0", md5 = "keep", cover = false }
+    COVERS[cover] = true
+    opened = {}
+    Assert.is_true(scan())
+    Assert.is_true(hasValue(opened, path), "有封面但书名还是文件名，要读元数据")
+    row = db_rows[rowKey("local", path)]
+    Assert.eq(row.title, "毛泽东传(共6册)")
+    Assert.eq(row.authors, "中央文献研究室")
+
+    -- 旧兜底：书名=右半、作者=左半，封面和 tried 都在。再扫用文档元数据改回来，下一轮不开。
+    reset()
+    PROPS[path] = doc
+    db_rows[rowKey("local", path)] = {
+        source_id = "local", stable_id = path, path = path, md5 = "keep",
+        title = "中央文献研究室", authors = "毛泽东传", deleted = 0, sync_status = 1,
+    }
+    scan_rows[path] = { fp = "10:0", md5 = "keep", cover = true }
+    COVERS[cover] = true
+    opened = {}
+    Assert.is_true(scan())
+    Assert.is_true(hasValue(opened, path), "拆反的旧行即使 tried 也再核对")
+    row = db_rows[rowKey("local", path)]
+    Assert.eq(row.title, "毛泽东传(共6册)")
+    Assert.eq(row.authors, "中央文献研究室")
+    opened = {}
+    Assert.is_true(scan())
+    Assert.is_false(hasValue(opened, path), "核对过后不再打开")
+
+    -- 文档没有书名：拆反的旧值留着，但只试这一次
+    reset()
+    PROPS[path] = { title = "", authors = "", description = "" }
+    db_rows[rowKey("local", path)] = {
+        source_id = "local", stable_id = path, path = path, md5 = "keep",
+        title = "中央文献研究室", authors = "毛泽东传", deleted = 0, sync_status = 1,
+    }
+    scan_rows[path] = { fp = "10:0", md5 = "keep", cover = true }
+    COVERS[cover] = true
+    opened = {}
+    Assert.is_true(scan())
+    Assert.is_true(hasValue(opened, path))
+    row = db_rows[rowKey("local", path)]
+    Assert.eq(row.title, "中央文献研究室", "没有文档书名时不瞎改")
+    Assert.eq(row.authors, "毛泽东传")
+    opened = {}
+    Assert.is_true(scan())
+    Assert.is_false(hasValue(opened, path), "没有元数据也只核对一次")
+
+    -- 用户改过的书名不是文件名的两半：有封面就不开
+    reset()
+    PROPS[path] = doc
+    db_rows[rowKey("local", path)] = {
+        source_id = "local", stable_id = path, path = path, md5 = "keep",
+        title = "自定义书名", authors = "自定义作者", deleted = 0, sync_status = 1,
+    }
+    scan_rows[path] = { fp = "10:0", md5 = "keep", cover = true, props = true }
+    COVERS[cover] = true
+    opened = {}
+    Assert.is_true(scan())
+    Assert.is_false(hasValue(opened, path))
+    Assert.eq(db_rows[rowKey("local", path)].title, "自定义书名")
+    Assert.eq(db_rows[rowKey("local", path)].authors, "自定义作者")
+
+    for i, name in ipairs(TREE["/books"]) do
+        if name == fname then table.remove(TREE["/books"], i) break end
+    end
+    PROPS[path] = nil
+    COVERS[cover] = nil
 end
 
 -- ── 换设备：已配置路径在本机失效 ────────────────────

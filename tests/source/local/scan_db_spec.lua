@@ -40,8 +40,21 @@ local index = ScanDB.all()
 Assert.eq(index["/b/a.epub"].fp, "10:1")
 Assert.eq(index["/b/a.epub"].md5, "m-a")
 Assert.is_true(index["/b/a.epub"].cover)
+Assert.is_false(index["/b/a.epub"].props)
 Assert.is_nil(index["/b/x.txt"].md5)
 Assert.is_false(index["/b/x.txt"].cover)
+
+-- props_tried 缺省不把已核对清掉；显式 true 落上。清封面标记不动 props。
+Assert.is_true(ScanDB.save(index, {
+    { path = "/b/a.epub", fp = "10:1", md5 = "m-a", cover_tried = true, props_tried = true },
+}, true))
+index = ScanDB.all()
+Assert.is_true(index["/b/a.epub"].props)
+Assert.is_true(ScanDB.save(index, {
+    { path = "/b/a.epub", fp = "10:1", md5 = "m-a", cover_tried = true },
+}, true))
+Assert.is_true(ScanDB.all()["/b/a.epub"].props, "缺省 props_tried 保留原值")
+Assert.not_nil(ScanDB.all()["/b/x.txt"], "partial 不删还没扫到的行")
 
 -- 收敛：改过的更新、盘上没了的删掉、新书插入
 Assert.is_true(ScanDB.save(index, {
@@ -60,6 +73,7 @@ Assert.is_true(ScanDB.resetCovers())
 index = ScanDB.all()
 Assert.is_false(index["/b/new.pdf"].cover)
 Assert.eq(index["/b/new.pdf"].md5, "m-n")
+Assert.is_true(index["/b/a.epub"].props, "清封面不抹掉元数据核对")
 
 -- 盘上清空：全删
 Assert.is_true(ScanDB.save(index, {}))
