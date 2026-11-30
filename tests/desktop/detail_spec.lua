@@ -485,7 +485,7 @@ dl_page:downloadBook()
 Assert.eq(#followed, before_followed + 1)
 Assert.eq(followed[#followed].kind, "cache")
 Assert.eq(open_calls[1].identity.stable_id, "webdav://d.epub")
-Assert.is_nil(open_calls[1].opts)
+Assert.eq(type(open_calls[1].opts.report), "function", "进度交给任务窗，源不再另弹下载框")
 desktop.events = {}
 open_calls[1].cb("/lib/d.epub")
 Assert.eq(Themed.last("toast").text, "下载完成")

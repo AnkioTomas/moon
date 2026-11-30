@@ -538,7 +538,6 @@ function Chapter.openWithUi(source, identity, book, opts, ops, cb)
     end
 
     --- 关掉进度对话框并置空句柄；重复调用无副作用。
-    --- 先置空句柄，close_callback 据此不把正常结束当成用户取消。
     local function closeDialog()
         if not dialog then return end
         local current = dialog
@@ -555,33 +554,93 @@ function Chapter.openWithUi(source, identity, book, opts, ops, cb)
         if cancelled then
             return
         end
+        local released = false
+        local task_report, task_finish
+        local last_step
+        local title = book and book.title or identity.stable_id
+        local function release(path, err, meta)
+            if released or cancelled then return end
+            released = true
+            cb(path, err, meta)
+        end
+        local function settleBackground(ok, err)
+            if task_finish then
+                task_finish({ ok = ok, err = err })
+                return
+            end
+            local Toast = require("ui.themes.widgets.toast")
+            local Tpl = require("ffi/util").template
+            Toast:new{
+                text = ok and Tpl(_("「%1」已准备好，可以打开了"), title)
+                    or (err or Tpl(_("「%1」准备失败"), title)),
+                timeout = 3,
+            }:show()
+        end
+        --- 用户已经离开进度窗：下载继续，顶栏能看到这条任务。
+        local function track()
+            local key = "open\0" .. identity.source_id .. "\0" .. identity.stable_id
+            if opts.chapter_idx then key = key .. "\0" .. tostring(opts.chapter_idx) end
+            require("workers.tasks").enqueue{
+                key = key,
+                kind = "cache",
+                passive = true,
+                title = title,
+                run = function(report, done)
+                    task_report = report
+                    task_finish = done
+                    report(_("正在准备章节…"), last_step, last_step and 4 or nil)
+                    return { cancel = function()
+                        cancelled = true
+                        if job and job.cancel then job.cancel() end
+                    end }
+                end,
+                on_done = function(result)
+                    local Tpl = require("ffi/util").template
+                    require("ui.themes.widgets.toast"):new{
+                        text = result.ok and Tpl(_("「%1」已准备好，可以打开了"), title)
+                            or (result.err or Tpl(_("「%1」准备失败"), title)),
+                        timeout = 3,
+                    }:show()
+                end,
+            }
+            require("ui.themes.widgets.toast"):new{
+                text = _("已转到后台，可在顶栏查看进度"), timeout = 2,
+            }:show()
+        end
         local function userCancel()
             if cancelled then return end
             cancelled = true
             dialog = nil
+            released = true
             if job and job.cancel then job.cancel() end
             cb(nil, _("已取消"))
         end
-        -- closeDialog 先置空句柄再关窗；close_callback 见到句柄仍在即用户关的（取消键 / 点外 / 返回键）。
+        -- 返回键和「后台运行」都走 dismiss：先关窗再 on_background。不能在 close_callback 里取消。
         dialog = require("ui.themes.widgets.progress_dialog"):new{
-            -- 冷启动打开时 identity.book 可能还没有，不能直接取 book.title。
-            title = book and book.title or identity.stable_id,
+            title = title,
             on_cancel = userCancel,
-            close_callback = function()
-                if dialog then userCancel() end
+            on_background = function()
+                dialog = nil
+                release(nil, nil, { handled = true })
+                track()
             end,
         }
         dialog:show()
         dialog:set(_("正在准备章节…"))
         ops.progress = function(step)
-            if dialog then
-                dialog:set(_("正在准备章节…"), step * 25)
-            end
+            last_step = step
+            if dialog then dialog:set(_("正在准备章节…"), step * 25) end
+            if task_report then task_report(_("正在准备章节…"), step, 4) end
         end
         job = Chapter.openAsync(source, identity, book, opts, ops, function(path, err)
             closeDialog()
             require("ui/uimanager"):nextTick(require("ui.guard").wrap("chapter callback", function()
-                if not cancelled then cb(path, err) end
+                if cancelled then return end
+                if released then
+                    settleBackground(path ~= nil, err)
+                    return
+                end
+                cb(path, err)
             end))
         end)
     end))

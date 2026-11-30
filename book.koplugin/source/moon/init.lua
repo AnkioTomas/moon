@@ -33,6 +33,36 @@ local BOOK_EXTENSIONS = {
 
 ---@type table<string, function[]>
 local opening = {}
+local progress_hooks = {}
+
+---@param key string
+---@param fn fun(bytes: number, total: number|nil)
+---@return fun()
+local function hookProgress(key, fn)
+    local hooks = progress_hooks[key]
+    if not hooks then
+        hooks = {}
+        progress_hooks[key] = hooks
+    end
+    hooks[#hooks + 1] = fn
+    return function()
+        for i = #hooks, 1, -1 do
+            if hooks[i] == fn then table.remove(hooks, i) end
+        end
+        if #hooks == 0 then progress_hooks[key] = nil end
+    end
+end
+
+---@param key string
+---@param bytes number
+---@param total number|nil
+local function emitProgress(key, bytes, total)
+    local hooks = progress_hooks[key]
+    if not hooks then return end
+    for i = 1, #hooks do
+        hooks[i](bytes, total)
+    end
+end
 
 ---@param identity BookIdentity
 ---@return string
@@ -141,32 +171,42 @@ function Source:configured()
 end
 
 --- 打开 Moon 整本书：缓存命中直开，否则下载、校验并登记物理路径。
+--- opts.report 由已有任务窗传入（详情页缓存）：不再另弹「正在下载」。
 ---@param identity BookIdentity
----@param _opts table|nil
----@param cb fun(path: string|nil, err: string|nil)
+---@param opts { report: fun(text: string|nil, count: number|nil, total: number|nil)|nil }|nil
+---@param cb fun(path: string|nil, err: string|nil, meta: { handled?: boolean, cancelled?: boolean }|nil)
 ---@return { cancel: fun() }
-function Source:openBookAsync(identity, _opts, cb)
+function Source:openBookAsync(identity, opts, cb)
+    opts = opts or {}
     local cancelled = false
+    local released = false
     local dialog
+    local task_finish, task_report, download_job
+    local last_bytes, last_total
     local path = bookPath(identity)
+    local quiet = type(opts.report) == "function"
 
     --- 关掉下载进度对话框并置空句柄；重复调用无副作用。
     local function closeDialog()
-        if dialog then
-            dialog:close()
-            dialog = nil
-        end
+        if not dialog then return end
+        local current = dialog
+        dialog = nil
+        current:close()
+    end
+
+    --- 交给调用方一次。取消键在置 cancelled 之后调用，所以这里不能再看 cancelled。
+    local function deliver(local_path, err, meta)
+        if released then return end
+        released = true
+        cb(local_path, err, meta)
     end
 
     --- 把已就绪的物理文件登记进书库，再把路径交给调用方。
     ---@param local_path string 本地书籍文件路径
     local function register(local_path)
         local ok, err = require("book.store").touch(local_path, identity)
-        if ok then
-            cb(local_path)
-        else
-            cb(nil, err)
-        end
+        if task_finish then task_finish({ ok = ok, err = err }) end
+        if ok then deliver(local_path) else deliver(nil, err) end
     end
 
     --- 缓存命中也在下一拍回调：调用方拿到句柄之后才会收到结果。
@@ -197,21 +237,82 @@ function Source:openBookAsync(identity, _opts, cb)
         end)
         return { cancel = function() cancelled = true end }
     end
+
+    local title = book and book.title
+        or (identity.stable_id:match("([^/\\]+)$") or identity.stable_id)
+    local unhook = hookProgress(identity.stable_id, function(bytes, total)
+        last_bytes, last_total = bytes, total
+        if dialog and total and total > 0 then dialog:bytes(bytes, total) end
+        if quiet then
+            if total and total > 0 then
+                opts.report(T(_("正在下载… %1 / %2 MB"),
+                    string.format("%.1f", bytes / 1048576), string.format("%.1f", total / 1048576)))
+            else
+                opts.report(_("正在下载…"))
+            end
+        end
+        if task_report and total and total > 0 then
+            task_report(_("正在下载…"), bytes, total)
+        end
+    end)
+
+    --- 用户离开进度窗后，顶栏继续显示这次下载。
+    local function track()
+        require("workers.tasks").enqueue{
+            key = "open\0" .. identity.source_id .. "\0" .. identity.stable_id,
+            kind = "download",
+            passive = true,
+            title = title,
+            run = function(report, done)
+                task_report = report
+                task_finish = done
+                report(_("正在下载…"), last_bytes, last_total)
+                return { cancel = function()
+                    cancelled = true
+                    if download_job and download_job.cancel then download_job.cancel() end
+                end }
+            end,
+            on_done = function(result)
+                require("ui.themes.widgets.toast"):new{
+                    text = result.ok and T(_("「%1」已下载，可以打开了"), title)
+                        or (result.err or T(_("「%1」下载失败"), title)),
+                    timeout = 3,
+                }:show()
+            end,
+        }
+        require("ui.themes.widgets.toast"):new{
+            text = _("已转到后台，可在顶栏查看进度"), timeout = 2,
+        }:show()
+    end
+
     require("ui/uimanager"):nextTick(function()
-        if cancelled then return end
+        if cancelled then
+            unhook()
+            return
+        end
         shareOpening(identity.stable_id, function(done)
-            local title = book and book.title
-                or (identity.stable_id:match("([^/\\]+)$") or identity.stable_id)
-            dialog = require("ui.themes.widgets.progress_dialog"):new{
-                title = title,
-                dismissable = false,
-            }
-            dialog:show()
-            dialog:set(_("正在下载…"))
+            if not quiet then
+                -- 返回键即「后台运行」。关窗本身不取消下载。
+                dialog = require("ui.themes.widgets.progress_dialog"):new{
+                    title = title,
+                    on_cancel = function()
+                        cancelled = true
+                        dialog = nil
+                        deliver(nil, nil, { cancelled = true })
+                    end,
+                    on_background = function()
+                        dialog = nil
+                        deliver(nil, nil, { handled = true })
+                        track()
+                    end,
+                }
+                dialog:show()
+                dialog:set(_("正在下载…"))
+            end
 
             -- Request.download 自己写 .part 再原子改名，path 只会是完整文件。
-            self._client:downloadBookAsync(identity.stable_id, path, function(bytes, total)
-                if dialog and total and total > 0 then dialog:bytes(bytes, total) end
+            download_job = self._client:downloadBookAsync(identity.stable_id, path, function(bytes, total)
+                emitProgress(identity.stable_id, bytes, total)
             end, function(ok, err)
                 closeDialog()
                 if not ok then
@@ -226,9 +327,12 @@ function Source:openBookAsync(identity, _opts, cb)
                 done(true, path)
             end)
         end, function(ok, local_path, err)
+            unhook()
             if cancelled then return end
             if not ok or type(local_path) ~= "string" then
-                cb(nil, err or _("下载失败"))
+                local fail = err or _("下载失败")
+                if task_finish then task_finish({ ok = false, err = fail }) end
+                deliver(nil, fail)
                 return
             end
             register(local_path)
@@ -238,6 +342,7 @@ function Source:openBookAsync(identity, _opts, cb)
     return { cancel = function()
             cancelled = true
             closeDialog()
+            unhook()
         end }
 end
 

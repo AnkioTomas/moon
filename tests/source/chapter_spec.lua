@@ -402,7 +402,7 @@ Assert.is_nil(failed_path)
 Assert.eq(failed_err, "register failed")
 touch_error = nil
 
--- 用户关掉准备框（取消键 / 点外 / 返回键）：取消源任务并回调「已取消」。
+-- 取消键：取消源任务并回调「已取消」。返回键是转后台，不走这里。
 os.remove(tmp .. "/2.html")
 local user_err, toc_cancelled = nil, 0
 Chapter.openWithUi({ type = "chapter" }, identity, {}, { chapter_idx = 2 }, {
@@ -412,7 +412,8 @@ Chapter.openWithUi({ type = "chapter" }, identity, {}, { chapter_idx = 2 }, {
 Stubs.flush()
 local prep = Themed.last("progress_dialog")
 Assert.not_nil(prep.on_cancel)
-prep:dismiss()
+Assert.not_nil(prep.on_background)
+prep.on_cancel()
 Assert.eq(toc_cancelled, 1)
 Assert.eq(user_err, "已取消")
 progress_ui.shown = 0
@@ -426,7 +427,39 @@ Chapter.openWithUi({ type = "chapter" }, identity, nil, { chapter_idx = 2 }, {
 Stubs.flush()
 local bare = Themed.last("progress_dialog")
 Assert.eq(bare.title, identity.stable_id)
-bare:dismiss()
+bare.on_cancel()
+progress_ui.shown = 0
+
+-- 转到后台：立刻告诉调用方不用开阅读器，下载继续，完成后只提示、不再把路径交回去。
+os.remove(tmp .. "/2.html")
+local bg_calls = {}
+local toc_cb
+Chapter.openWithUi({ type = "chapter" }, identity, { title = "后台书" }, { chapter_idx = 2 }, {
+    loadToc = function(_, callback)
+        toc_cb = callback
+        return { cancel = function() end }
+    end,
+    fetchContent = function(_, item, callback)
+        callback({ title = item.title, text = "后台正文" })
+    end,
+}, function(p, err, meta)
+    bg_calls[#bg_calls + 1] = { path = p, err = err, meta = meta }
+end)
+Stubs.flush()
+local bg = Themed.last("progress_dialog")
+bg:dismiss()
+Assert.eq(bg_calls[1].meta.handled, true)
+Assert.is_nil(bg_calls[1].path)
+Assert.eq(Themed.last("toast").text, "已转到后台，可在顶栏查看进度")
+local bg_key = "open\0test\0book\0" .. "2"
+local bg_task = require("workers.tasks").get(bg_key)
+Assert.not_nil(bg_task)
+Assert.eq(bg_task.kind, "cache")
+toc_cb(toc)
+Stubs.flush()
+Assert.eq(#bg_calls, 1, "转后台后不再把路径交回前台打开")
+Assert.eq(Themed.last("toast").text, "「后台书」已准备好，可以打开了")
+Assert.is_nil(require("workers.tasks").get(bg_key))
 progress_ui.shown = 0
 
 -- 未连网：直接失败给出提示，不走 runWhenConnected（用户拒开 Wi-Fi 时它永不回调）。

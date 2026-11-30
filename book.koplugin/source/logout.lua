@@ -16,7 +16,7 @@ local _ = require("gettext")
 
 local Logout = {}
 
-local TASK_PREFIXES = { "dirty\0", "books\0", "books-upload\0", "cache\0", "install\0" }
+local TASK_PREFIXES = { "dirty\0", "books\0", "books-upload\0", "cache\0", "install\0", "open\0" }
 
 --- 停掉这个源还在跑的同步和缓存，免得清完之后回调又写回来。
 ---@param source_id string

@@ -309,11 +309,12 @@ do
     Assert.eq(rec.download_count, 1)
     Assert.eq(rec.download_id, "library/a.epub")
     Assert.eq(rec.download_path, path, "Request.download 自己写 .part，不再套一层")
-    -- 一个不可关的进度框：标题是书名，按字节推进，结束关掉。
+    -- 进度框标题是书名，可转后台，按字节推进，结束关掉。
     Assert.eq(#Themed.made, made + 1)
     local dialog = Themed.last("progress_dialog")
     Assert.eq(dialog.title, "A")
-    Assert.is_true(dialog.dismissable == false)
+    Assert.not_nil(dialog.on_background)
+    Assert.not_nil(dialog.on_cancel)
     Assert.is_true(dialog.shown and dialog.closed)
     Assert.eq(dialog.progress[1], 8)
     Assert.eq(dialog.progress[2], 8)
@@ -393,6 +394,70 @@ do
     Assert.is_nil(opened)
     Assert.eq(open_err, "下载文件校验失败")
     Assert.is_nil(lfs.attributes(path), "校验失败的文件要删掉")
+
+    -- 详情页缓存已经有任务窗：不要再盖一层「正在下载」。
+    os.remove(path)
+    resetRec()
+    rec.download_total = 1048576
+    made = #Themed.made
+    local reports = {}
+    opened = nil
+    src:openBookAsync({
+        source_id = "moon", stable_id = "library/a.epub", book = { title = "A" },
+    }, {
+        report = function(text) reports[#reports + 1] = text end,
+    }, function(p) opened = p end)
+    require("support.stubs").flush()
+    Assert.eq(#Themed.made, made, "有 report 时不弹进度框")
+    Assert.eq(opened, path)
+    Assert.eq(reports[1], "正在下载… %1 / %2 MB")
+
+    -- 转到后台：调用方不再开阅读器，文件仍登记，完成后只提示。
+    os.remove(path)
+    resetRec()
+    touches = {}
+    rec.defer_download = true
+    local meta
+    opened = nil
+    src:openBookAsync({
+        source_id = "moon", stable_id = "library/a.epub", book = { title = "A" },
+    }, nil, function(p, _err, m) opened, meta = p, m end)
+    require("support.stubs").flush()
+    dialog = Themed.last("progress_dialog")
+    dialog:dismiss()
+    Assert.eq(meta.handled, true)
+    Assert.is_nil(opened)
+    Assert.eq(Themed.last("toast").text, "已转到后台，可在顶栏查看进度")
+    local task = require("workers.tasks").get("open\0moon\0library/a.epub")
+    Assert.not_nil(task)
+    Assert.eq(task.kind, "download")
+    local done_file = assert(io.open(path, "wb"))
+    done_file:write("PK\003\004book")
+    done_file:close()
+    rec.download_done(true)
+    Assert.is_nil(opened, "转后台后不把书打开")
+    Assert.eq(touches[#touches].path, path)
+    Assert.eq(Themed.last("toast").text, "「%1」已下载，可以打开了")
+    require("support.stubs").flush()
+    Assert.is_nil(require("workers.tasks").get("open\0moon\0library/a.epub"))
+
+    -- 取消键：告诉调用方已取消，晚到的下载结果不再打开。
+    os.remove(path)
+    resetRec()
+    rec.defer_download = true
+    meta = nil
+    opened = nil
+    src:openBookAsync({
+        source_id = "moon", stable_id = "library/a.epub",
+    }, nil, function(p, _err, m) opened, meta = p, m end)
+    require("support.stubs").flush()
+    Themed.last("progress_dialog").on_cancel()
+    Assert.eq(meta.cancelled, true)
+    done_file = assert(io.open(path, "wb"))
+    done_file:write("PK\003\004book")
+    done_file:close()
+    rec.download_done(true)
+    Assert.is_nil(opened)
 end
 
 -- onEvent：阅读生命周期由 session 处理；这里只响应用户统计同步请求

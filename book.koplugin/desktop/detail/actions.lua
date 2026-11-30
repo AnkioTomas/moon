@@ -126,8 +126,9 @@ function Detail:downloadBook()
             if self.desktop then self.desktop:onEvent("shelf_changed") end
             if not self.closed then self:reload() end
         end,
-        run = function(_report, done)
-            return source:openBookAsync(identity, nil, function(path, err)
+        run = function(report, done)
+            -- 进度交给任务窗。源自己再弹「正在下载」会盖住「后台运行」。
+            return source:openBookAsync(identity, { report = report }, function(path, err)
                 done({ ok = path ~= nil, err = err })
             end)
         end,

@@ -433,10 +433,17 @@ local function requestChapter(chapter, idx, opts)
     if not source then return end
     -- 切章 = 取章（网络 / 缓存）+ switchDocument（同步阻塞）；之后 ReaderReady 自己有 reader.ready 一段。
     local span = require("utils.perf").begin("chapter.switch")
-    chapter.request = source:openBookAsync(identity, { chapter_idx = idx }, function(path, err)
+    chapter.request = source:openBookAsync(identity, { chapter_idx = idx }, function(path, err, meta)
         chapter.request = nil
         span:lap("fetch")
         if chapter_session ~= chapter then return end
+        -- 用户把准备窗转到后台：章节接着下，但不把正在读的书切走。
+        if meta and meta.handled then
+            closeTransitionNotice()
+            schedulePrefetch(chapter)
+            span:finish(Chapter.SLOW_SWITCH_MS, idx, "background")
+            return
+        end
         if not path then
             span:finish(Chapter.SLOW_SWITCH_MS, idx, "failed")
             failRequest(chapter, err or _("章节打开失败"))
