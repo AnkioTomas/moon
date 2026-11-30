@@ -24,6 +24,7 @@ local Page = {}
 local SCOPES = {
     { id = "home", icon = "home", title = _("桌面"), subtitle = _("首页") },
     { id = "library", icon = "local_library", title = _("书架"), subtitle = _("图书馆") },
+    { id = "subscribe", icon = "subscriptions", title = _("订阅"), subtitle = _("订阅") },
     { id = "store", icon = "storefront", title = _("书城"), subtitle = _("书城") },
     { id = "insight", icon = "bar_chart", title = _("统计"), subtitle = _("阅读统计") },
     { id = "settings", icon = "settings", title = _("设置"), subtitle = _("设置页字看不清时调低透明度或关掉") },

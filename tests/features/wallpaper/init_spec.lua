@@ -81,6 +81,7 @@ do
     conf.wallpaper_desktop, conf.wallpaper_dialog = true, false
     Wallpaper.invalidate()
     Assert.is_true(Wallpaper.enabled("home"))
+    Assert.is_true(Wallpaper.enabled("subscribe"), "订阅页沿用桌面壁纸")
     Assert.is_true(Wallpaper.enabled("opds"))
     Assert.is_true(not Wallpaper.enabled("settings"))
     conf.wallpaper_settings = false

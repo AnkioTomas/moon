@@ -9,7 +9,7 @@ local _ = require("gettext")
 local Setting = {}
 
 --- 作用面 id：桌面各页签、设置叠层、其余弹窗、阅读页。
-Setting.SCOPES = { "home", "library", "store", "insight", "settings", "dialog", "reader" }
+Setting.SCOPES = { "home", "library", "subscribe", "store", "insight", "settings", "dialog", "reader" }
 
 Setting.defaults = {
     -- 总开关：关上就整个不画，各界面的开关原样留着。

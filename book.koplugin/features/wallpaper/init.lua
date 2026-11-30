@@ -3,7 +3,7 @@
 
 全局设一张图、铺法、透明度，独立于锁屏配置；总开关之外每个界面可单独开关，并可单独换图 /
 换铺法 / 换透明度（没覆盖的项跟随全局；墨水屏上某张图在首页清楚、在设置页看不清字时单独调）：
-  home / library / store / insight  桌面各页签
+  home / library / subscribe / store / insight  桌面各页签
   settings  设置叠层
   dialog    其余弹窗、详情等主题窗口（画在遮罩之下）
 
@@ -49,7 +49,10 @@ local M = {}
 --- 作用面：桌面各页签（id 同页签 id）、设置叠层、其余弹窗、阅读页。
 M.SCOPES = require("features.wallpaper.setting").SCOPES
 --- 旧版只有 desktop（各页签）与 dialog（设置叠层和其余弹窗）两个开关：新键没存过就沿用旧键。
-local LEGACY = { home = "desktop", library = "desktop", store = "desktop", insight = "desktop", settings = "dialog" }
+local LEGACY = {
+    home = "desktop", library = "desktop", subscribe = "desktop", store = "desktop", insight = "desktop",
+    settings = "dialog",
+}
 
 ---@return table
 local function conf()
