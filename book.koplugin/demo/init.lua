@@ -405,6 +405,41 @@ local function entries()
                 on_select = function(v) say("添加：" .. v) end,
             }:show()
         end },
+        { text = "列表：顶部分类放不下", run = function()
+            local tabs = {
+                { id = "all", text = "全部可添加的组件" },
+                { id = "time", text = "时间日期与天气" },
+                { id = "stats", text = "阅读统计和时长" },
+                { id = "reading", text = "正在阅读的书籍" },
+                { id = "shelf", text = "书架和在架封面" },
+                { id = "daily", text = "每日一言和推荐" },
+                { id = "extra", text = "第三方扩展组件" },
+                { id = "custom", text = "自己定义的分组" },
+            }
+            local catalog = {
+                { text = "时钟", subtitle = "大时间、日期与农历", value = "clock", cat = "time" },
+                { text = "阅读统计", subtitle = "连续阅读、时长和本数", value = "stats", cat = "stats" },
+                { text = "当前阅读", subtitle = "最近在读的大卡片", value = "hero", cat = "reading" },
+                { text = "书架", subtitle = "在架书的封面", value = "shelf", cat = "shelf" },
+                { text = "一言", subtitle = "随机一句", value = "hitokoto", cat = "daily" },
+                { text = "扩展", subtitle = "第三方组件", value = "ext", cat = "extra" },
+                { text = "棋盘", subtitle = "自己定义的分组", value = "board", cat = "custom" },
+            }
+            local function rows(id)
+                if id == "all" then return catalog end
+                local out = {}
+                for _idx, it in ipairs(catalog) do
+                    if it.cat == id then out[#out + 1] = it end
+                end
+                return out
+            end
+            List:new{
+                title = "添加组件",
+                items = rows("all"),
+                tabs = { place = "top", active = "all", tabs = tabs, on_tab = rows },
+                on_select = function(v) say("添加：" .. v) end,
+            }:show()
+        end },
         { text = "图标选择 IconPicker", run = function()
             IconPicker:new{ current = "menu_book", on_select = function(name) say("图标：" .. name) end }:show()
         end },

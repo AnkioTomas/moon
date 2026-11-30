@@ -10,7 +10,7 @@
   | …                             |    +---------------------+
   | [<]        1 / 3         [>]  |
   |  [分栏一]  [分栏二]  [分栏三] |   tabs 缺省钉在底部；place="top" 则改到标题栏下
-  +-------------------------------+
+  +-------------------------------+   顶部分类一行放不下时左右翻页，不把名字截成省略号
 
 subtitle 只在全屏标题栏里显示；居中面板点外面关，全屏点右上角或返回键关；左右滑翻页。
 居中面板可给 anchor 矩形（贴着按钮弹出，每页行数按锚点上下较大一侧的空间算）与 inner_width（内容宽上限，物理像素）。
@@ -28,6 +28,7 @@ items：{ text, value, icon, mandatory（右侧状态字）, widget（右侧控�
       结果在 close_callback 里读 items。
 分栏：tabs = { tabs = { { id, text, icon } }, active = id, on_tab = fun(id): items, place? = "top" }；
       切栏时 on_tab 返回新项，翻到其 checked 项所在页。place = "top" 画在标题栏下，缺省钉底栏。
+      顶部分类按整词排，一行放不下就分页，左右按钮只在多于一页时出现。
 
   List:new{ title = "排序", items = items, on_select = fn }:show()
   list:setItems(items)   -- 异步加载后替换内容，停留在原页（越界则夹到末页）
@@ -41,6 +42,7 @@ local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
 local Theme = require("ui.themes")
 local Box = require("ui.themes.widgets.box")
+local Button = require("ui.themes.widgets.button")
 local Modal = require("ui.themes.widgets.modal")
 local Pager = require("ui.themes.widgets.pager")
 local Row = require("ui.themes.widgets.row")
@@ -119,23 +121,96 @@ function List:tabChrome()
     return Tabbar.height()
 end
 
+--- 标题下的文字页签。一行排得下就原样返回；排不下按整词分页，左右按钮翻页。
+--- 单个名字比分页后的行还宽时，这一页才截断，避免画出屏幕。
+---@param self List
+---@param on_tab fun(id: any)
+---@return table
+local function topTabs(self, on_tab)
+    local width = self.row_w
+    local tabs = self.tabs.tabs or {}
+    local t = Theme.current()
+    local tight = Theme.px(t.space.sm)
+    local function row(list, row_w, rule, pad)
+        return Tabs.row({
+            width = row_w,
+            tabs = list,
+            active = self.tabs.active,
+            on_tab = on_tab,
+            pad = pad,
+            rule = rule,
+        })
+    end
+    local whole = row(tabs, width, true)
+    if whole:getSize().w <= width then return whole end
+    -- 默认间距只差一点点时先收紧，仍放不下再分页。
+    whole = row(tabs, width, true, tight)
+    if whole:getSize().w <= width then return whole end
+    local h = Theme.px(t.control.height)
+    local inner = math.max(1, width - h * 2)
+    local pages, batch = {}, {}
+    for _i, tab in ipairs(tabs) do
+        batch[#batch + 1] = tab
+        if #batch > 1 and row(batch, inner, false, tight):getSize().w > inner then
+            local stay = {}
+            for i = 1, #batch - 1 do stay[i] = batch[i] end
+            pages[#pages + 1] = stay
+            batch = { tab }
+        end
+    end
+    if #batch > 0 then pages[#pages + 1] = batch end
+    if #pages < 2 then
+        return Tabs.row({
+            width = width, tabs = tabs, active = self.tabs.active, on_tab = on_tab, fit = true,
+        })
+    end
+    local page = self._tab_page
+    if not page then
+        page = 1
+        for i, shown in ipairs(pages) do
+            for _j, tab in ipairs(shown) do
+                if tab.id == self.tabs.active then page = i end
+            end
+        end
+    end
+    if page > #pages then page = #pages end
+    if page < 1 then page = 1 end
+    local shown = pages[page]
+    local labels = row(shown, inner, false, tight)
+    if labels:getSize().w > inner then
+        labels = Tabs.row({
+            width = inner, tabs = shown, active = self.tabs.active,
+            on_tab = on_tab, fit = true, rule = false,
+        })
+    end
+    local function turn(dir)
+        self._tab_page = page + dir
+        self:refresh()
+    end
+    return VerticalGroup:new{
+        align = "left",
+        HorizontalGroup:new{
+            align = "center",
+            Button:new{
+                icon = "chevron_left", variant = "ghost", width = h, height = h,
+                enabled = page > 1, callback = function() turn(-1) end,
+            },
+            labels,
+            Button:new{
+                icon = "chevron_right", variant = "ghost", width = h, height = h,
+                enabled = page < #pages, callback = function() turn(1) end,
+            },
+        },
+        Tabs.rule(width, 1, t.color.faint),
+    }
+end
+
 --- 分栏控件。place = "top" 是标题下的文字页签，否则是底栏图标格。
 ---@return table|nil
 function List:tabBar()
     if not self.tabs then return nil end
     local function on_tab(id) self:switchTab(id) end
-    if self.tabs.place == "top" then
-        local opts = {
-            width = self.row_w,
-            tabs = self.tabs.tabs,
-            active = self.tabs.active,
-            on_tab = on_tab,
-        }
-        local row = Tabs.row(opts)
-        if row:getSize().w <= self.row_w then return row end
-        opts.fit = true
-        return Tabs.row(opts)
-    end
+    if self.tabs.place == "top" then return topTabs(self, on_tab) end
     return Tabbar.widget({
         width = self.row_w,
         tabs = self.tabs.tabs,
