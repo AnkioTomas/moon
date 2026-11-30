@@ -109,6 +109,27 @@ local function homeTextCoverRow(desktop)
     end
 end
 
+--- 作者 / 系列 / 分类的文件夹要不要用合集封面铺满整面。关掉后清掉分组缓存，回到书库会按新开关重拉。
+---@param desktop table
+---@return fun(iw: number): table
+local function groupCoverRow(desktop)
+    return function(iw)
+        local conf = MoonSettings.get("ui")
+        local on = conf.library_group_cover ~= false
+        return Row.widget({
+            width = iw, icon = "folder", title = _("分组显示封面"),
+            subtitle = _("作者、系列、分类的合集封面铺满整个文件夹"),
+            toggle = on,
+            callback = function()
+                conf.library_group_cover = not on
+                MoonSettings.save("ui", conf)
+                if desktop.library then desktop.library.groups = nil end
+                desktop:updateView()
+            end,
+        })
+    end
+end
+
 --- 书库显示哪些分组页签：多选弹窗，勾选即存，书籍页签恒显示。
 ---@param desktop table
 ---@return fun(iw: number): table
@@ -182,6 +203,7 @@ function Library:sections(desktop)
             toggleRow(desktop, "library_title", "title", _("显示名称"), _("封面下方显示书名")),
             toggleRow(desktop, "library_author", "person", _("显示作者"), _("书名下方显示作者")),
             toggleRow(desktop, "library_source_tag", "dns", _("混合模式显示书源"), _("混合模式下封面左上角显示书从哪个书源来")),
+            groupCoverRow(desktop),
         } },
         { title = _("书库"), rows = {
             tabsRow(desktop),

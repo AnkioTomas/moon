@@ -1040,6 +1040,45 @@ function BookDB.countsBy(column, source_id)
     return rows
 end
 
+--- 每个分组最多 per 本，供分组文件夹里的封面。第一本是最近上架的，空值与 countsBy 一样归到 ''。
+--- 隐藏和软删不进。查询失败给空表，文件夹仍能用组名画。
+---@param column "category"|"series"|"authors"
+---@param source_id string|string[]
+---@param per number|nil 每组本数，缺省 3
+---@return table<string, { source_id: string, stable_id: string, title: string|nil, authors: string|nil, cover: string|nil }[]>
+function BookDB.samplesBy(column, source_id, per)
+    per = math.max(1, math.floor(tonumber(per) or 3))
+    local where, args = DB.sourceClause("source_id", source_id)
+    local bucket = "CASE WHEN " .. column .. " IS NULL OR " .. column .. "='' THEN '' ELSE " .. column .. " END"
+    args[#args + 1] = per
+    local result, nrows = DB.query(
+        "SELECT bucket, source_id, stable_id, title, authors, cover FROM ("
+            .. "SELECT " .. bucket .. " AS bucket, source_id, stable_id, title, authors, cover, "
+            .. "ROW_NUMBER() OVER (PARTITION BY " .. bucket
+            .. " ORDER BY inserted_at DESC, stable_id) AS rn "
+            .. "FROM books WHERE " .. where .. " AND deleted=0 AND hidden=0"
+            .. ") AS picked WHERE rn <= ? ORDER BY bucket, rn;",
+        unpack(args)
+    )
+    local map = {}
+    for i = 1, nrows or 0 do
+        local key = result[1][i] or ""
+        local list = map[key]
+        if not list then
+            list = {}
+            map[key] = list
+        end
+        list[#list + 1] = {
+            source_id = result[2][i],
+            stable_id = result[3][i],
+            title = result[4][i],
+            authors = result[5][i],
+            cover = result[6][i],
+        }
+    end
+    return map
+end
+
 --- 范围内按 source_id 聚合册数
 ---@param source_id string|string[]
 ---@return { source_id: string, count: integer }[]

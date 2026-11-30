@@ -12,8 +12,9 @@
   | [<]              N / M                   [>]  |
   +-----------------------------------------------+
 
-作者 / 系列 / 分类页签先列分组（按名称，空桶排最后），点进去是该组的书，工具条左侧换成「上级 + 组名」。
-分组只在内存里，视图（网格 / 列表）落盘 desktop.library_view。
+作者 / 系列 / 分类页签先列分组（空桶排最后）。合集文件夹或名称行由工具条切换，落盘 desktop.library_group_view。
+点进去是该组的书，工具条左侧换成「上级 + 组名」。
+分组只在内存里，书籍视图（网格 / 列表）落盘 desktop.library_view。
 书城复用 build（网格 + 搜索/清除/上级工具条）与 gridMetrics，不带页签。
 
 @module koplugin.book.ui.library
@@ -53,6 +54,7 @@ local LIST_ROW_H = 120
 ---@field sort string
 ---@field view "grid"|"list"
 ---@field group string 当前分组页签 id
+---@field group_view "folder"|"rows" 分组是合集文件夹还是名称行
 ---@field dir string|nil 文件夹页签当前目录，nil 为书库根目录
 ---@field groups { rows: { value: string, count: integer }[], err: string|nil }|nil 当前页签的分组缓存
 ---@field group_page number
@@ -145,6 +147,7 @@ function Library:new(opts)
     opts.total = opts.total or 0
     opts.sort = opts.sort or (display.library_sort or "recent_added")
     opts.view = opts.view or (display.library_view == "list" and "list" or "grid")
+    opts.group_view = opts.group_view or (display.library_group_view == "rows" and "rows" or "folder")
     opts.group = opts.group or "books"
     opts.group_page = opts.group_page or 1
     return setmetatable(opts, self)
@@ -237,6 +240,21 @@ function Library:onBack()
     return false
 end
 
+--- 合集文件夹 / 名称行互切，尽量停在原来第一组所在页。
+function Library:toggleGroupView()
+    local desktop = self.desktop
+    local w, h = desktop.dimen.w, desktop:contentHeight()
+    local old = self:groupLayout(w, h).page_size
+    local first = (self.group_page - 1) * old
+    self.group_view = self.group_view == "rows" and "folder" or "rows"
+    persist("library_group_view", self.group_view)
+    local per = self:groupLayout(w, h).page_size
+    local n = #(self.groups and self.groups.rows or {})
+    local pages = math.max(1, math.ceil(math.max(n, 1) / per))
+    self.group_page = math.min(pages, math.floor(first / per) + 1)
+    desktop:updateView()
+end
+
 --- 网格 / 列表互切，尽量停在原来第一本书所在页。
 function Library:toggleView()
     local first = (self.page - 1) * self.page_size
@@ -302,12 +320,12 @@ function Library:fetchGroups()
         if desktop.closed or desktop.tab ~= "library" or desktop.source ~= source then return end
         local rows = {}
         for i, row in ipairs(counts or {}) do
-            rows[i] = { value = row[g.column], count = row.count }
+            rows[i] = { value = row[g.column], count = row.count, books = row.books }
         end
         self.groups = { rows = rows, err = not counts and (err or _("加载失败")) or nil }
         self.group_page = math.min(self.group_page, self:pages())
         desktop:updateView()
-    end)
+    end, MoonSettings.get("ui").library_group_cover ~= false)
 end
 
 --- 应用书名搜索：搜索面向全部书籍，回到书籍页签。
@@ -368,7 +386,28 @@ function Library.gridMetrics(w, h, head_h, lib)
     }
 end
 
---- 列表度量：正文均分成书行；分组行另按主题行高算。
+--- 作者 / 系列 / 分类的文件夹网格：和书籍网格同一套列数。组名画在卡片里，封面下不再留字。
+---@param w number
+---@param h number
+---@return table
+function Library.groupMetrics(w, h)
+    return Library.gridMetrics(w, h, Library.tabsHeight(), { title = false })
+end
+
+--- 当前分组页的度量。名称行按分组行高分页，文件夹按网格。
+---@param w number
+---@param h number
+---@return table
+function Library:groupLayout(w, h)
+    if self.group_view == "rows" then
+        local m = Library.listMetrics(w, h)
+        m.page_size = math.max(1, math.floor(m.grid_h / Rows.groupHeight()))
+        return m
+    end
+    return Library.groupMetrics(w, h)
+end
+
+--- 列表度量：正文均分成书行。
 ---@param w number
 ---@param h number
 ---@return table
@@ -385,7 +424,6 @@ function Library.listMetrics(w, h)
         grid_h = body_h,
         rows = rows,
         row_h = math.floor(body_h / rows),
-        group_rows = math.max(1, math.floor(body_h / Rows.groupHeight())),
         page_size = rows,
     }
 end
@@ -428,6 +466,31 @@ local function buildGrid(ctx, books, m, on_open, show_status, lib)
     return grid
 end
 Library.buildGrid = buildGrid
+
+--- 一页合集文件夹。item 带 value / name / count，开了分组封面时还有 books。
+---@param ctx table
+---@param items table[]
+---@param m table
+---@param on_tap fun(value: string)
+---@return table
+local function buildFolders(ctx, items, m, on_tap)
+    local grid = VerticalGroup:new{ align = "left" }
+    local rows = math.min(m.rows, math.ceil(#items / m.cols))
+    for r = 1, rows do
+        if r > 1 then grid[#grid + 1] = VerticalSpan:new{ width = m.row_gap } end
+        local row = HorizontalGroup:new{ HorizontalSpan:new{ width = m.pad } }
+        for c = 1, m.cols do
+            local item = items[(r - 1) * m.cols + c]
+            if not item then break end
+            if c > 1 then row[#row + 1] = HorizontalSpan:new{ width = m.gap } end
+            row[#row + 1] = Rows.folder(ctx, item.books, item.name, item.count, m.slot_w, m.cw, m.ch, function()
+                on_tap(item.value)
+            end)
+        end
+        grid[#grid + 1] = row
+    end
+    return grid
+end
 
 --- 正文空态：加载中 / 错误 / 空列表；sub 是副文案；action 是可选按钮（去登录等）。
 ---@param w number
@@ -787,6 +850,12 @@ end
 function Library:buildPage(ctx)
     local t = Theme.current()
     local w, h = ctx.width, ctx.height
+    -- 旋转或切换分组样式后每页变少，页码夹回末页，避免停在空页。
+    if self:inGroupList() and self.groups and #self.groups.rows > 0 then
+        local per = self:groupLayout(w, h).page_size
+        local pages = math.max(1, math.ceil(#self.groups.rows / per))
+        if self.group_page > pages then self.group_page = pages end
+    end
     local tabs = tabStrip(w, self:visibleTabs(), self.group, function(id) self:selectGroup(id) end)
     local muted = { color = t.color.muted }
     local pager = {
@@ -797,23 +866,41 @@ function Library:buildPage(ctx)
     }
 
     if self:inGroupList() then
-        local m = Library.listMetrics(w, h)
+        local m = self:groupLayout(w, h)
         local g = self:currentGroup()
         local groups = self.groups
         local left = { Text.line("caption", T(_("共%1"), groups and #groups.rows or 0), muted) }
         local right = {
+            Button:new{
+                icon = self.group_view == "rows" and "folder" or "view_list",
+                variant = "ghost", size = "small",
+                callback = function() self:toggleGroupView() end,
+            },
             Button:new{ icon = "search", variant = "ghost", size = "small", callback = function() self:showSearch() end },
             refreshButton(self),
         }
         local body
         if groups and #groups.rows > 0 then
-            body = VerticalGroup:new{ align = "left" }
-            local first = (self.group_page - 1) * m.group_rows
-            for i = first + 1, math.min(#groups.rows, first + m.group_rows) do
+            local page_items = {}
+            local first = (self.group_page - 1) * m.page_size
+            for i = first + 1, math.min(#groups.rows, first + m.page_size) do
                 local row = groups.rows[i]
-                body[#body + 1] = Rows.group(row.value ~= "" and row.value or g.empty, row.count, w, function()
-                    self:openGroup(row.value)
-                end)
+                page_items[#page_items + 1] = {
+                    value = row.value,
+                    name = row.value ~= "" and row.value or g.empty,
+                    count = row.count,
+                    books = row.books,
+                }
+            end
+            if self.group_view == "rows" then
+                body = VerticalGroup:new{ align = "left" }
+                for _idx, item in ipairs(page_items) do
+                    body[#body + 1] = Rows.group(item.name, item.count, w, function()
+                        self:openGroup(item.value)
+                    end)
+                end
+            else
+                body = buildFolders(ctx, page_items, m, function(value) self:openGroup(value) end)
             end
         else
             body = emptyBody(w, m.grid_h, not groups and _("加载中…") or groups.err or _("没有书籍"))
@@ -1041,12 +1128,12 @@ function Library:syncPageSize()
     return self.page_size
 end
 
---- 总页数：分组列表按分组行数，书籍按 page_size（由 updateView / fetch 同步）。
+--- 总页数：分组文件夹按网格容量，书籍按 page_size（由 updateView / fetch 同步）。
 ---@return number
 function Library:pages()
     if self:inGroupList() then
         local d = self.desktop
-        local per = Library.listMetrics(d.dimen.w, d:contentHeight()).group_rows
+        local per = self:groupLayout(d.dimen.w, d:contentHeight()).page_size
         return math.max(1, math.ceil(#(self.groups and self.groups.rows or {}) / per))
     end
     return math.max(1, math.ceil(self.total / self.page_size))

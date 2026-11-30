@@ -19,6 +19,7 @@ local Geom = require("ui/geometry")
 local more_option
 local grid_opts
 local tappables = {}
+local cover_calls = 0
 package.preload["ui.widgets.book"] = function()
     local function box(w, h) return Container:new{ dimen = Geom:new{ w = w, h = h } } end
     return {
@@ -27,7 +28,10 @@ package.preload["ui.widgets.book"] = function()
         pct = function(book) return book.percent or 0 end,
         isRead = function(book) return book.read_state == 1 end,
         captionExtra = function() return 26 end,
-        cover = function(_, _, _, cw, ch) return box(cw, ch), cw, ch end,
+        cover = function(_, _, _, cw, ch)
+            cover_calls = cover_calls + 1
+            return box(cw, ch), cw, ch
+        end,
         tappable = function(w, h, on_tap)
             tappables[#tappables + 1] = on_tap
             return box(w, h)
@@ -131,9 +135,20 @@ local function button(page, key)
     error("no button: " .. key)
 end
 
+local TextBoxWidget = require("ui/widget/textboxwidget")
+
+--- 单行 TextWidget 加上会换行的 TextBoxWidget。分组名在文件夹里走后者。
+local function textsOf(root)
+    local out = Kit.texts(root)
+    for _idx, w in ipairs(Kit.find(root, function(w) return getmetatable(w) == TextBoxWidget end)) do
+        out[#out + 1] = w.text
+    end
+    return out
+end
+
 local function tapText(page, text)
     for _idx, tap in ipairs(Kit.taps(page)) do
-        for _idx2, s in ipairs(Kit.texts(tap)) do
+        for _idx2, s in ipairs(textsOf(tap)) do
             if s == text then return tap:onTapThemeArea(nil, Kit.tap(0, 0)) end
         end
     end
@@ -296,11 +311,38 @@ library:updateView()
 Assert.eq(#library.groups.rows, 2)
 page = library:buildPage(ctx)
 page:paintTo(Kit.canvas(), 0, 0)
-texts = Kit.texts(page)
-for _idx, label in ipairs({ "刘慈欣", "2 本书", "未知作者", "1 本书", "共2" }) do
+texts = textsOf(page)
+for _idx, label in ipairs({ "刘慈欣", "2", "未知作者", "1", "共2" }) do
     Assert.contains(texts, label)
 end
+local plain = Kit.find(page, function(w) return w.text == "刘慈欣" and w.alignment == "center" end)[1]
+Assert.not_nil(plain, "不显示封面时组名居中并可换行")
+local drawn = cover_calls
+library.groups.rows[1].books = {
+    { source_id = "moon", stable_id = "a", title = "三体" },
+    { source_id = "moon", stable_id = "b", title = "球状闪电" },
+    { source_id = "moon", stable_id = "c", title = "超新星纪元" },
+}
+page = library:buildPage(ctx)
+page:paintTo(Kit.canvas(), 0, 0)
+Assert.eq(cover_calls, drawn + 3, "合集封面把该组书叠成一摞")
+Assert.contains(textsOf(page), "刘慈欣")
+library.groups.rows[1].books = nil
 for _idx, s in ipairs(texts) do Assert.is_true(s ~= "sort", "分组列表没有排序下拉") end
+button(page, "view_list"):onTapThemeButton()
+Assert.eq(library.group_view, "rows")
+Assert.eq(display.library_group_view, "rows")
+page = library:buildPage(ctx)
+page:paintTo(Kit.canvas(), 0, 0)
+texts = Kit.texts(page)
+for _idx, label in ipairs({ "刘慈欣", "2 本书", "未知作者", "1 本书" }) do
+    Assert.contains(texts, label)
+end
+button(page, "folder"):onTapThemeButton()
+Assert.eq(library.group_view, "folder")
+Assert.eq(display.library_group_view, "folder")
+page = library:buildPage(ctx)
+page:paintTo(Kit.canvas(), 0, 0)
 tapText(page, "刘慈欣")
 Assert.eq(library.filter.author, "刘慈欣")
 Assert.is_false(library:inGroupList())

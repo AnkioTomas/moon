@@ -301,6 +301,39 @@ do
         "SELECT 1 FROM reading_stats WHERE source_id=? AND stable_id=? AND page=3;", "local", id))
 end
 
+-- 分组封面：每组最多 3 本，最近上架的在前；空分类进 ''。
+-- 更新的那本被软删、另一本隐藏、别的源有同名分类，都不能冒到前面。
+Assert.is_true(BookDB.upsert({
+    source_id = "pile", stable_id = "old", title = "旧", category = "古言", cover = "old.jpg", inserted_at = 1,
+}))
+Assert.is_true(BookDB.upsert({
+    source_id = "pile", stable_id = "mid", title = "中", category = "古言", cover = "mid.jpg", inserted_at = 2,
+}))
+Assert.is_true(BookDB.upsert({
+    source_id = "pile", stable_id = "new", title = "新", category = "古言", cover = "new.jpg", inserted_at = 3,
+}))
+Assert.is_true(BookDB.upsert({
+    source_id = "pile", stable_id = "gone", title = "删", category = "古言", inserted_at = 10,
+}))
+Assert.is_true(BookDB.upsert({
+    source_id = "pile", stable_id = "empty", title = "无类", category = "", inserted_at = 5,
+}))
+Assert.is_true(BookDB.upsert({
+    source_id = "pile", stable_id = "hide", title = "藏", category = "古言", inserted_at = 9,
+}))
+Assert.is_true(BookDB.upsert({
+    source_id = "other", stable_id = "x", title = "别源", category = "古言", inserted_at = 8,
+}))
+Assert.is_true(BookDB.markDeleted("pile", "gone"))
+Assert.is_true(Base.exec("UPDATE books SET hidden=1 WHERE source_id=? AND stable_id=?;", "pile", "hide"))
+local samples = BookDB.samplesBy("category", "pile", 3)
+Assert.eq(samples["古言"][1].stable_id, "new")
+Assert.eq(samples["古言"][1].cover, "new.jpg")
+Assert.eq(samples["古言"][2].stable_id, "mid")
+Assert.eq(samples["古言"][3].stable_id, "old")
+Assert.is_nil(samples["古言"][4])
+Assert.eq(samples[""][1].stable_id, "empty")
+
 Base.close()
 for _idx, suffix in ipairs({ "", "-wal", "-shm" }) do os.remove(db_path .. suffix) end
 

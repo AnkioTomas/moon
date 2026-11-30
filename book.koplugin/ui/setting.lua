@@ -44,6 +44,8 @@ return {
         library_random = true,
         -- 书库显示哪些分组页签（书籍恒显示）；文件夹只对本地源生效。
         library_tabs = { "books", "author", "series", "category", "folder" },
+        -- 作者 / 系列 / 分类文件夹是否用合集封面铺满整面。关了只留文件夹、组名和册数。
+        library_group_cover = true,
         -- 随机一本的范围：new = 只抽没开始读的，reading = 再包含阅读中的。
         random_scope = "new",
         -- 彩屏主题色补饱和：low / standard / high / max，见 Theme.SATURATION。

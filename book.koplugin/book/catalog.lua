@@ -789,13 +789,23 @@ function Catalog.folderPageAsync(source_id, opts, cb)
 end
 
 --- 一列的分组计数（图书馆作者 / 系列 / 分类页签）；只算这一列，切页签不连带算全部筛选聚合。
+--- with_covers 时每行再带 books：该组最多 3 本，给文件夹里的封面。封面查询失败时 books 为空，计数照旧。
 ---@param source_id string
 ---@param column "authors"|"series"|"category"
----@param cb fun(rows: table[]|nil, err: string|nil) 行带 [column] 与 count
+---@param cb fun(rows: table[]|nil, err: string|nil) 行带 [column] 与 count；with_covers 时还有 books
+---@param with_covers boolean|nil
 ---@return { cancel: fun() }
-function Catalog.groupCountsAsync(source_id, column, cb)
+function Catalog.groupCountsAsync(source_id, column, cb, with_covers)
     return deferScoped(source_id, cb, function(scope)
-        cb(require("book.books_db").countsBy(column, scope))
+        local BookDB = require("book.books_db")
+        local rows = BookDB.countsBy(column, scope)
+        if with_covers then
+            local samples = BookDB.samplesBy(column, scope, 3)
+            for i = 1, #rows do
+                rows[i].books = samples[rows[i][column] or ""] or {}
+            end
+        end
+        cb(rows)
     end)
 end
 

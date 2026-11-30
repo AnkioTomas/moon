@@ -112,4 +112,21 @@ row = homeRow()
 Assert.is_true(row.enabled)
 Assert.is_true(row.toggle, "书库再次启用仅文字封面后恢复已存的开启状态")
 
+local function groupCoverRow()
+    for _idx, item in ipairs(coverRows()) do
+        if item.title == "分组显示封面" then return item end
+    end
+end
+local cover_row = groupCoverRow()
+Assert.not_nil(cover_row, "封面分区有分组封面开关")
+Assert.is_true(cover_row.toggle, "缺省显示封面")
+desktop.library = { groups = { rows = {} } }
+cover_row.callback()
+Assert.is_false(settings.library_group_cover)
+Assert.is_nil(desktop.library.groups, "关掉封面后丢掉分组缓存，回到书库会重拉")
+cover_row = groupCoverRow()
+Assert.is_false(cover_row.toggle)
+cover_row.callback()
+Assert.is_true(settings.library_group_cover)
+
 return true
