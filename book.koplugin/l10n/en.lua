@@ -1476,6 +1476,8 @@ return {
     ["代理不可用：%1\n仍要保存并启用吗？"] = "Proxy failed: %1\nSave and enable anyway?",
     ["仍然保存"] = "Save anyway",
     ["显示段评"] = "Show paragraph reviews",
+    ["刷新段评"] = "Refresh paragraph reviews",
+    ["正在刷新段评"] = "Refreshing paragraph reviews",
     ["阅读时给有他人段评的段落末尾画线，点按查看；需联网"] = "Underline paragraphs that other readers reviewed; tap to view. Requires network",
     ["段评下划线样式"] = "Review underline style",
     ["段评下划线位置"] = "Review underline position",

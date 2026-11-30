@@ -228,6 +228,8 @@ Assert.len(pending, 1)
 marks:updateView()
 Assert.len(source.fetches, 1)
 Assert.len(pending, 1, "在飞定位不重复启动")
+marks:refresh()
+Assert.len(source.fetches, 2, "刷新同一章再拉一次热点")
 
 -- worker 读失败：当错误，不把缺文件当成零条书评。
 os.remove(chapter_file)

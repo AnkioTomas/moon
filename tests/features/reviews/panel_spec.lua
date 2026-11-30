@@ -90,6 +90,35 @@ identity = { source_id = "subscribe", stable_id = "3", chapter_idx = 1, ephemera
     source = { id = "subscribe", paragraphHotspotsAsync = function() end } }
 Assert.is_false(show.available({ ui = ui }) == true)
 
+local refresh
+for _idx, action in ipairs(actions) do
+    if action.id == "reviews_refresh" then refresh = action end
+end
+Assert.eq(refresh.title, "刷新段评")
+Assert.eq(refresh.icon, "sync")
+Assert.eq(refresh.scope, "reader")
+Assert.is_true(refresh.available({}), "设置页要能勾选")
+identity = { source_id = "fanqie", stable_id = "1", chapter_idx = 3, source = fanqie }
+Assert.is_false(refresh.available({ ui = ui }) == true, "段评关着时不提供刷新")
+store.fanqie.show_paragraph_reviews = true
+Assert.is_true(refresh.available({ ui = ui }))
+local refreshed, toasted
+ui._book_reviews_marks = { refresh = function() refreshed = true end }
+package.loaded["ui/network/manager"] = { isConnected = function() return false end }
+package.loaded["ui.themes.widgets.toast"] = {
+    new = function(_, opts)
+        toasted = opts.text
+        return { show = function() end }
+    end,
+}
+refresh.run({ ui = ui })
+Assert.is_nil(refreshed)
+Assert.eq(toasted, "未联网，无法加载段评")
+package.loaded["ui/network/manager"].isConnected = function() return true end
+refresh.run({ ui = ui })
+Assert.is_true(refreshed)
+Assert.eq(toasted, "正在刷新段评")
+
 for _idx, id in ipairs(require("features.panel.setting").defaults.quick_panel_reader_actions) do
-    Assert.is_false(id == "reviews_show", "新开关默认关，不改已有面板")
+    Assert.is_false(id == "reviews_show" or id == "reviews_refresh", "新开关默认关，不改已有面板")
 end

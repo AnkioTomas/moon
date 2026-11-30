@@ -351,6 +351,16 @@ function ReviewMarks:reset()
     self.current, self.render_key = {}, nil
 end
 
+--- 丢掉本章已经画出的段评和借来的热点，重新拉取。在线请求不读磁盘缓存。
+function ReviewMarks:refresh()
+    local cache = self.cache
+    Linked.cancel(cache)
+    cache.hotspots, cache.loading, cache.pos, cache.pages = {}, {}, {}, {}
+    cache.scanned, cache.logged, cache.hash = {}, {}, nil
+    self:reset()
+    self:updateView()
+end
+
 ---@param self ReviewMarks
 ---@param target ReviewTarget
 local function fetch(self, target)
