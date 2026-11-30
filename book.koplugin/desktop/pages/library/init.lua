@@ -12,7 +12,7 @@
   | [<]              N / M                   [>]  |
   +-----------------------------------------------+
 
-作者 / 系列 / 分类页签先列分组（空桶排最后）。合集文件夹或名称行由工具条切换，落盘 desktop.library_group_view。
+作者 / 系列 / 分类页签先列分组（空桶排最后）。默认名称行，合集文件夹由工具条打开，落盘 desktop.library_group_view。
 点进去是该组的书，工具条左侧换成「上级 + 组名」。
 分组只在内存里，书籍视图（网格 / 列表）落盘 desktop.library_view。
 书城复用 build（网格 + 搜索/清除/上级工具条）与 gridMetrics，不带页签。
@@ -147,7 +147,7 @@ function Library:new(opts)
     opts.total = opts.total or 0
     opts.sort = opts.sort or (display.library_sort or "recent_added")
     opts.view = opts.view or (display.library_view == "list" and "list" or "grid")
-    opts.group_view = opts.group_view or (display.library_group_view == "rows" and "rows" or "folder")
+    opts.group_view = opts.group_view or (display.library_group_view == "folder" and "folder" or "rows")
     opts.group = opts.group or "books"
     opts.group_page = opts.group_page or 1
     return setmetatable(opts, self)

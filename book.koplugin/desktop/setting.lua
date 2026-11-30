@@ -19,8 +19,8 @@ return {
         page_keys = true,
         library_sort = "recent_added",
         library_view = "grid",
-        -- 作者 / 系列 / 分类：folder 合集文件夹，rows 名称加册数。工具条按钮切换。
-        library_group_view = "folder",
+        -- 作者 / 系列 / 分类：rows 名称加册数（默认），folder 合集文件夹。工具条按钮切换。
+        library_group_view = "rows",
         home_topbar_items = {
             clock = true,
             source = true,

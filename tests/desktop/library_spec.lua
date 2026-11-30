@@ -311,8 +311,19 @@ library:updateView()
 Assert.eq(#library.groups.rows, 2)
 page = library:buildPage(ctx)
 page:paintTo(Kit.canvas(), 0, 0)
+Assert.eq(library.group_view, "rows")
+texts = Kit.texts(page)
+for _idx, label in ipairs({ "刘慈欣", "2 本书", "未知作者", "1 本书", "共2" }) do
+    Assert.contains(texts, label)
+end
+for _idx, s in ipairs(texts) do Assert.is_true(s ~= "sort", "分组列表没有排序下拉") end
+button(page, "folder"):onTapThemeButton()
+Assert.eq(library.group_view, "folder")
+Assert.eq(display.library_group_view, "folder")
+page = library:buildPage(ctx)
+page:paintTo(Kit.canvas(), 0, 0)
 texts = textsOf(page)
-for _idx, label in ipairs({ "刘慈欣", "2", "未知作者", "1", "共2" }) do
+for _idx, label in ipairs({ "刘慈欣", "2", "未知作者", "1" }) do
     Assert.contains(texts, label)
 end
 local plain = Kit.find(page, function(w) return w.text == "刘慈欣" and w.alignment == "center" end)[1]
@@ -328,19 +339,9 @@ page:paintTo(Kit.canvas(), 0, 0)
 Assert.eq(cover_calls, drawn + 3, "合集封面把该组书叠成一摞")
 Assert.contains(textsOf(page), "刘慈欣")
 library.groups.rows[1].books = nil
-for _idx, s in ipairs(texts) do Assert.is_true(s ~= "sort", "分组列表没有排序下拉") end
 button(page, "view_list"):onTapThemeButton()
 Assert.eq(library.group_view, "rows")
 Assert.eq(display.library_group_view, "rows")
-page = library:buildPage(ctx)
-page:paintTo(Kit.canvas(), 0, 0)
-texts = Kit.texts(page)
-for _idx, label in ipairs({ "刘慈欣", "2 本书", "未知作者", "1 本书" }) do
-    Assert.contains(texts, label)
-end
-button(page, "folder"):onTapThemeButton()
-Assert.eq(library.group_view, "folder")
-Assert.eq(display.library_group_view, "folder")
 page = library:buildPage(ctx)
 page:paintTo(Kit.canvas(), 0, 0)
 tapText(page, "刘慈欣")
