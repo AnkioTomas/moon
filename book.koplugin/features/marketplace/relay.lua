@@ -342,15 +342,23 @@ end
 local hosted = { jobs = {}, order = {} }
 local HOSTED_MAX = 50
 
+--- 空表经 json.encode 会变成 {}。网页把这三列当数组用，{} 上没有 indexOf，整页被 catch 谎报成断网。
+local function jsonArray(list)
+    if #list > 0 then return list end
+    local util = require("json").util
+    if util and util.InitArray then return util.InitArray({}) end
+    return list
+end
+
 ---@return table
 function Relay.snapshot()
     local jobs = {}
     for id, job in pairs(hosted.jobs) do jobs[id] = job end
     return {
         device = deviceInfo(),
-        plugins = pluginStatus(),
-        fonts = fontNames(),
-        themes = themeNames(),
+        plugins = jsonArray(pluginStatus()),
+        fonts = jsonArray(fontNames()),
+        themes = jsonArray(themeNames()),
         jobs = jobs,
     }
 end

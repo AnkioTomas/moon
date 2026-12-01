@@ -50,6 +50,11 @@
         });
     }
 
+    // 设备端空表会编成 {}。当数组用会在画行时抛错，外层 catch 会把它说成断网。
+    function asList(value) {
+        return Array.isArray(value) ? value : [];
+    }
+
     function abs(url) { return !url ? '' : (url.charAt(0) === '/' ? store + url : url); }
     function title(e) { return e.title || e.name || e.filename || e.uid; }
     function hue(s) {
@@ -317,11 +322,11 @@
         skeleton();
         api(listUrl()).then(function (data) {
             if (seq !== loadSeq) return;
-            items = data.data || [];
+            items = asList(data.data);
             $('mk-list').parentNode.scrollTop = 0;
             total = data.count || 0;
             paint();
-        }).catch(function () {
+        }, function () {
             if (seq !== loadSeq) return;
             message('连不上应用市场', '请确认设备能上网', function () { load(true); });
         });
@@ -330,6 +335,9 @@
     function refresh() {
         return jfetch('/api/market/state').then(function (data) {
             local = data;
+            local.plugins = asList(data.plugins);
+            local.fonts = asList(data.fonts);
+            local.themes = asList(data.themes);
             Object.keys(waiting).forEach(function (id) {
                 var job = (data.jobs || {})[id];
                 if (!job || (job.state !== 'done' && job.state !== 'failed')) return;
