@@ -6,8 +6,10 @@ main.lua 检测到 demo/ 目录存在才转发 addToMainMenu。
     ├─ 切换主题            居中单选 List → 写 ui.ui_theme，重开首页
     ├─ 控件：文字 / 按钮 / 进度条 / 卡片   全屏展示页，可交互
     ├─ 控件：行 / 翻页条 / 底栏            全屏展示页，可交互
+    ├─ 控件：开关 / 页签                   全屏展示页，可交互
     ├─ 控件：图片 / 锚点弹出 / 多按钮行    全屏展示页，可交互
-    └─ 提示、确认框、动作表、列表×5、图标选择、路径选择×2、进度弹窗、数值×2、输入×2、文本查看、二维码
+    ├─ 分组 Sections                       全屏展示页
+    └─ 提示、确认框、动作表、设置弹窗、列表、图标选择、路径选择、进度弹窗、数值、输入、文本查看、HTML、二维码
 
 @module koplugin.book.demo
 --]]
@@ -32,9 +34,12 @@ local Progress = require("ui.themes.widgets.progress")
 local ProgressDialog = require("ui.themes.widgets.progress_dialog")
 local QR = require("ui.themes.widgets.qr")
 local Row = require("ui.themes.widgets.row")
+local Sections = require("ui.themes.widgets.sections")
+local Settings = require("ui.themes.widgets.settings")
 local Sheet = require("ui.themes.widgets.sheet")
 local Spin = require("ui.themes.widgets.spin")
 local Tabbar = require("ui.themes.widgets.tabbar")
+local Tabs = require("ui.themes.widgets.tabs")
 local Text = require("ui.themes.widgets.text")
 local TextViewer = require("ui.themes.widgets.text_viewer")
 local TitleBar = require("ui.themes.widgets.titlebar")
@@ -173,7 +178,6 @@ end
 local function rows(page, t, width)
     page.wifi = page.wifi ~= false
     page.at = page.at or 1
-    page.dot = page.dot or 2
     page.tab = page.tab or "home"
     return vstack(t, {
         VerticalGroup:new{
@@ -193,8 +197,6 @@ local function rows(page, t, width)
         },
         Pager.widget({ width = width, page = page.at, pages = 12,
             keys = false, on_page = function(target) page.at = target; page:refresh() end }),
-        Pager.widget({ width = width, page = page.dot, pages = 4, dots = true,
-            keys = false, on_page = function(target) page.dot = target; page:refresh() end }),
         Tabbar.widget({
             width = width,
             active = page.tab,
@@ -207,6 +209,77 @@ local function rows(page, t, width)
             on_tab = function(id) page.tab = id; page:refresh() end,
         }),
     })
+end
+
+--- 开关行和内容区页签。单独一页，塞进行列表会把底栏顶出屏幕。
+local function switches(page, t, width)
+    page.feed = page.feed or "unread"
+    return vstack(t, {
+        Row.widget({
+            width = width, icon = "dark_mode", title = "夜间模式（toggle）",
+            toggle = page.night == true,
+            callback = function() page.night = not page.night; page:refresh() end,
+        }),
+        Tabs.row({
+            width = width,
+            active = page.feed,
+            tabs = {
+                { id = "unread", text = "未读" },
+                { id = "all", text = "全部" },
+                { id = "star", text = "收藏" },
+            },
+            on_tab = function(id) page.feed = id; page:refresh() end,
+            trailing = Tabs.action({
+                icon = "search", text = "搜索",
+                on_tap = function() say("搜索") end,
+            }),
+        }),
+        Text.box("body", "多行正文 box：宽度不够就换行，底色跟页面走。", width, { bg = t.color.page }),
+        Pager.widget({ width = width, page = page.dot or 2, pages = 4, dots = true,
+            keys = false, on_page = function(target) page.dot = target; page:refresh() end }),
+        Text.line("caption", "右侧是页签动作，行上的开关走 toggle。圆点是另一种翻页条。", {
+            width = width, color = t.color.muted,
+        }),
+    })
+end
+
+--- 分组页：标题和行按高度切页，翻页条钉在底部。
+local function sectionsPage(page, t, width)
+    page.sec = page.sec or 1
+    local used = TitleBar.height() + Theme.px(t.space.lg) * 2
+    local height = math.max(Theme.px(120), page.dimen.h - used)
+    local names = {
+        "书籍来源", "账号", "排序", "封面", "同步", "导入",
+        "首页组件", "底栏", "壁纸", "夜间模式", "字体", "字号",
+        "翻页", "状态栏", "词典", "划词", "进度", "统计",
+    }
+    local function row(title)
+        return function(w)
+            return Row.widget({
+                width = w, icon = "book", title = title, chevron = true,
+                callback = function() say(title) end,
+            })
+        end
+    end
+    local rows = {}
+    for _idx, title in ipairs(names) do rows[#rows + 1] = row(title) end
+    local widget, current = Sections.widget({
+        width = width,
+        height = height,
+        page = page.sec,
+        range = page.dimen,
+        sections = {
+            { title = "书库", rows = { rows[1], rows[2], rows[3], rows[4], rows[5], rows[6] } },
+            { title = "桌面", rows = { rows[7], rows[8], rows[9], rows[10], rows[11], rows[12] } },
+            { title = "阅读", rows = { rows[13], rows[14], rows[15], rows[16], rows[17], rows[18] } },
+        },
+        on_page = function(target)
+            page.sec = target
+            page:refresh()
+        end,
+    })
+    page.sec = current
+    return widget
 end
 
 --- 贴着按钮弹出的菜单（按钮上屏后 dimen 带坐标）。
@@ -247,6 +320,11 @@ local function media(_page, t, width)
                     { text = "分享", callback = function() say("分享") end },
                 } },
                 { separator = true },
+                { widget = function(width)
+                    return Text.box("caption", "说明写在动作之间，不占一个按钮。", width, {
+                        bg = Theme.current().dialog.bg,
+                    })
+                end },
                 { text = "取消" },
             } }:show()
         end },
@@ -313,8 +391,41 @@ local function entries()
         { text = "控件：行 / 翻页条 / 底栏", run = function()
             Gallery:new{ title = "列表件", body = rows }:show()
         end },
+        { text = "控件：开关 / 页签 Tabs", run = function()
+            Gallery:new{ title = "开关与页签", body = switches }:show()
+        end },
         { text = "控件：图片 / 锚点弹出 / 多按钮行", run = function()
             Gallery:new{ title = "图片与弹出", body = media }:show()
+        end },
+        { text = "分组 Sections", run = function()
+            Gallery:new{ title = "分组", body = sectionsPage }:show()
+        end },
+        { text = "设置弹窗 Settings", run = function()
+            local layout, show_name = "stack", true
+            Settings:new{
+                title = "最近阅读",
+                items = function()
+                    return {
+                        { title = "布局", items = {
+                            { value = "stack", text = "堆叠" },
+                            { value = "grid", text = "网格" },
+                        }, current = layout, on_select = function(value) layout = value end },
+                        { title = "显示书名", toggle = true, checked = show_name,
+                            callback = function() show_name = not show_name end },
+                        { buttons = { { text = "清空", callback = function() say("清空") end } } },
+                        { note = "改完就地刷新，不关窗。" },
+                    }
+                end,
+                buttons = function(popup)
+                    return {
+                        { text = "取消", callback = function() popup:close() end },
+                        { text = "开始", variant = "primary", callback = function()
+                            say(layout .. (show_name and " · 显示书名" or " · 不显示书名"))
+                            popup:close()
+                        end },
+                    }
+                end,
+            }:show()
         end },
         { text = "提示 Toast（点任意处收起）", run = function()
             Toast:new{ text = "已加入书架。点任意处收起。" }:show()
@@ -359,7 +470,9 @@ local function entries()
             local items = {}
             for i, name in ipairs({ "三体", "球状闪电", "流浪地球" }) do
                 items[i] = { text = name, value = name, image = "logo.png", image_w = 28, image_h = 36,
-                    widget = Text.line("caption", "预览 Aa") }
+                    widget = Text.line("caption", "预览 Aa"),
+                    action_icon = i == 1 and "delete" or nil,
+                    action_callback = i == 1 and function() say("移除 " .. name) end or nil }
             end
             List:new{ title = "带缩略图", items = items, on_select = function(v) say("选择：" .. v) end }:show()
         end },
@@ -440,6 +553,14 @@ local function entries()
                 on_select = function(v) say("添加：" .. v) end,
             }:show()
         end },
+        { text = "列表：两列", run = function()
+            local items = {}
+            for i = 1, 8 do
+                items[i] = { text = "第 " .. i .. " 项", value = i, icon = "book" }
+            end
+            List:new{ title = "两列", columns = 2, items = items,
+                on_select = function(v) say("选择：第 " .. v .. " 项") end }:show()
+        end },
         { text = "图标选择 IconPicker", run = function()
             IconPicker:new{ current = "menu_book", on_select = function(name) say("图标：" .. name) end }:show()
         end },
@@ -487,6 +608,13 @@ local function entries()
         end },
         { text = "文本查看 TextViewer · 卡片（最高 90% 分页）", run = function()
             TextViewer:new{ title = "关于月读", text = LONG_TEXT, fullscreen = false }:show()
+        end },
+        { text = "文本查看 TextViewer · HTML", run = function()
+            TextViewer:new{
+                title = "更新说明",
+                html = "<h1>月读</h1><p>这是 <b>Html</b> 正文，点链接会回报。</p><ul><li>列表一</li><li>列表二</li></ul><p><a href=\"moon://demo\">打开链接</a></p>",
+                on_link = function() say("点到链接") end,
+            }:show()
         end },
         { text = "二维码 QR", run = function()
             QR:new{ title = "扫码打开", text = "https://github.com/", caption = "点任意处收起" }:show()
