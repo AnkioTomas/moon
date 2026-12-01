@@ -50,6 +50,8 @@ return {
     ["刷新完成：新增 %1 篇，%2 个失败"] = "Refresh done: %1 new articles, %2 failed",
     ["刷新进度"] = "Refresh progress",
     ["加载更多"] = "Load more",
+    ["上一页"] = "Previous",
+    ["下一页"] = "Next",
     ["取消"] = "Cancel",
     ["取消订阅「%1」？"] = "Unsubscribe “%1”?",
     ["取消订阅选中的 %1 个订阅？"] = "Unsubscribe the %1 selected subscriptions?",

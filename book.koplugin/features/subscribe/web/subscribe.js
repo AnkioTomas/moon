@@ -481,7 +481,7 @@
     el('add').onclick = function () { openFeedDialog(); };
 
     // ── 文章浏览 ──
-    var arFeed = null, arPage = 1, arItems = [];
+    var arFeed = null, arPage = 1, arPages = 1, arItems = [];
     function openArticles(f) {
         arFeed = f; arPage = 1; arItems = [];
         el('ar-title').textContent = f.title;
@@ -493,23 +493,29 @@
     }
     function closeArticles() { el('articles').hidden = true; arFeed = null; load(); }
     el('ar-close').onclick = closeArticles;
+    el('ar-prev').onclick = function () { if (arPage > 1) { arPage--; loadArticles(); } };
+    el('ar-next').onclick = function () { if (arPage < arPages) { arPage++; loadArticles(); } };
     el('ar-filter').onchange = function () { arPage = 1; arItems = []; loadArticles(); };
     function loadArticles() {
         var list = el('ar-list');
-        if (arPage === 1) { list.textContent = ''; list.appendChild(mk('li', 'empty', t('正在加载…'))); }
+        list.textContent = '';
+        list.appendChild(mk('li', 'empty', t('正在加载…')));
+        el('ar-pager').hidden = true;
         var q = { id: arFeed.id, page: arPage };
         if (el('ar-filter').value !== '') q.read = el('ar-filter').value;
         return get('items', q).then(function (r) {
-            arItems = arItems.concat(r.items);
+            arItems = r.items;
             list.textContent = '';
+            list.scrollTop = 0;
             el('ar-count').textContent = t('共 %1 篇', r.total);
             if (!arItems.length) list.appendChild(mk('li', 'empty', t('还没有文章，点「刷新」拉取')));
             arItems.forEach(function (it) { list.appendChild(articleRow(it)); });
-            if (arItems.length < r.total) {
-                var more = mk('li', 'more', t('加载更多'));
-                more.onclick = function () { arPage++; loadArticles(); };
-                list.appendChild(more);
-            }
+            var pages = Math.max(1, Math.ceil(r.total / r.size));
+            arPages = pages;
+            el('ar-pager').hidden = pages <= 1;
+            el('ar-page-label').textContent = arPage + ' / ' + pages;
+            el('ar-prev').disabled = arPage <= 1;
+            el('ar-next').disabled = arPage >= pages;
         }).catch(function (e) { list.textContent = ''; list.appendChild(mk('li', 'empty', t('读取失败：%1', errText(e)))); });
     }
     function articleRow(it) {

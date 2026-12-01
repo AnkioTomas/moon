@@ -207,3 +207,9 @@
 .sub-ct-list small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: 12px }
 .sub-ct-list li.done { opacity: .5 }
 .sub-ct-list em { color: var(--dim); font-size: 12px; font-style: normal }
+.sub-art-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--row-rule) }
+.sub-art-side .sub-art-list { flex: 1; min-height: 0; border-right: 0 }
+.sub-pager { display: flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--row-rule) }
+.sub-pager .file-action { min-height: 28px; padding: 0 10px; font-size: 12px }
+.sub-pager[hidden] { display: none }
+@media (max-width: 720px) { .sub-art-side { border-right: 0; border-bottom: 1px solid var(--row-rule) } }
