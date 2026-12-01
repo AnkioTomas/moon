@@ -87,8 +87,8 @@ end
 ---@return boolean
 local function pluginPresent(root, dir)
     if type(root) ~= "string" or root == "" then return false end
-    local parent = root:match("^(.*)/[^/]+$")
-    if not parent or parent == "" then return false end
+    local parent = Installed.parent(root)
+    if not parent then return false end
     return lfs.attributes(parent .. "/" .. dir, "mode") == "directory"
 end
 
@@ -233,8 +233,7 @@ local function installAll(root, ready, report, done)
             if cancelled then return end
             if ok then
                 installed = installed + 1
-                local dir = type(detail) == "string" and detail or item.plugin
-                Installed.remember(item.entry, dir, plan.version ~= "" and plan.version or nil)
+                MarketInstall.record(item.entry, plan, type(detail) == "string" and detail or item.plugin)
             else
                 failed[#failed + 1] = item.name .. (detail and (" (" .. tostring(detail) .. ")") or "")
             end

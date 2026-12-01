@@ -121,6 +121,17 @@ local db_matched = Installed.supported(plugin, nil)
 Assert.eq(#db_matched, 2, "SQLite 索引匹配应命中 stats.koplugin（目录）与 wallpaper.koplugin（记录）")
 Catalog.clear()
 
+-- 调用方传入的扫描快照可能已过期，不得据此删记录；自己扫描时才清理已不存在的目录
+local DB = require("utils.db")
+local function hasRecord(name)
+    return DB.rowexec("SELECT 1 FROM marketplace_installed WHERE name=?;", name) ~= nil
+end
+Assert.is_true(Installed.remember({ uid = "github:Acme/ghost", type = "github", host = "", owner = "Acme", repo = "ghost" }, "ghost.koplugin"))
+Installed.supported(plugin, nil, Installed.scan(plugin))
+Assert.is_true(hasRecord("ghost.koplugin"), "传入快照时不清记录")
+Installed.supported(plugin, nil)
+Assert.is_false(hasRecord("ghost.koplugin"), "自己扫描发现目录不在了才清记录")
+
 -- findLocal 可经安装记录定位仓库名与目录名不一致的已装插件
 local loc = Installed.findLocal({ uid = "github:Acme/wallpaper-from-market", repo = "wallpaper-from-market" }, plugin)
 Assert.not_nil(loc)

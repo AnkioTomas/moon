@@ -66,6 +66,7 @@ local ERRORS = {
     not_found = _("找不到对应的插件信息。"),
     forbidden = _("插件市场暂时拒绝访问，请稍后再试。"),
     network = _("网络请求失败，已保留上次列表。"),
+    empty = _("插件市场返回了空列表，已保留上次列表。"),
     not_json = _("插件市场返回了无效数据，请稍后再试。"),
     plugin = _("无法确定插件目录名，不能安装。"),
     reserved = _("不能安装或覆盖月读核心（book.koplugin）。"),
@@ -359,13 +360,9 @@ local function finishInstall(desktop, plan, plugin, result)
         toast(Page.errorText(result.detail))
         return
     end
-    local installed_name = type(result.detail) == "string" and result.detail or Installed.pluginDir(plugin)
-    if plugin and installed_name then
-        local installed_ver = (plan.version ~= "" and plan.version) or (plan.tag ~= "" and plan.tag) or nil
-        local remembered, remember_err = Installed.remember(plugin, installed_name, installed_ver)
-        if not remembered then
-            toast(Page.errorText(remember_err == "write" and "write" or "record"))
-        end
+    local remembered, remember_err = MarketInstall.record(plugin, plan, result.detail)
+    if not remembered then
+        toast(Page.errorText(remember_err == "write" and "write" or "record"))
     end
     afterInstalled(desktop)
 end

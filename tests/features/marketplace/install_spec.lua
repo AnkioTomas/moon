@@ -26,6 +26,10 @@ end
 
 local MarketInstall = require("features.marketplace.install")
 
+Assert.is_true(MarketInstall.isAssetName("My Plugin.zip"))
+Assert.is_false(MarketInstall.isAssetName("../evil.zip"))
+Assert.is_false(MarketInstall.isAssetName("notes.txt"))
+
 local plugin = {
     uid = "github:Acme/nice-plugin",
     type = "github", host = "https://github.com", owner = "Acme", repo = "nice-plugin",
@@ -58,7 +62,6 @@ Assert.eq(plan.url, assets[1].url)
 Assert.eq(plan.asset_name, "nice.koplugin-1.2.0.zip")
 Assert.eq(plan.version, "1.2.0")
 Assert.eq(plan.title, "Nice")
-Assert.is_true(plan.digest_missing)
 
 -- 拒绝非法文件名 / 非法 URL / 伪装 book.koplugin
 local p_bad, e_bad = MarketInstall.plan(plugin, { name = "../evil.zip", url = assets[1].url }, root)
@@ -68,6 +71,10 @@ Assert.eq(e_bad, "asset")
 p_bad, e_bad = MarketInstall.plan(plugin, { name = "ok.zip", url = "file:///etc/passwd" }, root)
 Assert.is_nil(p_bad)
 Assert.eq(e_bad, "unsafe_url")
+
+p_bad, e_bad = MarketInstall.plan(plugin, { name = "ok.zip", url = "http://example.com/ok.zip" }, root)
+Assert.is_nil(p_bad)
+Assert.eq(e_bad, "unsafe_url", "明文 http 不放行")
 
 p_bad, e_bad = MarketInstall.plan({ uid = "x", repo = "book.koplugin" }, assets[1], root)
 Assert.is_nil(p_bad)

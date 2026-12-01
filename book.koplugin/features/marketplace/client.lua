@@ -100,6 +100,11 @@ function Client.listPlugins(cb, on_progress)
                     all[#all + 1] = row
                 end
             end
+            if #all == 0 then
+                -- 空目录不是成功：否则 saveCache 会清空本地库。
+                cb(nil, "empty")
+                return
+            end
             if type(on_progress) == "function" then
                 on_progress(#all, math.max(total, #all))
             end

@@ -280,6 +280,8 @@ end
 ---@param locals table[]|nil 已有扫描结果时复用
 ---@return table[]
 function Installed.supported(plugin_root, catalog_plugins, locals)
+    -- 调用方传入的 locals 可能是过期快照，只有自己扫描时才能据此清安装记录。
+    local scanned = locals == nil
     locals = locals or Installed.scan(plugin_root)
     if #locals == 0 then return {} end
 
@@ -330,7 +332,7 @@ function Installed.supported(plugin_root, catalog_plugins, locals)
     for _idx, rec in ipairs(rec_idx.list) do
         if not local_by_name[rec.name] then removed[#removed + 1] = rec.name end
     end
-    if #removed > 0 then
+    if scanned and #removed > 0 then
         DB.transaction(function()
             for _idx, name in ipairs(removed) do
                 if not DB.exec("DELETE FROM marketplace_installed WHERE name = ?;", name) then return false end

@@ -22,11 +22,8 @@ local busy = false
 ---@return string|nil
 ---@return string|nil err
 function MarketInstall.pluginsParent(plugin_root)
-    if type(plugin_root) ~= "string" or plugin_root == "" then
-        return nil, "plugin_root"
-    end
-    local parent = plugin_root:match("^(.*)/[^/]+$")
-    if not parent or parent == "" then return nil, "plugin_root" end
+    local parent = Installed.parent(plugin_root)
+    if not parent then return nil, "plugin_root" end
     return parent
 end
 
@@ -36,13 +33,13 @@ function MarketInstall.isReservedName(name)
     return Installed.RESERVED_DIRS[name] == true
 end
 
---- 资产文件名：只允许 zip 基名，不能带路径。
+--- 资产文件名：zip 基名。商店收下的官方 zip 都能装，只拒路径、控制字符和过长的名字。
 ---@param value any
 ---@return boolean
 function MarketInstall.isAssetName(value)
-    if type(value) ~= "string" then return false end
-    if value:find("[/\\]") or value:find("%.%.") or value:find("%z") then return false end
-    return value:lower():match("^[%w][%w._-]*%.zip$") ~= nil
+    if type(value) ~= "string" or #value < 5 or #value > 200 then return false end
+    if value:find("[/\\]") or value:find("..", 1, true) or value:find("[%z%c]") then return false end
+    return value:lower():sub(-4) == ".zip"
 end
 
 ---@param url any
@@ -50,7 +47,7 @@ end
 local function isSafeHttpUrl(url)
     if type(url) ~= "string" or url == "" then return false end
     if url:find("[%s%c]") then return false end
-    return url:match("^https?://[^/]+/") ~= nil
+    return url:match("^https://[^/]+/") ~= nil
 end
 
 --- 提取插件可用的 Release zip 资产列表（支持单包与多包自选）。
@@ -113,8 +110,20 @@ function MarketInstall.plan(plugin, asset, plugin_root)
         uid = plugin.uid,
         parent = parent,
         archive = "marketplace-" .. slug .. ".zip",
-        digest_missing = true,
     }
+end
+
+--- 安装成功后登记市场身份与版本。dir 缺省时按目录条目推测；没有可登记的信息返回 true。
+---@param plugin table|nil
+---@param plan table
+---@param dir string|nil zip 里的真实目录名
+---@return boolean|nil ok
+---@return string|nil err
+function MarketInstall.record(plugin, plan, dir)
+    local name = type(dir) == "string" and dir or Installed.pluginDir(plugin)
+    if not (plugin and name) then return true end
+    local version = (plan.version ~= "" and plan.version) or (plan.tag ~= "" and plan.tag) or nil
+    return Installed.remember(plugin, name, version)
 end
 
 --- 下载并安装。成功回调 cb(true, installed_dir_name)；失败回调 cb(false, err)。

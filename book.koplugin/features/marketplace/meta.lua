@@ -191,7 +191,6 @@ function Meta.parse(text)
         return nil, "empty"
     end
     local start = text:find("return%s*{")
-    local body = start and text:match("return%s*", start)
     local parsed
     if start then
         local brace = text:find("{", start, true)

@@ -236,7 +236,8 @@ function Catalog.saveCache(data)
     local updated_at = tonumber(data.updated_at) or os.time()
     local ok = DB.transaction(function()
         if not DB.exec("DELETE FROM marketplace_plugins;") then return false end
-        if not DB.exec("DELETE FROM marketplace_categories;") then return false end
+        -- categories 为 nil 表示这次没拿到分类，保留旧分类（含 hint）。
+        if data.categories and not DB.exec("DELETE FROM marketplace_categories;") then return false end
         local cseq = 0
         for _idx, item in ipairs(data.categories or {}) do
             if type(item) == "table" and type(item.code) == "string" and item.code ~= "" then
@@ -494,7 +495,7 @@ function Catalog.refresh(cb, opts)
         end
         local ok, save_err = Catalog.saveCache({
             updated_at = os.time(),
-            categories = fetched_categories or Catalog.categories(),
+            categories = fetched_categories,
             plugins = fetched_plugins,
         })
         finish(not ok and (save_err or "write") or nil)

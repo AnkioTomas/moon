@@ -63,6 +63,19 @@ function Marketplace.onExit()
     Page.onClose()
 end
 
+-- 远程管理里的应用市场页（/market.html）与接口（/api/market/<action>，见 features.marketplace.remote）。
+require("utils.extension").add("web.routes", {
+    name = "market",
+    dir = (debug.getinfo(1, "S").source:match("^@(.+)/[^/]+$") or ".") .. "/web",
+    assets = { "market.html", "market.js", "market.css" },
+    page = {
+        href = "/market.html", title = "市场", title_long = "应用市场", tile = "tile-purple",
+        desc = "在电脑或手机上浏览应用市场，直接安装插件、字体和主题到这台设备。",
+        icon = "M4 4h16v2H4V4zm1 4h14l1 5v1h-1v6h-2v-6h-4v6H5v-6H4v-1l1-5zm2 6v4h4v-4H7z",
+    },
+    handle = function(method, action, params, cb) require("features.marketplace.remote").handle(method, action, params, cb) end,
+})
+
 require("utils.extension").add("desktop.activated", function(desk)
     Marketplace.scheduleAutoRefresh(desk)
     require("features.marketplace.migrate").offer(desk)

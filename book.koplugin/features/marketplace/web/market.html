@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<!-- 应用市场页（features/marketplace 经 web.routes 开放；逻辑在 /market.js，直接读商店公开接口，安装走本机 /api/market/*） -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>应用市场 - 远程管理</title>
+<link rel="icon" href="/favicon.ico?v=2" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
+<meta name="theme-color" content="#263a52">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/market.css">
+<script>try{var t=localStorage.getItem('moon-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);var l=localStorage.getItem('moon-lang');if(l&&!/^zh_CN/.test(l))document.documentElement.classList.add('i18n-wait')}catch(e){}</script>
+</head>
+<body class="file-page market-page">
+<header class="appbar"><div class="appbar-inner">
+<a class="appbar-brand" href="/"><img src="/logo.jpg" alt="" width="28" height="28"><span>月读远程管理</span></a>
+<nav class="appbar-nav" aria-label="页面导航"><a href="/"><span>首页</span></a><a href="/file.html"><span>文件</span></a><a href="/input.html"><span>输入</span></a><a href="/clipboard.html"><span>剪贴板</span></a><a href="/settings.html"><span>配置</span></a><a href="/update.html"><span>更新</span></a></nav>
+<button type="button" id="theme-toggle" class="icon-btn" aria-label="切换主题" title="主题：跟随系统"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18V4a8 8 0 0 1 0 16z"/></svg></button>
+</div></header>
+
+<main class="file-main">
+<div class="tab-strip mk-strip">
+<div class="file-action-toolbar mk-toolbar" role="toolbar" aria-label="市场筛选">
+<div class="fa-group fa-left">
+<label class="mk-search"><span class="visually-hidden">搜索</span><input id="mk-q" type="search" placeholder="搜索名称或简介" autocomplete="off"></label>
+<select id="mk-kind" aria-label="插件类型"><option value="moon" selected>月读插件</option><option value="">全部类型</option><option value="koreader">KOReader 插件</option></select>
+<select id="mk-sort" aria-label="排序方式"><option value="updated">按更新时间</option><option value="stars">按星标</option><option value="name">按名称</option></select>
+</div>
+<div class="fa-group fa-right">
+<span id="mk-count" class="mk-count"></span>
+<button type="button" id="mk-upall" class="file-action primary" hidden>更新全部</button>
+<button type="button" id="mk-refresh" class="file-action">刷新</button>
+</div>
+</div>
+</div>
+<div class="explorer-shell">
+<aside class="explorer-sidebar mk-sidebar" aria-label="分类">
+<div class="sidebar-title">类型</div>
+<div id="mk-tabs" class="quick-list mk-tabs"></div>
+<div class="sidebar-title mk-cat-title">分类</div>
+<div id="mk-cats" class="quick-list mk-cats"></div>
+<div class="sidebar-credit" id="mk-device"></div>
+</aside>
+<section class="explorer-content" aria-labelledby="mk-title">
+<h1 id="mk-title" class="visually-hidden">应用市场</h1>
+<div class="table-wrap">
+<table class="mk-list"><tbody id="mk-list"><tr><td class="empty">正在加载…</td></tr></tbody></table>
+</div>
+<nav id="mk-pager" class="mk-pager" hidden>
+<button type="button" id="mk-prev" class="file-action">上一页</button>
+<span id="mk-page-label" class="count-badge"></span>
+<button type="button" id="mk-next" class="file-action">下一页</button>
+</nav>
+</section>
+</div>
+</main>
+<div class="overlay" id="mk-overlay" hidden><div class="dialog mk-dialog" id="mk-dialog" role="dialog" aria-modal="true"></div></div>
+<div class="mk-toasts" id="mk-toasts" aria-live="polite"></div>
+<script src="/js.js"></script>
+<script src="/market.js"></script>
+</body>
+</html>

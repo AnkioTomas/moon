@@ -48,6 +48,16 @@ Assert.eq(progress[2].done, 3)
 Assert.eq(progress[2].total, 3)
 Client.PAGE_SIZE = saved_size
 
+-- 空目录按失败处理，避免调用方用空列表覆盖本地库
+responder = function(_url, _opts, cb)
+    cb('{"data":[],"count":0}', nil, { code = 200 })
+    return { cancel = function() end }
+end
+got, got_err = "unset", nil
+Client.listPlugins(function(items, err) got, got_err = items, err end)
+Assert.is_nil(got)
+Assert.eq(got_err, "empty")
+
 -- 分类列表
 seen = {}
 responder = function(_url, _opts, cb)

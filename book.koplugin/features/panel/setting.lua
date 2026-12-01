@@ -13,7 +13,7 @@ local Setting = {}
 Setting.defaults = {
     quick_panel_plugins = {},
     quick_panel_actions = {
-        "night", "wifi", "tasks", "remote", "rotate", "refresh", "screenshot", "frontlight", "autolight", "suspend", "power",
+        "night", "wifi", "tasks", "remote", "marketplace", "rotate", "refresh", "screenshot", "frontlight", "autolight", "suspend", "power",
     },
     quick_panel_brightness = true,
     quick_panel_warmth = true,

@@ -1,6 +1,6 @@
 --[[--
 插件市场：挂在设置根页「设备」分组，与「我的设备」并列。
-右上角为刷新与生态筛选；页面在 `page.lua`。
+右上角为连接应用市场、刷新与生态筛选；页面在 `page.lua`。
 
 @module koplugin.book.features.marketplace.setting
 --]]
@@ -14,7 +14,8 @@ Setting.defaults = {
     filter = { tab = "browse", q = "", category = "", kind = "moon" },
 }
 -- source_install_skip：用户关掉或安装失败的旧书源 id，不再弹自动安装。
-Setting.keys = { "source_install_skip" }
+-- store_token：连上市场时手机交来的个人令牌。没有默认值，避免空字符串写进配置。
+Setting.keys = { "source_install_skip", "store_token" }
 
 ---@param desktop BookDesktop
 ---@return BookSettingEntry[]

@@ -41,7 +41,7 @@ local entry = Setting.entries(desktop)[1]
 ---@type table
 local page = entry.page
 Assert.eq(type(page.nav), "function")
-Assert.eq(#page.right_actions, 2, "右上角只保留刷新与生态筛选")
+Assert.eq(#page.right_actions, 2, "右上角为刷新与生态筛选")
 Assert.eq(page.right_actions[1].icon, "refresh")
 Assert.eq(page.right_actions[2].icon, "tune")
 
