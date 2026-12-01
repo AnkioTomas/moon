@@ -74,6 +74,7 @@ function M.dayKey(plan)
         plan.position,
         plan.wide and "wide" or "narrow",
         plan.source_path or "",
+        MoonSettings.get("features.lockscreen").lock_screen_panel or "",
         "accent-v1",
         tostring(require("ui.themes").current().color.accent),
     }

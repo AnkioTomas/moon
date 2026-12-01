@@ -141,13 +141,21 @@ function M.blocks(rect)
     local card_h = math.max(cover_h, head_h + bar_gap + 8) + inset_v * 2
     local y = rect.y + math.max(0, math.floor((rect.h - card_h) / 2))
     local content_y = y + inset_v
-    local blocks = {
-        {
+    -- plain：不铺卡片。clear：半透明白，壁纸透出来。没写仍是白卡。
+    local mode = require("utils.settings").get("features.lockscreen").lock_screen_panel
+    local blocks = {}
+    if mode == "clear" then
+        blocks[1] = {
+            kind = "panel", x = rect.x, y = y, width = rect.w, height = card_h,
+            radius = rect.radius, lighten = 0.55,
+        }
+    elseif mode ~= "plain" then
+        blocks[1] = {
             kind = "panel", x = rect.x, y = y, width = rect.w, height = card_h,
             radius = rect.radius, shadow = 2, color = require("ffi/blitbuffer").COLOR_WHITE,
-        },
-        U.coverBlock(book, inner_x, content_y, cover_w, cover_h),
-    }
+        }
+    end
+    blocks[#blocks + 1] = U.coverBlock(book, inner_x, content_y, cover_w, cover_h)
     for _idx, block in ipairs(head) do
         block.y = block.y + content_y
         blocks[#blocks + 1] = block
