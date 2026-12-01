@@ -150,6 +150,31 @@ local ok_run, err_run = pcall(function()
     Assert.eq(conf.lock_screen_background, "bing")
     conf.lock_screen_background, conf.lock_screen_component, conf.lock_screen_split =
         previous_bg, previous_component, previous_split
+
+    -- 卡片不透明度：没写过时各主体保持旧外观；写了就覆盖。
+    local previous_opacity, previous_panel = conf.lock_screen_card_opacity, conf.lock_screen_panel
+    conf.lock_screen_card_opacity = nil
+    conf.lock_screen_panel = nil
+    conf.lock_screen_component = "current"
+    conf.lock_screen_background = "bing"
+    Assert.eq(Settings.cardOpacity(), 100)
+    conf.lock_screen_panel = "clear"
+    Assert.eq(Settings.cardOpacity(), 55)
+    conf.lock_screen_panel = "plain"
+    Assert.eq(Settings.cardOpacity(), 0)
+    conf.lock_screen_component = "capsule"
+    conf.lock_screen_background = "custom"
+    Assert.eq(Settings.cardOpacity(), 100, "胶囊不沿用当前阅读的半透明")
+    conf.lock_screen_background = "cover"
+    Assert.eq(Settings.cardOpacity(), 75)
+    Settings.setCardOpacity(40)
+    Assert.eq(Settings.cardOpacity(), 40)
+    Settings.setCardOpacity(-1)
+    Assert.eq(conf.lock_screen_card_opacity, 40)
+    Settings.setCardOpacity(0)
+    Assert.eq(Settings.cardOpacity(), 0)
+    conf.lock_screen_card_opacity, conf.lock_screen_panel = previous_opacity, previous_panel
+    conf.lock_screen_component, conf.lock_screen_background = previous_component, previous_bg
     MoonSettings.save("features.lockscreen")
 end)
 

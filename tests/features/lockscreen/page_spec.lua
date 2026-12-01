@@ -63,6 +63,8 @@ package.preload["features.lockscreen.settings"] = function()
         setCustomImage = function(value) log[#log + 1] = "image:" .. value end,
         setFolder = function(value) log[#log + 1] = "folder:" .. value end,
         setTypoFont = function(id) log[#log + 1] = "font:" .. id end,
+        cardOpacity = function() return 100 end,
+        setCardOpacity = function(value) log[#log + 1] = "opacity:" .. tostring(value) end,
     }
 end
 local component_id = "current"
@@ -131,7 +133,7 @@ local desktop = {
 
 has_ads = true
 local ad_rows = Lockscreen:rows(desktop)
-Assert.len(ad_rows, 5, "广告版 Kindle 多一行去广告提醒")
+Assert.len(ad_rows, 6, "广告版 Kindle 多一行去广告提醒")
 ad_rows[2]({}).callback()
 local ad_confirm = Themed.last("confirm")
 remove_ok = false
@@ -147,7 +149,7 @@ log = {}
 has_ads = false
 
 local rows = Lockscreen:rows(desktop)
-Assert.len(rows, 4, "非海报墙背景没有「海报风格」行；末尾是「刷新锁屏图」")
+Assert.len(rows, 5, "当前阅读多一行卡片不透明度；末尾是「刷新锁屏图」")
 rows[2]({}).callback()
 local popup = Themed.last("list")
 Assert.not_nil(popup)
@@ -158,7 +160,7 @@ Assert.eq(table.concat(log, ","), "set:folder,desktop.updateView")
 Assert.len(ticks, 0)
 
 -- 点「刷新锁屏图」才合成：提示先出，合成推到下一帧重绘之后。
-rows[4]({}).callback()
+rows[5]({}).callback()
 Assert.eq(log[#log], "show:正在生成锁屏图…")
 Assert.len(ticks, 1)
 
@@ -179,7 +181,7 @@ Assert.eq(log[#log], "show:生成失败: boom")
 -- 海报墙背景：背景下面多「海报风格」「海报排序」，选中后写配置并走同一条刷新链路。
 background_mode = "poster"
 local poster_rows = Lockscreen:rows(desktop)
-Assert.len(poster_rows, 7)
+Assert.len(poster_rows, 8)
 local style_row = poster_rows[3]({})
 Assert.eq(style_row.title, "海报风格")
 Assert.eq(style_row.status, "竖屏排版")
@@ -208,7 +210,7 @@ Assert.len(ticks, 0, "改设置不自动出图")
 -- 自定义背景：多一行「选择图片」，只列图片文件；所在目录不存在时从主目录开始。
 component_id, background_mode = "current", "custom"
 local custom_rows = Lockscreen:rows(desktop)
-Assert.len(custom_rows, 5)
+Assert.len(custom_rows, 6)
 local pick = custom_rows[3]({})
 Assert.eq(pick.title, "选择图片")
 Assert.matches(pick.subtitle, "^/nonexistent/custom%.png · 600 × 800$")

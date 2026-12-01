@@ -8,6 +8,7 @@ local Assert = require("support.assert")
 
 local conf = {}
 local stacked
+local placed
 package.preload["utils.settings"] = function()
     return { get = function() return conf end }
 end
@@ -17,17 +18,51 @@ end
 package.preload["features.lockscreen.components.current"] = function()
     return { cache_key = function() return "k" end }
 end
+package.preload["features.lockscreen.layout"] = function()
+    return {
+        portraitSize = function() return 600, 800 end,
+        panel = function(opts)
+            placed = opts
+            return { x = 40, y = 30, w = 520, h = opts.height }
+        end,
+    }
+end
+package.preload["features.lockscreen.settings"] = function()
+    return {
+        cardOpacity = function()
+            if conf.lock_screen_card_opacity ~= nil then return conf.lock_screen_card_opacity end
+            if conf.lock_screen_background == "cover" then return 75 end
+            return 100
+        end,
+    }
+end
 
 package.loaded["features.lockscreen.components.capsule"] = nil
 local Capsule = require("features.lockscreen.components.capsule")
-local rect = { x = 0, y = 0, w = 600, h = 800 }
 
 conf.lock_screen_background = "bing"
-Capsule.blocks(rect)
+Capsule.blocks("center-center", true)
 Assert.is_true(stacked.thumb)
 Assert.is_nil(stacked.lighten)
+Assert.is_true(stacked.origin)
+Assert.eq(placed.position, "center-center")
+Assert.is_true(placed.exact)
 
 conf.lock_screen_background = "cover"
-Capsule.blocks(rect)
+Capsule.blocks("bottom-right", false)
 Assert.is_false(stacked.thumb)
 Assert.eq(stacked.lighten, 0.75)
+Assert.eq(placed.position, "bottom-right")
+Assert.is_false(placed.wide)
+
+conf.lock_screen_card_opacity = 40
+Capsule.blocks("top-left", true)
+Assert.eq(stacked.lighten, 0.4)
+
+conf.lock_screen_card_opacity = 0
+Capsule.blocks("top-left", true)
+Assert.eq(stacked.lighten, 0)
+
+conf.lock_screen_card_opacity = 100
+Capsule.blocks("top-left", true)
+Assert.is_nil(stacked.lighten)
