@@ -8,6 +8,7 @@
 --]]
 
 require("l10n").apply()
+local _ = require("gettext")
 
 local Device = require("device")
 local UIManager = require("ui/uimanager")
@@ -33,12 +34,23 @@ local READER_TAB_ICON = "appbar.pageview"
 ---@return BookQuickPanelExecuteOpts
 local function menuCallbacks(menu)
     return {
-        close = function() menu:closeMenu() end,
+        -- 旧式 Menu 调 callback() 不传菜单。TouchMenu 会传。没有菜单就没法关、没法刷。
+        close = function()
+            if menu then menu:closeMenu() end
+        end,
         -- 动作的 refresh_delay 晚一拍才刷，那时菜单可能已关：关掉的菜单不能再重建内容、多刷一次屏。
         refresh = function()
-            if UIManager:isWidgetShown(menu.show_parent) then menu:updateItems(1) end
+            if menu and UIManager:isWidgetShown(menu.show_parent) then menu:updateItems(1) end
         end,
     }
+end
+
+--- 无触摸且无方向键：KOReader 不用 TouchMenu，而用 Menu.itemTableFromTouchMenu。
+--- 那函数把表键当成标题。数组下标是数字；Tab 上再挂 callback，标题就保持为数字，
+--- MenuItem 对它做 gsub，菜单还没画出来就崩。有方向键的无触摸设备仍走 TouchMenu。
+---@return boolean
+local function flatMenu()
+    return not Device:isTouchDevice() and not Device:hasDPad()
 end
 
 --- 根据 Tab 标记判断当前面板模式。
@@ -395,7 +407,8 @@ end
 ---@field remember boolean 是否记忆上次打开的 Tab
 ---@field _book_ui table|nil 阅读面板绑定的 ReaderUI
 ---@field _book_panel_editing boolean|nil 现场编辑态；关菜单时清掉
----@field callback fun()|nil 非触屏设备填充原生 menu item
+---@field callback fun()|nil 切到本 Tab 时重填。flatMenu 时必须留空
+---@field _book_fill fun()|nil 重填菜单项；flatMenu 不能挂在 callback 上
 
 --- 创建并预填充面板 Tab。
 ---@param marker string DESKTOP_MARKER / READER_MARKER
@@ -410,8 +423,11 @@ local function newTab(marker, icon, populate, ui)
         _book_ui = ui,
         [marker] = true,
     }
-    tab.callback = function() populate(tab) end
-    populate(tab)
+    local function fill() populate(tab) end
+    tab._book_fill = fill
+    -- callback 只留给 TouchMenu.switchMenuTab。旧式 Menu 见到它就把下标当成叶子标题。
+    if not flatMenu() then tab.callback = fill end
+    fill()
     return tab
 end
 
@@ -445,6 +461,9 @@ end
 --- remember=false 是必须的：否则下次开菜单会自动落到这个 Tab，立刻又跳桌面。
 ---@param menu table FileManagerMenu
 local function patchDrawerTab(menu)
+    -- 同上：给这个 Tab 挂 callback 会让旧式 Menu 的标题变成数字。
+    -- 这种设备没有 TouchMenu，切 Tab 回调不会跑，抽屉改道桌面也不成立。
+    if flatMenu() then return end
     for _idx, tab in ipairs(menu.tab_item_table or {}) do
         if tab.id == "filemanager_settings" then
             if tab._book_drawer_patched then return end
@@ -600,19 +619,26 @@ end
 --- 切换到指定 Tab，返回是否成功。
 ---@param menu table
 ---@param tab_index number|nil
+---@param title string|nil flatMenu 时切进面板项用的标题
 ---@return boolean
-local function switchToTab(menu, tab_index)
+local function switchToTab(menu, tab_index, title)
     if not tab_index then return false end
     local opened = menu.menu_container and menu.menu_container[1]
     if opened and opened.switchMenuTab then
         opened:switchMenuTab(tab_index)
         return true
     end
-    if menu.onShowMenu then
-        menu:onShowMenu(tab_index)
-        return true
+    if not menu.onShowMenu then return false end
+    local tab = menu.tab_item_table and menu.tab_item_table[tab_index]
+    if flatMenu() and tab and tab._book_fill then tab._book_fill() end
+    menu:onShowMenu(tab_index)
+    if not flatMenu() then return true end
+    -- onShowMenu 不看 tab_index，顶层被收成 "1 ▸"。切进面板项，标题用动作名。
+    opened = menu.menu_container and menu.menu_container[1]
+    if opened and opened.switchItemTable and tab then
+        opened:switchItemTable(title, tab)
     end
-    return false
+    return true
 end
 
 ---@param mode "desktop"|"reader"
@@ -626,9 +652,9 @@ function Native.show(mode)
     injectDesktopTab(menu)
     if mode == "reader" then
         injectReaderTab(menu)
-        return switchToTab(menu, tabIndex(menu, READER_MARKER))
+        return switchToTab(menu, tabIndex(menu, READER_MARKER), _("阅读快捷面板"))
     end
-    return switchToTab(menu, tabIndex(menu, DESKTOP_MARKER))
+    return switchToTab(menu, tabIndex(menu, DESKTOP_MARKER), _("桌面快捷面板"))
 end
 
 ---@param host_ui table|nil

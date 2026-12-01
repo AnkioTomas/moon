@@ -12,6 +12,8 @@ package.preload["device"] = function()
         hasFrontlight = function() return false end,
         hasNaturalLight = function() return false end,
         isTouchDevice = function() return false end,
+        -- 有方向键仍走 TouchMenu。无方向键的旧菜单见 flat_menu_spec。
+        hasDPad = function() return true end,
     }
 end
 local menu_shown = true

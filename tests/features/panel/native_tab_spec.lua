@@ -6,7 +6,11 @@ package.preload["l10n"] = function() return { apply = function() end } end
 package.preload["gettext"] = function() return function(value) return value end end
 package.preload["logger"] = function() return { err = function() end } end
 package.preload["device"] = function()
-    return { isTouchDevice = function() return false end }
+    return {
+        isTouchDevice = function() return false end,
+        -- 有方向键仍走 TouchMenu。无方向键的旧菜单见 flat_menu_spec。
+        hasDPad = function() return true end,
+    }
 end
 package.preload["ui/uimanager"] = function()
     return { show = function() end, setDirty = function() end, isWidgetShown = function() return true end }

@@ -25,7 +25,8 @@ end
 ---@param ui table|nil
 ---@param menu table|nil
 local function saveDefault(ui, menu)
-    menu:closeMenu()
+    -- 旧式 Menu 调 callback() 不传自身。关菜单是它自己的 close_callback 的事。
+    if menu then menu:closeMenu() end
     if ui and ui.menu and ui.menu.saveDocumentSettingsAsDefault then
         ui.menu:saveDocumentSettingsAsDefault()
     end
