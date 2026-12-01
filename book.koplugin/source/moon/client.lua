@@ -3,6 +3,7 @@ Book (moon) HTTP 客户端（Bearer Token）
 
 只返回 wire；不做契约字段转换。
 网络仅异步：Request.request / Request.download。
+下书先向服务端要加密的 WebDAV 参数，设备探得到 WebDAV 就直连下载，探不到或服务端没有这个接口则仍走 /index/book/file。
 
 @module koplugin.book.source.moon.client
 --]]
@@ -10,12 +11,25 @@ Book (moon) HTTP 客户端（Bearer Token）
 local JSON = require("json")
 local logger = require("utils.log")
 local Request = require("http.request")
+local Header = require("http.request.header")
 local Cache = require("http.cache")
+local Webdav = require("http.webdav")
+local Gcm = require("crypto.gcm")
 local Text = require("utils.text")
 local _ = require("l10n").get("source.moon")
 local T = require("ffi/util").template
-local md5 = require("ffi/sha2").md5
+local sha2 = require("ffi/sha2")
+local md5 = sha2.md5
 local Auth = require("source.auth")
+
+--- 直连信封：HMAC-SHA256(key="moon-webdav/v1", msg=小写令牌) → AES-256-GCM，标签在密文末尾。
+local DIRECT_INFO = "moon-webdav/v1"
+--- 探测失败后这段时间内不再试直连。连得上则本进程一直直连，直到某次下载连不上。
+local DIRECT_DOWN_TTL = 10 * 60
+local PROBE_XML = [[<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>]]
+
+---@type table<string, { ok: boolean, at: integer }>
+local direct_reach = {}
 
 ---@class MoonClient
 ---@field _cfg { base_url: string|nil, token: string|nil }
@@ -277,7 +291,49 @@ function Client:deleteBooksAsync(filenames, cb)
     end)
 end
 
+---@param token string
+---@return string
+local function directKey(token)
+    return sha2.hex_to_bin(sha2.hmac(sha2.sha256, DIRECT_INFO, token:lower()))
+end
+
+--- 解开直连信封。格式不对或标签不符返回 nil，调用方改走服务端中转。
+---@param token string
+---@param data table|nil
+---@return { url: string, username: string, password: string, path: string }|nil
+local function openDirect(token, data)
+    if type(data) ~= "table" or data.v ~= 1 then return nil end
+    if type(data.iv) ~= "string" or type(data.data) ~= "string" then return nil end
+    local plain = Gcm.decrypt(directKey(token), Text.base64Decode(data.iv), "", Text.base64Decode(data.data))
+    if not plain then return nil end
+    local ok, creds = pcall(JSON.decode, plain)
+    if not ok or type(creds) ~= "table" then return nil end
+    if type(creds.url) ~= "string" or creds.url == "" then return nil end
+    if type(creds.path) ~= "string" or creds.path == "" then return nil end
+    if type(creds.username) ~= "string" then creds.username = "" end
+    if type(creds.password) ~= "string" then creds.password = "" end
+    return creds
+end
+
+--- true 直连、false 本段时间内不试、nil 还没探过。
+---@param url string
+---@return boolean|nil
+local function directKnown(url)
+    local row = direct_reach[url]
+    if not row then return nil end
+    if row.ok or os.time() - row.at < DIRECT_DOWN_TTL then return row.ok end
+    direct_reach[url] = nil
+    return nil
+end
+
+---@param url string
+---@param up boolean
+local function directRemember(url, up)
+    direct_reach[url] = { ok = up, at = os.time() }
+end
+
 --- Download without blocking the UI on LuaSocket.
+--- 能直连 WebDAV 就直连；服务端没升级、解密失败、或设备探不到 WebDAV，都回退到 /index/book/file。
 ---@param filename string
 ---@param dest string
 ---@param on_progress fun(bytes: number, total: number|nil)|nil
@@ -285,19 +341,19 @@ end
 ---@return { cancel: fun() }|nil
 function Client:downloadBookAsync(filename, dest, on_progress, cb)
     local token = select(2, creds(self))
-    local url, cfg_err = self:_url("/index/book/file", { filename = filename })
-    if not url then return require("source.base").defer(cb, false, cfg_err) end
-    return Request.download({
-        url = url,
-        method = "GET",
-        headers = {
-            ["Authorization"] = "Bearer " .. token,
-            ["Connection"] = "close",
-            ["Accept"] = "*/*",
-        },
-        timeout = require("http.timeout").net(4),
-        on_progress = on_progress,
-    }, dest, function(ok, err)
+    local file_url, cfg_err = self:_url("/index/book/file", { filename = filename })
+    if not file_url then return require("source.base").defer(cb, false, cfg_err) end
+
+    local cancelled = false
+    local live
+    local function arm(job)
+        live = job
+        if cancelled and job and job.cancel then job.cancel() end
+        return job
+    end
+
+    local function finish(ok, err)
+        if cancelled then return end
         if not ok then
             cb(false, err)
             return
@@ -309,7 +365,124 @@ function Client:downloadBookAsync(filename, dest, on_progress, cb)
             return
         end
         cb(true)
-    end)
+    end
+
+    local function viaServer()
+        if cancelled then return end
+        os.remove(dest)
+        arm(Request.download({
+            url = file_url,
+            method = "GET",
+            headers = {
+                ["Authorization"] = "Bearer " .. token,
+                ["Connection"] = "close",
+                ["Accept"] = "*/*",
+            },
+            timeout = require("http.timeout").net(4),
+            on_progress = on_progress,
+        }, dest, finish))
+    end
+
+    local function viaWebdav(creds)
+        if cancelled then return end
+        local dav = Webdav.new({
+            url = creds.url,
+            username = creds.username,
+            password = creds.password,
+        })
+        arm(dav:getAsync(creds.path, dest, { on_progress = on_progress }, function(ok, err, code)
+            if cancelled then return end
+            if ok then
+                finish(true)
+                return
+            end
+            if not code or code == 401 or code == 403 then
+                direct_reach[creds.url] = nil
+            end
+            logger.info("moon direct download fallback", code or err)
+            viaServer()
+        end))
+    end
+
+    local function probe(creds)
+        local known = directKnown(creds.url)
+        if known == false then
+            viaServer()
+            return
+        end
+        if known == true then
+            viaWebdav(creds)
+            return
+        end
+        local dav = Webdav.new({
+            url = creds.url,
+            username = creds.username,
+            password = creds.password,
+        })
+        arm(Request.request({
+            url = dav:join(creds.path),
+            method = "PROPFIND",
+            headers = Header.forRequest({
+                Depth = "0",
+                ["Content-Type"] = "application/xml",
+            }),
+            body = PROBE_XML,
+            auth_username = creds.username,
+            auth_password = creds.password,
+            timeout = require("http.timeout").net(0.5),
+            connect_timeout = require("http.timeout").net(1 / 3),
+        }, function(res, err)
+            if cancelled then return end
+            local code = res and tonumber(res.code)
+            if not code then
+                directRemember(creds.url, false)
+                logger.info("moon webdav unreachable", err)
+                viaServer()
+                return
+            end
+            if code == 401 or code == 403 then
+                logger.info("moon webdav rejected", code)
+                viaServer()
+                return
+            end
+            directRemember(creds.url, true)
+            if code >= 200 and code < 300 then
+                viaWebdav(creds)
+                return
+            end
+            logger.info("moon webdav file missing", code)
+            viaServer()
+        end))
+    end
+
+    arm(self:_jsonAsync("GET", "/index/book/direct", {
+        query = { filename = filename },
+    }, function(data, err)
+        if cancelled then return end
+        if not data then
+            if Auth.expired("moon") then
+                cb(false, err)
+                return
+            end
+            logger.info("moon direct grant unavailable", err)
+            viaServer()
+            return
+        end
+        local creds = openDirect(token, data.data)
+        if not creds then
+            logger.info("moon direct grant undecryptable")
+            viaServer()
+            return
+        end
+        probe(creds)
+    end))
+
+    return {
+        cancel = function()
+            cancelled = true
+            if live and live.cancel then live.cancel() end
+        end,
+    }
 end
 
 return Client
