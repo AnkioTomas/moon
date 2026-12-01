@@ -220,7 +220,7 @@ end)
 Assert.len(too_wide, 0, "顶部分类超出屏幕宽")
 
 local long = {}
-for i = 1, 8 do long[i] = { id = tostring(i), text = "这是一个很长的分类名" } end
+for i = 1, 8 do long[i] = { id = tostring(i), text = "这是一个很长的分类名" .. i } end
 list = List:new{
     title = "添加",
     items = items(1),
@@ -229,7 +229,36 @@ list = List:new{
 too_wide = Kit.find(list, function(w)
     return w.getSize and w:getSize().w > list.dimen.w
 end)
-Assert.len(too_wide, 0, "页签放不下就均分截断")
+Assert.len(too_wide, 0, "分页后的分类不得画出屏幕")
+Assert.contains(Kit.texts(list), "这是一个很长的分类名1")
+Assert.is_nil(table.concat(Kit.texts(list), "\n"):find("这是一个很长的分类名8", 1, true), "第一页不放最后一项")
+local right = Kit.find(list, function(w) return w.icon == "chevron_right" and w.onTapThemeButton end)
+local left = Kit.find(list, function(w) return w.icon == "chevron_left" and w.onTapThemeButton end)
+Assert.len(right, 1)
+Assert.len(left, 1)
+Assert.is_false(left[1].enabled, "第一页左翻页不可用")
+right[1]:onTapThemeButton()
+local after = table.concat(Kit.texts(list), "\n")
+Assert.is_nil(after:find("这是一个很长的分类名1", 1, true))
+Assert.is_true(after:find("这是一个很长的分类名8", 1, true) == nil, "一页翻不完")
+Assert.is_true(Kit.find(list, function(w) return w.icon == "chevron_left" and w.onTapThemeButton end)[1].enabled)
+for _i = 1, 6 do
+    local next_btn = Kit.find(list, function(w) return w.icon == "chevron_right" and w.enabled end)
+    if #next_btn == 0 then break end
+    next_btn[1]:onTapThemeButton()
+end
+Assert.contains(Kit.texts(list), "这是一个很长的分类名8")
+Assert.is_false(Kit.find(list, function(w) return w.icon == "chevron_right" and w.onTapThemeButton end)[1].enabled)
+
+-- 放得下的短分类不画翻页按钮。
+local short = {}
+for i = 1, 9 do short[i] = { id = tostring(i), text = "甲" .. i } end
+list = List:new{
+    title = "添加",
+    items = items(1),
+    tabs = { place = "top", tabs = short, active = "1", on_tab = function() return items(1) end },
+}
+Assert.len(Kit.find(list, function(w) return w.icon == "chevron_left" end), 0)
 
 -- 带副标题的行按双行高度算 per_page，避免底行和翻页条被顶出屏幕。
 local sub_items = {}
