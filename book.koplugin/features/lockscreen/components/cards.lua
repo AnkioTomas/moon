@@ -56,7 +56,7 @@ function M.empty(rect)
     }), _("当前阅读"), _("当前没有正在阅读的书籍"))
 end
 
---- 卡片底：不透明白卡带轻阴影，或叠在背景上的半透明白。
+--- 卡片底：不透明白卡带轻阴影，或叠在背景上的半透明白。lighten = 0 留着块的高度，绘制时跳过。
 local function panel(blocks, x, y, w, h, style)
     blocks[#blocks + 1] = {
         kind = "panel", x = x, y = y, width = w, height = h, radius = style.radius,
@@ -142,15 +142,24 @@ local function metricCard(blocks, label, value, x, y, w, style)
     return h
 end
 
---- 整屏卡片堆，贴底排布。
----@param rect table 全屏矩形
----@param opts { thumb: boolean, lighten: number|nil, title_size: number }
+--- 卡片堆。默认贴在 rect 底部；origin 时从 rect 左上角排，调用方再挪到九宫格。
+---@param rect table
+---@param opts { thumb: boolean, lighten: number|nil, title_size: number, origin: boolean|nil }
 ---@return table[]
 function M.stack(rect, opts)
     local book = Current.book(true)
-    if not book then return M.empty(rect) end
+    if not book then
+        if opts.origin then
+            local pad = 16
+            return U.emptyBlocks({
+                x = rect.x, y = rect.y, w = rect.w, h = math.floor(rect.h * 0.3),
+                pad = pad, text_x = rect.x + pad, text_w = math.max(1, rect.w - pad * 2), radius = 8,
+            }, _("当前阅读"), _("当前没有正在阅读的书籍"))
+        end
+        return M.empty(rect)
+    end
     ensureUI()
-    local margin = math.floor(rect.w * 0.07)
+    local margin = opts.origin and 0 or math.floor(rect.w * 0.07)
     local gap = math.floor(rect.w * 0.03)
     local style = {
         thumb = opts.thumb, lighten = opts.lighten, title_size = opts.title_size,
@@ -166,8 +175,10 @@ function M.stack(rect, opts)
     metricCard(blocks, _("今日阅读"), U.duration(M.todaySeconds(book)), x, y, half, style)
     y = y + metricCard(blocks, _("预计剩余"), remaining and U.duration(remaining) or _("暂无"),
         x + w - half, y, half, style)
-    local dy = rect.y + rect.h - margin - y
-    for _idx, block in ipairs(blocks) do block.y = block.y + dy end
+    if not opts.origin then
+        local dy = rect.y + rect.h - margin - y
+        for _idx, block in ipairs(blocks) do block.y = block.y + dy end
+    end
     return blocks
 end
 

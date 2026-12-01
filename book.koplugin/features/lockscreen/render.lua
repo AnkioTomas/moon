@@ -655,8 +655,10 @@ local function paintShape(bb, block, w, h, background, full_color)
         local height = block.height or 1
         local radius = block.radius or 0
         if block.lighten then
-            -- 半透明卡：背景透出来，不画阴影
-            lightenRounded(bb, x, y, width, height, radius, block.lighten)
+            -- 半透明卡：背景透出来，不画阴影。0 是全透，块只用来占位。
+            if block.lighten > 0 then
+                lightenRounded(bb, x, y, width, height, radius, block.lighten)
+            end
             return
         end
         local color = blockColor(block, Blitbuffer.COLOR_WHITE)

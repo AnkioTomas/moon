@@ -16,9 +16,7 @@ local M = {
     id = "current",
     realtime = true, -- 内容随阅读状态变，锁屏瞬间现生成
     label = _("当前阅读"),
-    -- 面板高度以书卡内容为准；这里只给布局层一个偏紧的上限，避免白卡上下留白。
-    preferred_height = 0.20,
-    min_height = 120,
+    layout = "free",
 }
 
 --- 把零散字段归一成锁屏用的书快照；封面取本地缓存，缺失为 nil。
@@ -119,40 +117,44 @@ function M.snapshot(fields)
     return withStats(buildBook(fields))
 end
 
---- 当前阅读主体：白卡里放封面、书名、作者、章节和进度。
----@param rect table
+--- 当前阅读主体：白卡里放封面、书名、作者、章节和进度。位置走九宫格，高度跟内容走。
+---@param position string
+---@param wide boolean
 ---@return table[]
-function M.blocks(rect)
+function M.blocks(position, wide)
+    local Layout = require("features.lockscreen.layout")
+    local _, sh = Layout.portraitSize()
+    local slot = Layout.panel({ position = position, wide = wide, height = math.floor(sh * 0.3), exact = true })
     local book = M.book()
     if not book then
-        return U.emptyBlocks(rect, _("当前阅读"), _("当前没有正在阅读的书籍"))
+        return U.emptyBlocks(slot, _("当前阅读"), _("当前没有正在阅读的书籍"))
     end
     local chapter = U.chapterLine(book)
-    local pad = math.max(16, math.min(rect.pad or 16, 20))
+    local pad = math.max(16, math.min(slot.pad or 16, 20))
     local inset_v = math.max(10, math.floor(pad * 0.6))
-    local cover_w = math.floor(rect.w * 0.22)
+    local cover_w = math.floor(slot.w * 0.22)
     local cover_h = math.floor(cover_w * 1.45)
-    local inner_x = rect.x + pad
+    local inner_x = slot.x + pad
     local text_x = inner_x + cover_w + pad
-    local text_w = math.max(1, rect.x + rect.w - pad - text_x)
-    -- 文字高度实测后才知道卡多高：先在 y=0 排，定下卡片位置再整体下移。
+    local text_w = math.max(1, slot.x + slot.w - pad - text_x)
+    -- 文字高度实测后才知道卡多高：先在 y=0 排，再按内容高落到九宫格。
     local head, head_h = U.bookHead(book, _("章节") .. " · " .. chapter, text_x, 0, text_w)
     local bar_gap = 6
     local card_h = math.max(cover_h, head_h + bar_gap + 8) + inset_v * 2
-    local y = rect.y + math.max(0, math.floor((rect.h - card_h) / 2))
+    slot = Layout.panel({ position = position, wide = wide, height = card_h, exact = true })
+    local y = slot.y
     local content_y = y + inset_v
-    -- plain：不铺卡片。clear：半透明白，壁纸透出来。没写仍是白卡。
-    local mode = require("utils.settings").get("features.lockscreen").lock_screen_panel
+    local opacity = require("features.lockscreen.settings").cardOpacity()
     local blocks = {}
-    if mode == "clear" then
+    if opacity >= 100 then
         blocks[1] = {
-            kind = "panel", x = rect.x, y = y, width = rect.w, height = card_h,
-            radius = rect.radius, lighten = 0.55,
+            kind = "panel", x = slot.x, y = y, width = slot.w, height = card_h,
+            radius = slot.radius, shadow = 2, color = require("ffi/blitbuffer").COLOR_WHITE,
         }
-    elseif mode ~= "plain" then
+    elseif opacity > 0 then
         blocks[1] = {
-            kind = "panel", x = rect.x, y = y, width = rect.w, height = card_h,
-            radius = rect.radius, shadow = 2, color = require("ffi/blitbuffer").COLOR_WHITE,
+            kind = "panel", x = slot.x, y = y, width = slot.w, height = card_h,
+            radius = slot.radius, lighten = opacity / 100,
         }
     end
     blocks[#blocks + 1] = U.coverBlock(book, inner_x, content_y, cover_w, cover_h)

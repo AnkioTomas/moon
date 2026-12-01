@@ -22,11 +22,11 @@ Setting.defaults = {
     lock_screen_custom_message = "读书不觉已春深，一寸光阴一寸金。",
 }
 
---- 无默认值的持久键：当天生成标记、高亮轮换、用户选的自定义图 / 壁纸文件夹、背景主体拆分迁移标记、文字海报版式与字体、当前阅读卡片（plain 不铺底 / clear 半透明，没写是白卡）。
+--- 无默认值的持久键：当天生成标记、高亮轮换、用户选的自定义图 / 壁纸文件夹、背景主体拆分迁移标记、文字海报版式与字体、当前阅读卡片（plain 不铺底 / clear 半透明，没写是白卡）、卡片不透明度（0–100，没写沿用上面的旧卡片）。
 Setting.keys = {
     "lock_screen_day", "lock_screen_transparent", "lock_screen_quote_index", "lock_screen_custom_image", "lock_screen_folder",
     "lock_screen_split", "lock_screen_typo_style", "lock_screen_typo_font", "lock_screen_typo_font_name",
-    "lock_screen_panel",
+    "lock_screen_panel", "lock_screen_card_opacity",
 }
 
 -- 无操作多久自动休眠（秒）；-1 = 从不。

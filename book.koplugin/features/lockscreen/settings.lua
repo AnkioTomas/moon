@@ -205,6 +205,36 @@ function M.setBackgroundMode(mode)
     if require("features.lockscreen.background").validMode(mode) then save("lock_screen_background", mode) end
 end
 
+--- 卡片白底不透明度，0 全透，100 实心白。
+--- 没写过：胶囊在封面背景上仍是 75，其余实心；当前阅读沿用 plain / clear。
+---@return integer
+function M.cardOpacity()
+    local c = MoonSettings.get("features.lockscreen")
+    local n = tonumber(c.lock_screen_card_opacity)
+    if n then
+        n = math.floor(n)
+        if n < 0 then return 0 end
+        if n > 100 then return 100 end
+        return n
+    end
+    if c.lock_screen_component == "capsule" then
+        return c.lock_screen_background == "cover" and 75 or 100
+    end
+    if c.lock_screen_panel == "plain" then return 0 end
+    if c.lock_screen_panel == "clear" then return 55 end
+    return 100
+end
+
+--- 写入卡片不透明度；超出 0–100 的忽略。
+---@param value number
+function M.setCardOpacity(value)
+    local n = tonumber(value)
+    if not n then return end
+    n = math.floor(n)
+    if n < 0 or n > 100 then return end
+    save("lock_screen_card_opacity", n)
+end
+
 --- 设置主体位置；主体不支持定位或位置非法则忽略。
 ---@param position string
 function M.setPosition(position)

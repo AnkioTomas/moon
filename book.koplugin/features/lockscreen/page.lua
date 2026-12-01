@@ -273,6 +273,19 @@ function Lockscreen:rows(desktop)
         end
     end
 
+    if component.id == "current" or component.id == "capsule" then
+        local opacity = Settings.cardOpacity()
+        local items = {}
+        for pct = 100, 0, -10 do
+            items[#items + 1] = { text = pct .. "%", value = tostring(pct) }
+        end
+        rows[#rows + 1] = choiceRow(desktop, {
+            icon = "opacity", title = _("卡片底色不透明度（%）"), status = opacity .. "%",
+            items = items, current = tostring(opacity),
+            apply = function(value) Settings.setCardOpacity(tonumber(value)) end,
+        })
+    end
+
     if component.id == "bill" then
         local period = Settings.billPeriod()
         rows[#rows + 1] = choiceRow(desktop, {

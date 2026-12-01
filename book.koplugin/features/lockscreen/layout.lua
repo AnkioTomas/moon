@@ -57,7 +57,7 @@ end
 
 --- 计算主体面板矩形；画布固定为竖屏尺寸。
 --- 所有普通主体共用边距、内边距和圆角，避免各自漂移。
----@param opts { position: string|nil, wide: boolean|nil, height: number|nil }
+---@param opts { position: string|nil, wide: boolean|nil, height: number|nil, exact: boolean|nil }
 ---@return { x: number, y: number, w: number, h: number, pad: number, text_x: number, text_w: number, radius: number }
 function M.panel(opts)
     local w, h = M.portraitSize()
@@ -70,7 +70,12 @@ function M.panel(opts)
     if not panel_h then
         panel_h = wide and math.floor(h * 0.72) or math.floor(h * 0.55)
     end
-    panel_h = math.max(math.floor(h * 0.18), math.min(panel_h, math.floor(h * 0.92)))
+    -- exact：高度就是内容高，不再抬到屏高的 18%。短卡片贴底时才落在底边，而不是被抬进屏里。
+    if opts.exact then
+        panel_h = math.max(1, math.min(panel_h, h - margin * 2))
+    else
+        panel_h = math.max(math.floor(h * 0.18), math.min(panel_h, math.floor(h * 0.92)))
+    end
 
     local x = horizontal == "left" and margin
         or horizontal == "right" and (w - margin - panel_w)
