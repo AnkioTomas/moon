@@ -77,7 +77,7 @@ local function ensureWidgets()
     return Widgets
 end
 
---- 用页面底色的主题 Box 包裹面板主体（主体宽度已扣除两侧 pad，居中即内边距）。
+--- 包一层主题 Box 只为居中和接事件。快捷面板不另铺底色，底色交给菜单自己。
 ---@param body table
 ---@param W BookQuickPanelWidgets
 ---@param width number
@@ -85,7 +85,7 @@ end
 ---@return table
 local function wrapPanel(body, W, width, pad)
     local box = W.Box:new{
-        style = { bg = W.Theme.current().color.page },
+        style = {},
         width = width,
         height = pad * 2 + body:getSize().h,
         body,
