@@ -6,8 +6,8 @@
 
 return {
     defaults = {
-        -- 网络超时（秒）：普通请求的默认超时，其余请求按倍率 × 它；30 = 原先的缺省。见 http/timeout.lua。
-        network_timeout = 30,
+        -- 网络超时（秒）：普通请求的默认超时，其余请求按倍率 × 它；缺省 60 秒（原 30）。见 http/timeout.lua。
+        network_timeout = 60,
         -- 备选 DNS（与系统 DNS 竞速）：ali / tencent，见 http/dns.lua PROVIDERS。
         dns = "ali",
         -- 主机名（小写）→ IPv4 或 IPv6。命中后不再查询 DNS，给内网主机用。见 http/dns.lua Dns.binding。

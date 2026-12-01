@@ -1,8 +1,8 @@
 --[[--
 网络超时：用户只设两个「默认超时」秒数，代码里不再写死秒数，而是写「相对默认值的倍率」。
 
-  - 「网络超时」network_timeout（秒，缺省 30）：普通请求。`Timeout.net(r)` = 设置 × r，
-    例如下载 net(10)（缺省 300 秒）、番茄登录轮询 net(0.5)（15 秒）。不传 timeout 的请求 = net(1)，
+  - 「网络超时」network_timeout（秒，缺省 60）：普通请求。`Timeout.net(r)` = 设置 × r，
+    例如下载 net(10)（缺省 600 秒）、番茄登录轮询 net(0.5)（30 秒）。不传 timeout 的请求 = net(1)，
     流式 / 下载缺省 net(6)；连接超时缺省 net(2 / 3)（20 秒），并且不超过整包超时。
   - 「AI 请求超时」ai_timeout（秒，缺省 120）：`Timeout.ai(r)` = 设置 × r，
     例如解释 ai(0.5)、摘要 ai(0.75)、报告 / X-Ray ai(1.5)；AI 请求只用这一项，不再乘网络超时。
@@ -28,9 +28,9 @@ local function conf(owner)
     return ok and type(cfg) == "table" and cfg or {}
 end
 
-Timeout.NETWORK_DEFAULT, Timeout.NETWORK_MIN, Timeout.NETWORK_MAX, Timeout.NETWORK_STEP = 30, 5, 300, 5
+Timeout.NETWORK_DEFAULT, Timeout.NETWORK_MIN, Timeout.NETWORK_MAX, Timeout.NETWORK_STEP = 60, 5, 300, 5
 Timeout.AI_DEFAULT, Timeout.AI_MIN, Timeout.AI_MAX, Timeout.AI_STEP = 120, 10, 600, 10
---- 连接超时相对网络超时的缺省倍率（30 × 2/3 = 20 秒，即原先 turbo 的缺省）。
+--- 连接超时相对网络超时的缺省倍率（60 × 2/3 = 40 秒）。
 Timeout.CONNECT_RATIO = 2 / 3
 Timeout.MIN_SECONDS = 1
 
