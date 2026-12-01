@@ -134,20 +134,29 @@ function Input:init()
     buttons[#buttons + 1] = { text = self.ok_text or _("确定"), variant = "primary", callback = function() self:confirm() end }
     self:setDialog{ title = self.title, body = body, buttons = buttons }
     self.top_y = self.panel_y
-    -- 各字段框底边相对面板顶的偏移：Box 把子件竖直居中，组内子件从上往下紧排。
-    local panel, group = self[1], self[1][1]
-    ---@cast panel BookThemeBox
-    local function offsetIn(parent, target)
+    -- 字段框底边相对面板顶的偏移，用来把焦点抬到键盘上方。
+    -- 面板是 Box，子件竖直居中；往下可能再被包一层（屋檐让位）。不能假设正文是面板的直接子件。
+    ---@cast self[1] BookThemeBox
+    local function offsetOf(parent, target)
+        if parent == target then return 0 end
+        local only = parent[1]
+        if parent.box_h and only and parent[2] == nil then
+            local inner = offsetOf(only, target)
+            if not inner then return nil end
+            return math.floor((parent.box_h - only:getSize().h) / 2) + inner
+        end
         local y = 0
         for _i, child in ipairs(parent) do
             if child == target then return y end
+            local inner = offsetOf(child, target)
+            if inner then return y + inner end
             y = y + child:getSize().h
         end
     end
-    local body_y = math.floor((panel.box_h - group:getSize().h) / 2) + offsetIn(group, body)
+    local panel = self[1]
     self.field_bottoms = {}
     for i, frame in ipairs(self.frames) do
-        self.field_bottoms[i] = body_y + offsetIn(body, frame) + frame:getSize().h
+        self.field_bottoms[i] = offsetOf(panel, frame) + frame:getSize().h
     end
 end
 

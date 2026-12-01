@@ -20,6 +20,27 @@ with_header:onShow()
 Assert.is_true(with_header.panel_y + with_header.field_bottoms[1]
     <= Kit.SCREEN_H - with_header.inputs[1]:getKeyboardDimen().h)
 
+-- 屋檐让位会在面板和正文之间再包一层。底边必须算得出来，并且把让出来的高度算进去。
+local Modal = require("ui.themes.widgets.modal")
+local orig_set = Modal.setPanel
+function Modal:setPanel(panel)
+    local VerticalSpan = require("ui/widget/verticalspan")
+    local VerticalGroup = require("ui/widget/verticalgroup")
+    panel[1] = VerticalGroup:new{
+        align = "center",
+        VerticalSpan:new{ width = 40 },
+        panel[1],
+    }
+    panel.box_h = (panel.box_h or 0) + 40
+    if panel.dimen then panel.dimen.h = panel.dimen.h + 40 end
+    orig_set(self, panel)
+end
+local wrapped = Input:new{ fields = { { text = "" } } }
+Modal.setPanel = orig_set
+Assert.eq(type(wrapped.field_bottoms[1]), "number")
+Assert.is_true(wrapped.field_bottoms[1] >= plain.field_bottoms[1] + 40,
+    "屋檐让位把输入框往下顶，键盘避让要跟着下移")
+
 local accepted
 local validated = Input:new{
     fields = { { text = "" } },
