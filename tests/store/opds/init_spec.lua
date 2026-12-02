@@ -105,6 +105,38 @@ end
 Assert.eq(seen, 864)
 Assert.eq(total_requests, 15)
 
+-- 中途请求失败后重试：保留第四页未消费条目，不跳过下一页。
+list({ feed = ROOT .. "?p=1" })
+local retry = result.continuation
+local page_five = responses[ROOT .. "?p=5"]
+responses[ROOT .. "?p=5"] = { code = 500 }
+list({ continuation = retry })
+Assert.is_nil(result)
+Assert.eq(err, "HTTP 500")
+responses[ROOT .. "?p=5"] = page_five
+list({ continuation = retry })
+Assert.len(result.data, 200)
+for i, entry in ipairs(result.data) do Assert.eq(entry.title, "B" .. (i + 200)) end
+
+-- 单批达到 10 次请求上限时，继续加载仍可取完短页，不重复、不遗漏。
+for page = 1, 12 do
+    responses[ROOT .. "?short=" .. page] = atom{
+        entries = { bookEntry(page) },
+        next = page < 12 and "/opds?short=" .. (page + 1) or nil,
+    }
+end
+list({ feed = ROOT .. "?short=1", page_size = 200 })
+Assert.len(requested, 10)
+Assert.len(result.data, 10)
+Assert.not_nil(result.continuation)
+for i, entry in ipairs(result.data) do Assert.eq(entry.title, "B" .. i) end
+list({ continuation = result.continuation, page_size = 200 })
+Assert.len(requested, 2)
+Assert.len(result.data, 2)
+Assert.eq(result.data[1].title, "B11")
+Assert.eq(result.data[2].title, "B12")
+Assert.is_nil(result.continuation)
+
 -- 下钻：传入 feed 即请求该地址。
 responses["http://nas/opds/new"] = atom{ entries = { bookEntry(9) } }
 list({ feed = "http://nas/opds/new" })
