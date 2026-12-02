@@ -10,7 +10,7 @@ local System = {
     wait = {},
     running = 0,
     --- 留给主进程的 MemAvailable。低于此值再 fork，子进程被 SIGKILL 后主进程也会失去输入。
-    RESERVE_MB = 48,
+    RESERVE_MB = 15,
 }
 
 function System:take()
@@ -40,6 +40,23 @@ function System:failWaiting(reason)
     for _idx, item in ipairs(pending) do
         item:_finish("failed", nil, msg)
     end
+    self:promptLowMemory(mem)
+end
+
+--- 用人话告诉用户内存不够（Kindle 上可一键 no-framework 重启）；30 秒内只弹一次。
+---@param mem number|nil
+function System:promptLowMemory(mem)
+    local now = os.time()
+    if self.prompted_at and now - self.prompted_at < 30 then return end
+    self.prompted_at = now
+    require("ui/uimanager"):nextTick(function()
+        local _ = require("gettext")
+        require("utils.mem").promptInsufficient({
+            what = _("后台任务"),
+            needed = self.RESERVE_MB * 1048576,
+            available = mem and mem * 1048576 or nil,
+        })
+    end)
 end
 
 function System:pump()
@@ -72,23 +89,26 @@ function System:release()
     self:pump()
 end
 
+--- 可用内存 MB。有 MemAvailable 直接用；Kindle 的 3.0 内核没有它，只拿 MemFree 会把几十 MB 可回收的
+--- 页缓存算成「不可用」（实测 MemFree 11MB、实际可回收约 64MB），所有 fork 被误拒。
+--- 回退按 MemFree + Buffers + (Cached - Mapped - Shmem)：被映射的文件页和 tmpfs 页不能白白回收。
 ---@return number|nil MB
 function System:memAvailableMB()
     local f = io.open("/proc/meminfo", "r")
     if not f then
         return nil
     end
-    local avail, free
+    local m = {}
     for line in f:lines() do
         local key, kb = line:match("^(%w+):%s*(%d+)")
-        if key == "MemAvailable" then
-            avail = tonumber(kb)
-        elseif key == "MemFree" then
-            free = tonumber(kb)
-        end
+        if key then m[key] = tonumber(kb) end
     end
     f:close()
-    local kb = avail or free
+    local kb = m.MemAvailable
+    if not kb and m.MemFree then
+        kb = m.MemFree + (m.Buffers or 0)
+            + math.max(0, (m.Cached or 0) - (m.Mapped or 0) - (m.Shmem or 0))
+    end
     return kb and (kb / 1024) or nil
 end
 
