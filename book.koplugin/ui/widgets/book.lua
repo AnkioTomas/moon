@@ -326,8 +326,10 @@ function Book.readRibbon(cw)
             self.dots, self.dots_ink = self:rotatedDots(ink), gray
         end
         local dots = self.dots
+        -- 字用页底色：夜间缎带是浅灰，白字看不清
+        local paper = Blitbuffer.Color8(Theme.current().color.page)
         for i = 1, #dots, 2 do
-            bb:setPixelClamped(x + dots[i], y + dots[i + 1], Blitbuffer.COLOR_WHITE)
+            bb:setPixelClamped(x + dots[i], y + dots[i + 1], paper)
         end
     end
     --- 文字旋转 45° 后的白像素相对缎带左上角的偏移（x1, y1, x2, y2 …）。
