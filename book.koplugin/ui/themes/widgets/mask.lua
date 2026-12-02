@@ -9,6 +9,7 @@
 
 local Blitbuffer = require("ffi/blitbuffer")
 local Device = require("device")
+local ffi = require("ffi")
 local MoonSettings = require("utils.settings")
 local Widget = require("ui/widget/widget")
 
@@ -32,12 +33,23 @@ local function meshBuffer(w, h, night)
     if mesh and mesh.w == w and mesh.h == h and mesh.night == night then return mesh.bb end
     if mesh and mesh.bb then mesh.bb:free() end
     local bb = Blitbuffer.new(w, h, Blitbuffer.TYPE_BBRGB32)
-    local dot = night and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
+    -- 逐点 setPixel 在 Kindle 上要几秒（首次开面板 / 弹窗卡住）。点阵每 4 行重复一次：
+    -- 先拼 4 条行模板，再整行 memcpy。像素字节序由 setPixel 在 1×1 缓冲里取出，不自己拼。
+    local one = Blitbuffer.new(1, 1, Blitbuffer.TYPE_BBRGB32)
+    one:setPixel(0, 0, night and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK)
+    local dot = ffi.cast("uint32_t*", one.data)[0]
+    one:free()
     local step = 4
+    local row_bytes = w * 4
+    local templates = {}
+    for phase = 0, step - 1 do
+        local row = ffi.new("uint32_t[?]", w)
+        for dx = phase, w - 1, step do row[dx] = dot end
+        templates[phase] = row
+    end
+    local base = ffi.cast("uint8_t*", bb.data)
     for dy = 0, h - 1 do
-        for dx = dy % step, w - 1, step do
-            bb:setPixel(dx, dy, dot)
-        end
+        ffi.copy(base + dy * bb.stride, templates[dy % step], row_bytes)
     end
     mesh = { w = w, h = h, night = night, bb = bb }
     return bb
