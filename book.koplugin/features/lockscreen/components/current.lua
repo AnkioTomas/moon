@@ -123,7 +123,7 @@ end
 ---@return table[]
 function M.blocks(position, wide)
     local Layout = require("features.lockscreen.layout")
-    local _, sh = Layout.portraitSize()
+    local _sw, sh = Layout.portraitSize()
     local slot = Layout.panel({ position = position, wide = wide, height = math.floor(sh * 0.3), exact = true })
     local book = M.book()
     if not book then

@@ -29,7 +29,7 @@ end
 ---@param wide boolean
 ---@return table[]
 function M.blocks(position, wide)
-    local _, sh = Layout.portraitSize()
+    local _sw, sh = Layout.portraitSize()
     local cover = MoonSettings.get("features.lockscreen").lock_screen_background == "cover"
     local opacity = require("features.lockscreen.settings").cardOpacity()
     -- 先按目标宽度从原点排出高度，再整组挪到九宫格。宽度与 Layout.panel 一致，避免左右边距算两次。

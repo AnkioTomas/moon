@@ -26,15 +26,16 @@ local None = {
     blocks = function() return {} end,
 }
 
--- 顺序同时决定设置页的展示顺序；组件对象只描述能力，不保存运行状态。
-M.components = {
-    None,
-}
+-- 内置主体按 id（= 模块名）用到才 require：启动只需要当前选中的那一个，设置页才遍历全部。
+local loaded = { none = None }
 
-for i = #COMPONENT_MODULES, 1, -1 do
-    local component = require("features.lockscreen.components." .. COMPONENT_MODULES[i])
+local function builtin(id)
+    local component = loaded[id]
+    if component then return component end
+    component = require("features.lockscreen.components." .. id)
     if component.supports_narrow == nil then component.supports_narrow = true end
-    table.insert(M.components, 1, component)
+    loaded[id] = component
+    return component
 end
 
 --- 第三方锁屏主体。插件未加载完时列表为空，第二返回值为假。
@@ -44,9 +45,8 @@ local function externalComponents()
     local External = require("utils.external")
     local items, ready = External.collect("lockscreen")
     local out, seen = {}, {}
-    for _idx, component in ipairs(M.components) do
-        if component.id then seen[component.id] = true end
-    end
+    seen.none = true
+    for _idx, id in ipairs(COMPONENT_MODULES) do seen[id] = true end
     for _idx, item in ipairs(items) do
         local list = External.try(item.id .. " lockscreen", item.mod.components)
         if type(list) ~= "table" or list.id then
@@ -96,10 +96,9 @@ end
 ---@param id string|nil
 ---@return table|nil
 function M.find(id)
-    for _idx, component in ipairs(M.components) do
-        if component.id == id then
-            return component
-        end
+    if id == "none" then return None end
+    for _idx, name in ipairs(COMPONENT_MODULES) do
+        if name == id then return builtin(id) end
     end
     for _idx, component in ipairs(externalComponents()) do
         if component.id == id then
@@ -121,9 +120,11 @@ end
 ---@return {text: string, value: string}[]
 function M.options()
     local items = {}
-    for _idx, component in ipairs(M.components) do
+    for _idx, id in ipairs(COMPONENT_MODULES) do
+        local component = builtin(id)
         items[#items + 1] = { text = component.label, value = component.id }
     end
+    items[#items + 1] = { text = None.label, value = None.id }
     for _idx, component in ipairs(externalComponents()) do
         items[#items + 1] = { text = component.label, value = component.id }
     end
