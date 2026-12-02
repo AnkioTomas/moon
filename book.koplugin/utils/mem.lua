@@ -12,7 +12,7 @@
 crengine 四块解压缓存的上限 = 12.5MB × cre_storage_size_factor（DOC_BUFFER_SIZE = 10MB）。
 KOReader 未设置时默认 40，上限约 500MB。512MB 的 PaperWhite 5 开大书会把缓存顶满，
 OOM 杀掉系统进程，表现为整机重启；重启后缓存清空，所以「现在又能看」。
-用户没设过这项时，按物理内存的 1/4 选系数（夹在 2～39），并在 cacheInit 当次生效后删掉，
+用户没设过这项时，按物理内存的 1/4 与可用内存的 1/2 中较小者选系数（夹在 2～39），并在 cacheInit 当次生效后删掉，
 不写进设置文件。用户设过的值一律不动。
 
 Kindle 启动模式复用官方环境变量 STOP_FRAMEWORK（koreader.sh --framework_stop）。
@@ -68,13 +68,18 @@ function Mem.totalBytes()
 end
 
 --- 未设置 cre_storage_size_factor 时该用的系数。
---- 缓存上限取物理内存的 1/4，再换成系数。≥ KOReader 默认 40 时返回 nil（保持默认）。
+--- 缓存上限取物理内存的 1/4 与当前可用内存的 1/2 中较小者，再换成系数
+--- （PW3 总量 503MB 却常只剩 50MB 可用，整本重排会把缓存撑到 OOM）。≥ KOReader 默认 40 时返回 nil。
 ---@param total_bytes number|nil
+---@param avail_bytes number|nil 读不到时只按物理内存算
 ---@return number|nil
-function Mem.creStorageFactor(total_bytes)
+function Mem.creStorageFactor(total_bytes, avail_bytes)
     total_bytes = tonumber(total_bytes)
     if not total_bytes or total_bytes <= 0 then return nil end
-    local factor = math.floor(math.floor(total_bytes / 4) / CRE_CACHE_BASE)
+    local cap = math.floor(total_bytes / 4)
+    avail_bytes = tonumber(avail_bytes)
+    if avail_bytes and avail_bytes > 0 then cap = math.min(cap, math.floor(avail_bytes / 2)) end
+    local factor = math.floor(cap / CRE_CACHE_BASE)
     if factor < CRE_FACTOR_MIN then return CRE_FACTOR_MIN end
     if factor >= CRE_FACTOR_DEFAULT then return nil end
     return factor
@@ -248,7 +253,7 @@ function Mem.limitCreCache()
     cre_cache_limited = true
     local settings = rawget(_G, "G_reader_settings")
     if type(settings) ~= "table" or type(settings.has) ~= "function" then return end
-    local factor = Mem.creStorageFactor(Mem.totalBytes())
+    local factor = Mem.creStorageFactor(Mem.totalBytes(), Mem.availableBytes())
     if not factor then return end
     local CreDocument = require("document/credocument")
     local orig = CreDocument.cacheInit

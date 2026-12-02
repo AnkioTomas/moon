@@ -173,6 +173,8 @@ Assert.is_nil(Mem.creStorageFactor(0))
 Assert.eq(Mem.creStorageFactor(mib(64)), 2, "再小也给 2，避免缓存小到排版出错")
 Assert.eq(Mem.creStorageFactor(mib(256)), 5, "KPW2 256MB → 系数 5，上限约 62MB")
 Assert.eq(Mem.creStorageFactor(mib(512)), 10, "KPW5 512MB → 系数 10，上限约 125MB")
+Assert.eq(Mem.creStorageFactor(mib(503), mib(50)), 2, "PW3 可用仅 50MB → 缓存上限压到可用的一半")
+Assert.eq(Mem.creStorageFactor(mib(512), mib(400)), 10, "可用充足时仍按物理内存 1/4")
 Assert.is_nil(Mem.creStorageFactor(mib(2048)), "2GB 及以上保持 KOReader 默认 40")
 
 free_bytes = mib(40)
@@ -194,6 +196,7 @@ do
             seen[#seen + 1] = settings:readSetting("cre_storage_size_factor")
         end,
     }
+    free_bytes = mib(400)
     Mem.limitCreCache()
     local CreDocument = package.loaded["document/credocument"]
     CreDocument.cacheInit()
