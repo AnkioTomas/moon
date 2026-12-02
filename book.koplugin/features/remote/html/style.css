@@ -1453,7 +1453,8 @@ td.n a .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-spac
 }
 
 /* 多语言：上次非中文时先隐藏，翻译完成再显示，避免闪中文 */
-.i18n-wait body { visibility: hidden }
+.i18n-wait body { visibility: hidden; animation: i18n-wait-expire 0s 1.5s forwards }
+@keyframes i18n-wait-expire { to { visibility: visible } }
 
 /* 进度对话框：不定进度（打包等无逐项进度的操作） */
 .pg-track.indeterminate { position: relative; overflow: hidden }
