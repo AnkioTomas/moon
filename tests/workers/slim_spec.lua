@@ -140,6 +140,48 @@ Slim.afterFork()
 Assert.eq(released[1], "again")
 Assert.eq(gc, 0, "afterFork 仍不得 collectgarbage")
 
+-- 还要画父进程封面的子进程：两级图片缓存留着，文档页块照样丢。
+released = {}
+local kept_plugin = { stride = 4, h = 4, free = function() released[#released + 1] = "plugin" end }
+local kept_image = { stride = 4, h = 4, free = function() released[#released + 1] = "image" end }
+package.loaded["ui.themes.widgets.image.core"] = {
+    releaseCachedBitmaps = function(release)
+        release(kept_plugin)
+        return 1
+    end,
+}
+ImageCache.items = { cover = { bb = kept_image } }
+ImageCache.cleared = false
+ImageCache.cache.pairs = function()
+    return pairs(ImageCache.items)
+end
+package.loaded["ui/widget/imagewidget"] = ImageWidget
+local kept_tiles = {}
+local kept_doc = {
+    cache = {
+        pairs = function() return pairs(kept_tiles) end,
+        delete = function(_, key)
+            local item = kept_tiles[key]
+            kept_tiles[key] = nil
+            if item and item.onFree then item:onFree() end
+        end,
+    },
+}
+kept_tiles.page = {
+    bb = { stride = 8, h = 8, free = function() released[#released + 1] = "tile" end },
+    excerpt = { x = 0, y = 0, w = 8, h = 8 },
+    onFree = function(self)
+        if self.bb and self.bb.free then self.bb:free() end
+        self.bb = nil
+    end,
+}
+package.loaded["document/doccache"] = kept_doc
+Slim.afterFork(true)
+Assert.len(released, 1, "keep_images 只丢文档页块")
+Assert.eq(released[1], "tile")
+Assert.is_false(ImageCache.cleared, "封面位图缓存还在")
+Assert.not_nil(ImageCache.items.cover)
+
 package.loaded["ui.themes.widgets.image.core"] = {
     releaseCachedBitmaps = function(release)
         release({ stride = 1, h = 1, free = function() error("free failed") end })

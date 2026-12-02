@@ -216,6 +216,9 @@ function M.build(plan, cb)
                     name = "lockscreen.compose",
                     kind = "heavy",
                     timeout = 120,
+                    -- 封面在父进程解进位图缓存，子进程画的是同一块内存。
+                    -- 瘦身若 DONTNEED 掉，只剩缓冲头上不满一页的几行，封面下面全黑。
+                    keep_images = true,
                     on_done = function(result)
                         write_job = nil
                         release()

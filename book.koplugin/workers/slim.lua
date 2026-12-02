@@ -167,9 +167,16 @@ function Slim.dropDocCacheTiles()
 end
 
 --- fork 之后、跑 worker 之前调用。失败只记日志，不阻断任务。
-function Slim.afterFork()
-    local bitmaps = Slim.dropPluginBitmaps()
-    local images = Slim.dropImageCache()
+--- keep_images：这个子进程要画父进程里已经解码的封面（位图就在这两级缓存里，
+--- ImageWidget 持的是同一块内存）。DONTNEED 只丢掉整页，缓冲头上不满一页的那几行还在，
+--- 画出来就是封面顶上一小条、下面全黑。这种任务跳过这两级，文档页块照样丢。
+---@param keep_images boolean|nil
+function Slim.afterFork(keep_images)
+    local bitmaps, images = 0, 0
+    if not keep_images then
+        bitmaps = Slim.dropPluginBitmaps()
+        images = Slim.dropImageCache()
+    end
     local tiles = Slim.dropDocCacheTiles()
     if bitmaps > 0 or images > 0 or tiles > 0 then
         logger.dbg("book.worker slim", "bitmaps=" .. bitmaps, "images=" .. images, "tiles=" .. tiles)

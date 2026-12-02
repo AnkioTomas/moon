@@ -410,8 +410,12 @@ util.on_collect = nil
 -- fork 子进程先瘦身再跑 worker；同一进程里的假 child 会把 in_child 留下，测完要拨回去。
 local Posix = require("ffi/posix")
 local slim_order = {}
+local slim_keep = {}
 package.loaded["workers.slim"] = {
-    afterFork = function() slim_order[#slim_order + 1] = "slim" end,
+    afterFork = function(keep_images)
+        slim_order[#slim_order + 1] = "slim"
+        slim_keep[#slim_keep + 1] = keep_images
+    end,
 }
 Posix.write = function(_, buffer, size)
     util.pending = util.pending .. require("ffi").string(buffer, size)
@@ -439,6 +443,18 @@ Assert.eq(slim_order[2], "worker")
 Assert.len(slim_order, 2)
 Assert.eq(slimmed.state, "done")
 Assert.is_true(slim_result.ok)
+Assert.is_false(slim_keep[1], "默认瘦身丢掉封面缓存")
+
+util.pending = ""
+local kept = Job.run(function() return { ok = true } end, {
+    name = "test.keep-images",
+    kind = "light",
+    keep_images = true,
+    on_done = function() end,
+})
+Stubs.flush()
+Assert.eq(kept.state, "done")
+Assert.is_true(slim_keep[2], "keep_images 传到子进程瘦身")
 
 -- 瘦身异常必须记录，但不能把用户任务一起判失败。
 package.loaded["workers.slim"].afterFork = function() error("slim release failed") end

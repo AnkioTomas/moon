@@ -83,9 +83,11 @@ package.preload["features.lockscreen.render"] = function()
 end
 
 -- 单测里 heavy job 同步跑；真实路径 fork。
+local job_opts
 package.preload["workers.job"] = function()
     return {
         run = function(worker, opts)
+            job_opts = opts
             local cancelled = false
             local handle = {
                 cancel = function()
@@ -145,6 +147,7 @@ local function reset()
     ensure_mode = "async"
     render_calls = 0
     render_background = nil
+    job_opts = nil
     ticks = {}
 end
 
@@ -162,6 +165,7 @@ flush()
 Assert.eq(render_calls, 1)
 Assert.eq(#results, 1)
 Assert.is_true(results[1].ok)
+Assert.is_true(job_opts.keep_images, "合成子进程要留着已解码的封面")
 Assert.eq(render_background.path, "/tmp/background.png")
 Assert.is_nil(render_background.contain)
 Assert.is_nil(render_background.blocks)

@@ -9,10 +9,11 @@
 Job.run 对 fork 任务只做发布；workers.system 按设备性能限流。
 子进程禁止碰 sqlite；库操作必须走 instant。
 fork 之后、跑任务之前会定向丢掉位图缓存（workers.slim），结束仍走 runInSubProcess 的 _exit。
+keep_images 的任务要画父进程已解码的封面，这两级缓存不丢。
 
 结果经 JSON 回传（函数 / userdata / 循环引用传不回，单帧上限 Protocol.MAX_FRAME 4MB）；progress 每调一次写一帧，调用方自己节流。
 on_done / on_failed / on_cancelled 恰好触发一个；排队中的 fork 任务也能取消。子进程里 Job.inSubProcess() 为真。
-并发：MemAvailable 先留 48MB 给主进程，其余每 32MB 一个槽，夹在 1–8；低于 48MB 直接失败、不 fork。读不到 /proc/meminfo 按 4。句柄挂在拥有者实例上，模块级 _job 视为缺陷。
+并发：MemAvailable 先留 15MB 给主进程，其余每 32MB 一个槽，夹在 1–8；低于 15MB 直接失败、不 fork。读不到 /proc/meminfo 按 4。句柄挂在拥有者实例上，模块级 _job 视为缺陷。
 
 @module koplugin.book.workers.job
 --]]
@@ -234,8 +235,9 @@ function Job:_start()
     self.decoder = Protocol.newDecoder()
     local pid, read_fd = ffiUtil.runInSubProcess(function(_pid, write_fd)
         in_child = true
+        local keep_images = self.keep_images
         local slim_ok, slim_err = pcall(function()
-            require("workers.slim").afterFork()
+            require("workers.slim").afterFork(keep_images)
         end)
         if not slim_ok then
             logger.warn("book.worker slim failed", slim_err)
@@ -274,7 +276,7 @@ end
 --- worker 收到 progress(value)：子进程里每次调用写一帧（管道有容量上限，调用方自行节流），
 --- 父进程轮询时转给 opts.on_progress。
 ---@param worker fun(progress: fun(value: any)): any
----@param opts { name: string, kind: "instant"|"light"|"medium"|"heavy", on_done: function|nil, on_failed: function|nil, on_cancelled: function|nil, on_progress: fun(value: any)|nil, timeout: number|nil }
+---@param opts { name: string, kind: "instant"|"light"|"medium"|"heavy", on_done: function|nil, on_failed: function|nil, on_cancelled: function|nil, on_progress: fun(value: any)|nil, timeout: number|nil, keep_images: boolean|nil }
 ---@return table
 function Job.run(worker, opts)
     assert(type(worker) == "function", "workers.job.run: worker must be function")
@@ -293,6 +295,8 @@ function Job.run(worker, opts)
         on_failed = opts.on_failed,
         on_cancelled = opts.on_cancelled,
         on_progress = opts.on_progress,
+        -- 子进程要画父进程已解码的封面时置真，瘦身不得丢掉那两级位图缓存。
+        keep_images = opts.keep_images == true,
     }, Job)
     logger.dbg("book.worker queued", self.name, self.kind)
 
