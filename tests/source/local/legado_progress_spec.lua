@@ -11,10 +11,11 @@ package.loaded["json"] = { encode = Json.encode, decode = Json.decode }
 local Layout = require("source.local.layout")
 local legado = Layout.get("legado")
 
-Assert.eq(legado.progress_filename("Hello World", "Foo"), "Hello%20World_Foo.json")
+Assert.eq(legado.progress_filename("Hello World", "Foo"), "Hello World_Foo.json", "服务器上是原名，URL 由客户端编码")
 Assert.eq(legado.progress_filename("A/B", "C:D"), "A_B_C_D.json", "斜杠和冒号先换成下划线")
-Assert.eq(legado.progress_filename("100%", ""), "100%25_.json", "空作者仍留下划线")
+Assert.eq(legado.progress_filename("100%", ""), "100%_.json", "空作者仍留下划线")
 Assert.eq(legado.progress_filename("书名", "作者"), "书名_作者.json")
+Assert.eq(legado.progress_filename("甲\n乙： 丙", "丁"), "甲\n乙： 丙_丁.json", "换行原样保留，和阅读一致")
 
 local raw = legado.encode_progress({
     updated_at = 1700000200, chapter_idx = 4, fraction = 0.2, chapter_title = "第四章",

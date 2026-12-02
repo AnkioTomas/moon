@@ -6,6 +6,7 @@ WebDAV 书库布局。流水线只读这张表，不出现风格名字。
 --]]
 
 local Common = require("source.local.common")
+local Text = require("utils.text")
 
 local SOURCE_ID = Common.SOURCE_ID
 
@@ -27,32 +28,43 @@ local function progress_path(layout, client, rel)
     return layout:progress_dir(client) .. "/" .. layout:progress_file(client, rel)
 end
 
+local epubToc
+
+--- 本地 epub 的原始书名。阅读用 OPF 原文命名进度文件（标题里的换行不会折成空格），按路径缓存，
+--- 同步时每本书都要算一次文件名。
+local raw_titles = {}
+
+---@param path string|nil
+---@return string|nil
+local function epubRawTitle(path)
+    if type(path) ~= "string" or not path:lower():match("%.epub$") then return nil end
+    local cached = raw_titles[path]
+    if cached == nil then
+        cached = epubToc(path).title or false
+        raw_titles[path] = cached
+    end
+    return cached or nil
+end
+
 --- 书库行：WebDAV 身份，或本地书库目录里还没上传的同一本（绝对路径身份），两者进度文件名必须一致。
 ---@param client LocalClient
 ---@param rel string
 local function bookNameAuthor(client, rel)
     local BookDB, root = require("book.books_db"), Common.localRoot(client)
     local row = BookDB.get(SOURCE_ID, Common.remoteStableId(rel)) or root and BookDB.get(SOURCE_ID, root .. "/" .. rel)
-    local name = (row and Common.field(row.title)) or Common.stem(rel)
-    local author = row and type(row.authors) == "string" and row.authors or ""
     local path = row and type(row.path) == "string" and row.path or nil
+    local name = epubRawTitle(path) or (row and Common.field(row.title)) or Common.stem(rel)
+    local author = row and type(row.authors) == "string" and row.authors or ""
     return name, author, path
 end
 
---- 阅读 AppWebDav.getProgressFileName：先把 \/:*?"<>| 换成下划线，再按 replaceReservedChar 转义。
+--- 阅读 AppWebDav.getProgressFileName：把 \/:*?"<>| 换成下划线。阅读随后按 replaceReservedChar 转义，
+--- 那只是它拼 URL 的写法，服务器上的文件名是还原后的原名；这里返回原名，由 WebDAV 客户端统一编码。
 ---@param name string
 ---@param author string
 ---@return string
 local function legadoFileName(name, author)
-    local base = (name:gsub('[\\/:*?"<>|]', "_")) .. "_" .. (author:gsub('[\\/:*?"<>|]', "_"))
-    local reserved = {
-        ["%"] = "%25", [" "] = "%20", ['"'] = "%22", ["#"] = "%23",
-        ["&"] = "%26", ["("] = "%28", [")"] = "%29", ["+"] = "%2B",
-        [","] = "%2C", ["/"] = "%2F", [":"] = "%3A", [";"] = "%3B",
-        ["<"] = "%3C", ["="] = "%3D", [">"] = "%3E", ["?"] = "%3F",
-        ["@"] = "%40", ["\\"] = "%5C", ["|"] = "%7C",
-    }
-    return (base:gsub(".", function(ch) return reserved[ch] or ch end)) .. ".json"
+    return (name:gsub('[\\/:*?"<>|]', "_")) .. "_" .. (author:gsub('[\\/:*?"<>|]', "_")) .. ".json"
 end
 
 local function normHref(href)
@@ -96,8 +108,8 @@ end
 
 --- 打开 epub，数卷首，并按 NCX 顺序取出目录标题。打不开就是没有偏移。
 ---@param path string|nil
----@return { shift: integer, titles: string[] }
-local function epubToc(path)
+---@return { shift: integer, titles: string[], title: string|nil } title 是 OPF 里的原始书名（阅读按它命名进度文件，保留换行）
+function epubToc(path)
     local empty = { shift = 0, titles = {} }
     if type(path) ~= "string" or not path:lower():match("%.epub$") then return empty end
     local ok, info = pcall(function()
@@ -108,6 +120,9 @@ local function epubToc(path)
             local opf_path = (arc:extractToMemory("META-INF/container.xml") or ""):match('full%-path="([^"]+)"')
             if not opf_path then return empty end
             local opf = arc:extractToMemory(opf_path) or ""
+            local raw_title = opf:match("<dc:title[^>]*>(.-)</dc:title>")
+            local title = raw_title and Text.trim(Text.xmlDecode(raw_title:gsub("^<!%[CDATA%[(.*)%]%]>$", "%1"))) or nil
+            if title == "" then title = nil end
             local manifest = {}
             for tag in opf:gmatch("<item%s[^>]*>") do
                 local id, href = tag:match('%sid="([^"]*)"'), tag:match('%shref="([^"]*)"')
@@ -126,7 +141,7 @@ local function epubToc(path)
                     break
                 end
             end
-            if not ncx_href then return empty end
+            if not ncx_href then return { shift = 0, titles = {}, title = title } end
             local ncx_path = normHref(opf_dir .. "/" .. ncx_href)
             local ncx = arc:extractToMemory(ncx_path) or ""
             local nav = ncx:match("<navMap>(.-)</navMap>") or ""
@@ -137,7 +152,7 @@ local function epubToc(path)
             end
             local ncx_dir = ncx_path:match("^(.*)/") or ""
             local first = src and normHref(ncx_dir .. "/" .. src) or ""
-            return { shift = tocShift(spine, first), titles = titles }
+            return { shift = tocShift(spine, first), titles = titles, title = title }
         end)
         arc:close()
         if not read_ok then error(read) end
