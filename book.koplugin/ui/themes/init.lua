@@ -121,10 +121,93 @@ function Theme.chrome(muted)
     return muted or t.color.muted
 end
 
---- 当前主题令牌表。彩色时全场共用一个主题色（色板见 ui/themes/palettes.lua）：
---- 按钮、图标、标题、导航、统计全部取 accent——分角色着色实测看不出区别，不值一套管线，别再拆。
+local NIGHT_KEYS = {
+    page = true, ink = true, accent = true, muted = true, faint = true, disabled = true, rule = true,
+    bg = true, border_color = true, shadow_color = true, track = true, fill = true,
+}
+
+--- 饱和度低于它的颜色算「偏灰、偏白」，夜间翻转明暗；更艳的颜色保持原样。
+local NIGHT_GRAY_SATURATION = 0.25
+
+--- 夜间色：灰度翻转明暗；偏灰偏白的彩色保持色相翻转明度；艳色不动。
+---@param value number
+---@return number
+local function nightValue(value)
+    if value <= 0xFF then return 0xFF - value end
+    local r, g, b = math.floor(value / 0x10000) / 255, math.floor(value / 0x100) % 0x100 / 255, value % 0x100 / 255
+    local max, min = math.max(r, g, b), math.min(r, g, b)
+    if max > 0 and (max - min) / max >= NIGHT_GRAY_SATURATION then return value end
+    local l = (max + min) / 2
+    local d = max - min
+    local h, sat = 0, 0
+    if d > 0 then
+        sat = d / (1 - math.abs(2 * l - 1))
+        if max == r then h = ((g - b) / d) % 6
+        elseif max == g then h = (b - r) / d + 2
+        else h = (r - g) / d + 4 end
+    end
+    local nl = 1 - l
+    local c = (1 - math.abs(2 * nl - 1)) * sat
+    local x = c * (1 - math.abs(h % 2 - 1))
+    local m = nl - c / 2
+    local rr, gg, bb
+    if h < 1 then rr, gg, bb = c, x, 0
+    elseif h < 2 then rr, gg, bb = x, c, 0
+    elseif h < 3 then rr, gg, bb = 0, c, x
+    elseif h < 4 then rr, gg, bb = 0, x, c
+    elseif h < 5 then rr, gg, bb = x, 0, c
+    else rr, gg, bb = c, 0, x end
+    local function byte(v) return math.max(0, math.min(255, math.floor((v + m) * 255 + 0.5))) end
+    return byte(rr) * 0x10000 + byte(gg) * 0x100 + byte(bb)
+end
+
+local function nightCopy(source, override)
+    local out = {}
+    for key, value in pairs(source) do
+        if type(value) == "table" then
+            out[key] = nightCopy(value, type(override) == "table" and override[key] or nil)
+        elseif type(value) == "number" and NIGHT_KEYS[key] then
+            out[key] = nightValue(value)
+        else
+            out[key] = value
+        end
+    end
+    if type(override) == "table" then
+        for key, value in pairs(override) do
+            if type(value) == "number" then out[key] = value end
+        end
+    end
+    return out
+end
+
+local nighted = setmetatable({}, { __mode = "k" })
+
+--- 夜间令牌：主题文件里的 night 表（同结构，只写要换的颜色）优先，
+--- 其余灰、白类颜色自动翻转明暗，艳色保持。
+---@param t table
+---@return table
+local function nightTokens(t)
+    local hit = nighted[t]
+    if not hit then
+        hit = nightCopy(t, t.night)
+        hit.id, hit.night = t.id, nil
+        nighted[t] = hit
+    end
+    return hit
+end
+
+--- 当前主题令牌表。夜间返回夜间令牌。
 ---@return table
 function Theme.current()
+    local day = Theme.currentDay()
+    if require("utils.night").on() then return nightTokens(day) end
+    return day
+end
+
+--- 白天令牌表。彩色时全场共用一个主题色（色板见 ui/themes/palettes.lua）：
+--- 按钮、图标、标题、导航、统计全部取 accent——分角色着色实测看不出区别，不值一套管线，别再拆。
+---@return table
+function Theme.currentDay()
     local base = Theme.get(Theme.id())
     if not Theme.colorful() then return base end
     local conf = MoonSettings.get("ui")

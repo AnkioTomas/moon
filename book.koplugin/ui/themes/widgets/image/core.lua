@@ -36,6 +36,9 @@ UI 图标请用 ui.themes.widgets.icon（Material Icons 字体），不要走本
 @module koplugin.book.ui.themes.widgets.image.core
 --]]
 
+local Blitbuffer = require("ffi/blitbuffer")
+local Night = require("utils.night")
+local ffi = require("ffi")
 local CenterContainer = require("ui/widget/container/centercontainer")
 local Geom = require("ui/geometry")
 local UIManager = require("ui/uimanager")
@@ -46,6 +49,26 @@ local logger = require("utils.log")
 local Perf = require("utils.perf")
 local Theme = require("ui.themes")
 local Download = require("ui.themes.widgets.image.download")
+--- 夜间压暗一张位图：RGB 按 Night.FACTOR 缩，alpha 不动，透明处保持透明。
+---@param bb BlitBuffer
+local function nightPixels(bb)
+    local w, h = bb:getWidth(), bb:getHeight()
+    if bb:getType() ~= Blitbuffer.TYPE_BBRGB32 then
+        bb:darkenRect(0, 0, w, h, 1 - Night.FACTOR)
+        return
+    end
+    local data = ffi.cast("uint8_t*", bb.data)
+    local stride = tonumber(bb.stride)
+    local keep = Night.FACTOR
+    for y = 0, h - 1 do
+        local row = y * stride
+        for x = 0, w - 1 do
+            local i = row + x * 4
+            for c = 0, 2 do data[i + c] = math.floor(data[i + c] * keep) end
+        end
+    end
+end
+
 local ImageWidget = require("ui/widget/imagewidget")
 
 ---@class BookImage
@@ -479,6 +502,32 @@ local function asyncBox(src, headers, w, h, alpha, fb, on_ready, fallback_src, i
                 original_in_nightmode = not self._invert_in_night,
             }
             widget:getSize()
+            -- 夜间压暗。画的时候才看昼夜，切换夜间不用重建控件；压暗的副本挂在控件上，原位图不动。
+            if self._alpha and not self._invert_in_night then
+                widget.paintTo = function(this, bb, x, y)
+                    if not Night.on() then return ImageWidget.paintTo(this, bb, x, y) end
+                    this:getSize()
+                    local src = this._bb
+                    if not src then return ImageWidget.paintTo(this, bb, x, y) end
+                    if this._moon_dim_src ~= src then
+                        if this._moon_dim then this._moon_dim:free() end
+                        this._moon_dim = src:copy()
+                        this._moon_dim_src = src
+                        nightPixels(this._moon_dim)
+                    end
+                    this._bb = this._moon_dim
+                    local painted, err_paint = pcall(ImageWidget.paintTo, this, bb, x, y)
+                    this._bb = src
+                    if not painted then error(err_paint, 0) end
+                end
+                widget.free = function(this)
+                    if this._moon_dim then
+                        this._moon_dim:free()
+                        this._moon_dim, this._moon_dim_src = nil, nil
+                    end
+                    return ImageWidget.free(this)
+                end
+            end
         end)
         if not ok then
             if widget then widget:free() end

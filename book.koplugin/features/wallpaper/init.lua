@@ -37,6 +37,7 @@
 
 local Blitbuffer = require("ffi/blitbuffer")
 local Device = require("device")
+local Night = require("utils.night")
 local lfs = require("libs/libkoreader-lfs")
 local Image = require("utils.image")
 local MoonSettings = require("utils.settings")
@@ -328,35 +329,18 @@ function M.path(scope)
     return (resolved[id] or nil) --[[@as string|nil]]
 end
 
---- 墨水屏跟画布走。彩屏白天保留 RGB32；夜间压成灰度，避免整屏彩色再叠反色。
+--- 墨水屏跟画布走。彩屏保留 RGB32。
 --- BB4 不能改类型，否则 C 贴图直接退出。
 ---@param bpp integer|nil
 ---@param dim boolean|nil
 ---@return integer
 local function bufferType(bpp, dim)
     if bpp == Blitbuffer.TYPE_BB4 or bpp == Blitbuffer.TYPE_BB8 then return bpp end
-    if dim then return Blitbuffer.TYPE_BB8 end
     return bpp or Blitbuffer.TYPE_BBRGB32
 end
 
---- 解码结果没有透明像素就算背景不透明。RGB32 以外的类型没有 alpha。
----@param source BlitBuffer
----@return boolean
-local function sourceOpaque(source)
-    if not source.getType or source:getType() ~= Blitbuffer.TYPE_BBRGB32 then return true end
-    local data = require("ffi").cast("uint8_t*", source.data)
-    local stride = tonumber(source.stride)
-    for y = 0, source:getHeight() - 1 do
-        local row = y * stride
-        for x = 0, source:getWidth() - 1 do
-            if data[row + x * 4 + 3] ~= 255 then return false end
-        end
-    end
-    return true
-end
-
 --- 同步解一张铺好的位图；失败返回 nil。只给异步队列和阅读页预热用，禁止进 paintTo。
---- dim：夜间且背景不透明时压暗。阅读页也走这里；夜间写成灰度，排版引擎不会再反一次。
+--- dim：夜间时垫黑底并压暗，透明处保持黑底。阅读页也走这里。
 ---@param path string
 ---@param w number
 ---@param h number
@@ -375,7 +359,6 @@ local function decodeSurface(path, w, h, bpp, contain, opacity, dim)
         if not iw or not ih or iw <= 0 or ih <= 0 then
             error("cannot decode wallpaper: " .. tostring(path))
         end
-        local opaque = dim and sourceOpaque(source)
         local image = require("ui/widget/imagewidget"):new{
             image = source,
             image_disposable = true,
@@ -387,12 +370,11 @@ local function decodeSurface(path, w, h, bpp, contain, opacity, dim)
             original_in_nightmode = false,
         }
         bb = Blitbuffer.new(w, h, bufferType(bpp, dim)) --[[@as BlitBuffer]]
-        bb:fill(Blitbuffer.COLOR_WHITE)
+        bb:fill(dim and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE)
         image:paintTo(bb, 0, 0)
         image:free()
-        if opacity < 100 then bb:lightenRect(0, 0, w, h, 1 - opacity / 100) end
-        -- 留大约两成：纯白落到 50 上下，线稿还在，白底不再刺眼。
-        if opaque then bb:darkenRect(0, 0, w, h, 0.8) end
+        if not dim and opacity < 100 then bb:lightenRect(0, 0, w, h, 1 - opacity / 100) end
+        if dim then bb:darkenRect(0, 0, w, h, 0.5) end
     end)
     if not ok then
         if bb and bb.free then bb:free() end
@@ -413,7 +395,7 @@ local function surface(w, h, bpp, scope)
     if not path then return nil end
     local contain = M.contain(scope)
     local opacity = M.opacity(scope)
-    local dim = Screen.night_mode and true or false
+    local dim = Night.on()
     local key = table.concat({
         path, w, h, contain and "contain" or "cover", bufferType(bpp, dim), opacity,
         dim and "night" or "day",
@@ -427,7 +409,7 @@ local function surface(w, h, bpp, scope)
     UIManager:nextTick(require("ui.guard").wrap("wallpaper.decode", function()
         pending[key] = nil
         if queued_rev ~= revision then return end
-        if (Screen.night_mode and true or false) ~= dim then return end
+        if (Night.on()) ~= dim then return end
         if takeCached(key) then return end
         local bb = decodeSurface(path, w, h, bpp, contain, opacity, dim)
         if not bb then return end
@@ -479,9 +461,9 @@ function M.skipPageBg(scope)
     if not path then return false end
     local key = table.concat({
         path, w, h, M.contain(scope) and "contain" or "cover",
-        bufferType(screen_bb and screen_bb.getType and screen_bb:getType() or nil, Screen.night_mode),
+        bufferType(screen_bb and screen_bb.getType and screen_bb:getType() or nil, Night.on()),
         M.opacity(scope),
-        Screen.night_mode and "night" or "day",
+        Night.on() and "night" or "day",
     }, "|")
     for i = 1, #cached do
         if cached[i].key == key then return true end
@@ -733,7 +715,7 @@ function M.onReaderReady(plugin)
         return
     end
     local contain, opacity = M.contain("reader"), M.opacity("reader")
-    local dim = Screen.night_mode and true or false
+    local dim = Night.on()
     local key = table.concat({
         path, w, h, contain and "contain" or "cover", opacity, dim and "night" or "day",
     }, "|")
@@ -752,7 +734,7 @@ function M.onReaderReady(plugin)
     require("ui/uimanager"):nextTick(require("ui.guard").wrap("wallpaper.reader", function()
         if queued_rev ~= revision then return end
         if ui.document ~= document then return end
-        if (Screen.night_mode and true or false) ~= dim then return end
+        if (Night.on()) ~= dim then return end
         local screen_bb = Screen.bb
         local bpp = screen_bb and screen_bb.getType and screen_bb:getType() or nil
         local img = decodeSurface(path, w, h, bpp, contain, opacity, dim)

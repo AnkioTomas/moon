@@ -440,6 +440,7 @@ NightMode.alignDocumentBlit = alignDocumentBlit
 NightMode.alignImageBlits = alignImageBlits
 
 function NightMode.onCreate()
+    require("utils.night").install()
     alignImageBlits()
     alignColorBlits()
     alignDocumentBlit()

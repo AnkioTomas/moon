@@ -102,10 +102,9 @@ local function writePNG(path, width, height, paint, transparent, full_color)
     assert(height > 0 and height == math.floor(height), "invalid image height")
     local bb
     local tmp = path .. ".part"
-    -- 画的是文件不是屏幕：ImageWidget 等在夜间模式会预先反色去抵消整屏反色，
-    -- 离屏写 PNG 时照做就存成底片。绘制期间关掉 night_mode，结束（含出错）恢复。
-    local night = Screen.night_mode
-    Screen.night_mode = false
+    -- 画的是文件不是屏幕：夜间色和压暗不应写进锁屏 PNG。绘制期间关掉夜间，结束（含出错）恢复。
+    local night = Screen.moon_night
+    Screen.moon_night = false
     local ok, err = xpcall(function()
         local dir = path:match("(.+)/[^/]+$")
         if dir then
@@ -127,7 +126,7 @@ local function writePNG(path, width, height, paint, transparent, full_color)
         local renamed, reason = os.rename(tmp, path)
         if not renamed then error(reason or "rename failed") end
     end, debug.traceback)
-    Screen.night_mode = night
+    Screen.moon_night = night
     if bb then bb:free() end
     if not ok then os.remove(tmp) end
     return ok, err

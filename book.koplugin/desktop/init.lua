@@ -40,6 +40,7 @@ local OverlapGroup = require("ui/widget/overlapgroup")
 local UIManager = require("ui/uimanager")
 local logger = require("utils.log")
 local Perf = require("utils.perf")
+local Night = require("utils.night")
 local _ = require("gettext")
 local Screen = Device.screen
 
@@ -200,7 +201,7 @@ end
 local function shellKey()
     return table.concat({
         Screen:getWidth(), Screen:getHeight(), tostring(MoonSettings.get("ui").ui_theme), Theme.scale(),
-        tostring(MoonSettings.get("ui").theme_preset),
+        tostring(MoonSettings.get("ui").theme_preset), tostring(Night.on()),
     }, ":")
 end
 
@@ -349,7 +350,7 @@ function Desktop:onStoreChanged()
     self:updateView()
 end
 
---- 建各页与手势区，拼出第一帧（显示与刷屏由调用方 UIManager:show 负责）。
+--- 建各页与手势区。壳不在这里拼：open 紧接着 activate，这里拼完会被 activate 整页拆掉再拼一遍。
 function Desktop:init()
     self.active = false
     self._books_sync, self._stats_sync = {}, {}
@@ -389,17 +390,28 @@ function Desktop:init()
     self.key_events.DesktopBack = { { Device.input.group.Back } }
     -- sendEvent 只打栈顶：手势插件 Dispatcher 动作要落到 FM 的 DeviceListener 等模块。
     self.active_widgets = { Gesture.dispatcher(self.plugin.ui) }
-    self:build()
+    syncTabs(self)
 end
 
 --- 桌面回到前台：打开后、系统唤醒（Resume 经 UIManager 广播直达，插件不要再转发，否则重复）。
---- 当前页重建一次：首页组件读到新数据；休眠时被 deactivate 取消的页内加载随 updateView 重新发起。
+--- 第一次进前台只拼一帧。之后每次唤醒重建当前页：首页组件读到新数据，休眠时被 deactivate 取消的加载重新发起。
 function Desktop:activate()
     if self.closed then return end
     self.active = true
-    notify(self.topbar, "activate")
-    notify(self:page(self.tab), "activate")
-    self:updateView()
+    require("utils.night").setDesktop(true)
+    local fresh = not self._shell
+    if fresh then
+        -- 页先标前台，build 里的 updateView 才能把首页组件启动。顶栏等壳拼完再启动，
+        -- 否则 refresh 会去换一个还不存在的层。
+        notify(self:page(self.tab), "activate")
+        self:build()
+        UIManager:setDirty(self, "ui")
+        notify(self.topbar, "activate")
+    else
+        notify(self.topbar, "activate")
+        notify(self:page(self.tab), "activate")
+        self:updateView()
+    end
     -- 扩展的前台维护（更新检查、校时等）走桌面 Resume，不在插件 init / 网络回调里抢跑。
     Ext.emit("desktop.activated", self)
     require("desktop.welcome").promptDocs(self)
@@ -411,6 +423,7 @@ Desktop.onResume = Desktop.activate
 
 function Desktop:deactivate()
     self.active = false
+    require("utils.night").setDesktop(false)
     broadcast(self, "deactivate")
 end
 --- 系统休眠广播直达（窗口在栈上）。

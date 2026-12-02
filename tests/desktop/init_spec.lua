@@ -100,9 +100,18 @@ local function ids()
     return table.concat(out, ",")
 end
 
-do -- 首帧：三层就位，未 resume 不刷屏
+do -- 构造只建页对象：不拼壳、不刷屏
     Assert.eq(desk.tab, "home")
     Assert.eq(ids(), "home,library,insight,settings")
+    Assert.is_nil(desk.layers)
+    Assert.is_nil(desk._shell)
+    Assert.len(Kit.dirty, 0)
+end
+
+do -- 第一次进前台只拼一帧；再唤醒才拆掉重做
+    local n = #synced
+    desk:activate()
+    Assert.is_true(desk.active)
     Assert.eq(desk.layers[1].page, "home")
     Assert.eq(desk.layers[1].dimen.w, 600)
     Assert.eq(desk.layers[1].dimen.h, 800 - 30 - BAR_H)
@@ -111,20 +120,18 @@ do -- 首帧：三层就位，未 resume 不刷屏
     Assert.eq(desk.layers[3].overlap_offset[2], 800 - BAR_H)
     Assert.eq(desk:contentHeight(), 800 - 30 - BAR_H)
     Assert.eq(desk[1][1], desk.layers)
-    Assert.len(Kit.dirty, 0)
     Assert.len(tabs(), 4)
-end
-
-do -- Resume：只唤醒顶栏与当前页，触发静默更新检查，并 Sync.open 扫盘
-    local n = #synced
-    local old_content = desk.layers[1]
-    desk:activate()
-    Assert.is_true(desk.active)
-    Assert.is_true(desk.layers[1] ~= old_content, "唤醒重建当前页：休眠中被取消的加载重新发起")
-    Assert.eq(drain(), "topbar.resume,home.resume")
+    Assert.eq(drain(), "home.resume,topbar.resume")
     Assert.eq(checks[1], "/plugins/book.koplugin")
     Assert.eq(#synced, n + 1, "回前台触发书架同步")
     Assert.eq(synced[#synced], desk)
+
+    local built = desk.layers[1]
+    desk:deactivate()
+    Assert.eq(drain(), "topbar.pause,home.pause,library.pause,store.pause,insight.pause,settings.pause")
+    desk:activate()
+    Assert.is_true(desk.layers[1] ~= built, "唤醒重建当前页：休眠中被取消的加载重新发起")
+    Assert.eq(drain(), "topbar.resume,home.resume")
 end
 
 do -- 点底栏切页：旧页 pause、新页 resume(changed)，只换内容 / 底栏层，只刷顶栏以下
