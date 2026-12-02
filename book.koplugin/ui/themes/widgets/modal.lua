@@ -336,6 +336,7 @@ end
 function Modal:onCloseWidget()
     local cb = self.close_callback
     self.close_callback = nil
+    if self._mask then Mask.release() end
     if cb then cb() end
 end
 

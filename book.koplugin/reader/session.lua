@@ -408,13 +408,18 @@ function Session.onPageUpdate(plugin, page)
         require("reader.session.stats").onPage(nil)
         return
     end
-    -- 每翻一页都走这里，这里慢就是「翻不动」：超 100ms 记下来。
+    -- 每翻一页都走这里，这里慢就是「翻不动」：超 100ms 记下来，并带上各步耗时。
     local Perf = require("utils.perf")
     local started_at = Perf.now()
+    local span = Perf.begin("page.update")
     Snapshot.refresh(session, page)
+    span:lap("snapshot")
     updateReadState(session)
+    span:lap("read_state")
     require("reader.session.stats").onPage(session)
+    span:lap("stats")
     require("utils.extension").emit("reader.page_updated", plugin)
+    span:lap("ext")
     local source = session.identity.source
     if source then
         source:onEvent("page_changed", {
@@ -425,8 +430,10 @@ function Session.onPageUpdate(plugin, page)
             position = session.position,
         })
     end
+    span:lap("source")
     ChapterMode.refreshTocIfNeeded(session)
-    Perf.slow("page.update", started_at)
+    span:lap("toc")
+    if Perf.elapsedMs(started_at) >= 100 then span:finish(100) end
     require("reader.page_diag").notePageUpdate(started_at, session.page)
 end
 

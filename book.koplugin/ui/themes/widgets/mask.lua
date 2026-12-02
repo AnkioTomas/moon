@@ -55,6 +55,14 @@ local function meshBuffer(w, h, night)
     return bb
 end
 
+--- 弹窗关闭后释放整屏点阵缓冲（RGB32 整屏约 6MB，低内存 Kindle 上不能常驻）；下次开遮罩时按行模板重建，很快。
+function Mask.release()
+    if mesh then
+        mesh.bb:free()
+        mesh = nil
+    end
+end
+
 function Mask:paintTo(bb, x, y)
     if not MoonSettings.get("ui").mesh_mask then return end
     local w, h = self.dimen.w, self.dimen.h

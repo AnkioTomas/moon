@@ -53,6 +53,8 @@ function ReaderExit.closeToDesktop(ui, plugin)
             if not lfs.attributes(file, "access") then DocCache.cached[key] = nil end
         end
         if ui and ui.onClose then ui:onClose() end
+        -- KOReader 只在下次开书时才 GC；不收的话整本书的残留与随后重建的 FM / 桌面叠在一起，低内存机型在此处顶到上限。
+        collectgarbage()
         Perf.slow("exit onClose", started_at)
         -- 打开书时 ReaderUI 会关掉 FileManager；这里先重建，否则关闭文档后窗口栈为空直接退出。
         local fm = Desktop.ensureFileManager()
