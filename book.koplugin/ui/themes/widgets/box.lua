@@ -59,6 +59,61 @@ local function outsideCorner(i, j, r)
     return dx * dx + dy * dy > r * r
 end
 
+-- 每行角外像素是行首连续一段（i 增大时离圆心越近），按半径缓存各行段长。
+local run_cache = {}
+
+---@param r number
+---@return integer[] runs runs[j + 1] = 第 j 行（离外边缘 j 像素）角外段长
+local function cornerRuns(r)
+    local runs = run_cache[r]
+    if runs then return runs end
+    runs = {}
+    for j = 0, r - 1 do
+        local n = 0
+        while n < r and outsideCorner(n, j, r) do n = n + 1 end
+        runs[j + 1] = n
+    end
+    run_cache[r] = runs
+    return runs
+end
+
+--- 四个 r×r 角块各抄进一张 2r×2r 的小位图（原生 blit，不逐像素走 Lua），按行段还原。
+--- 逐像素 getPixel/setPixel 在 Kindle 上每个框要上千次 Lua 调用，快捷面板一次重绘就卡几百毫秒。
+---@param bb BlitBuffer
+---@param x number
+---@param y number
+---@param w number
+---@param h number
+---@param r number
+---@return table|nil 越出画布时返回 nil，走逐像素路径
+local function snapshotCornersNative(bb, x, y, w, h, r)
+    if x < 0 or y < 0 or x + w > bb:getWidth() or y + h > bb:getHeight() then return nil end
+    local tmp = require("ffi/blitbuffer").new(2 * r, 2 * r, bb:getType())
+    local right, bottom = x + w - r, y + h - r
+    tmp:blitFrom(bb, 0, 0, x, y, r, r)
+    tmp:blitFrom(bb, r, 0, right, y, r, r)
+    tmp:blitFrom(bb, 0, r, x, bottom, r, r)
+    tmp:blitFrom(bb, r, r, right, bottom, r, r)
+    return { tmp = tmp, x = x, y = y, right = right, bottom = bottom, r = r }
+end
+
+---@param bb BlitBuffer
+---@param saved table
+local function restoreCornersNative(bb, saved)
+    local runs, r, tmp = cornerRuns(saved.r), saved.r, saved.tmp
+    for j = 0, r - 1 do
+        local n = runs[j + 1]
+        if n > 0 then
+            local k = r - 1 - j
+            bb:blitFrom(tmp, saved.x, saved.y + j, 0, j, n, 1)
+            bb:blitFrom(tmp, saved.right + r - n, saved.y + j, r + r - n, j, n, 1)
+            bb:blitFrom(tmp, saved.x, saved.bottom + k, 0, r + k, n, 1)
+            bb:blitFrom(tmp, saved.right + r - n, saved.bottom + k, r + r - n, r + k, n, 1)
+        end
+    end
+    tmp:free()
+end
+
 --- 子件绘制前抄下四角圆外的颜色，画完写回。直角位图就停在圆角里面。
 ---@param bb BlitBuffer
 ---@param x number
@@ -66,9 +121,13 @@ end
 ---@param w number
 ---@param h number
 ---@param r number
----@return table[]|nil
+---@return table|nil
 local function snapshotCorners(bb, x, y, w, h, r)
     if not bb.getPixel or not bb.getWidth then return nil end
+    if bb.blitFrom and bb.getType and bb:getType() then
+        local native = snapshotCornersNative(bb, x, y, w, h, r)
+        if native then return native end
+    end
     local bw, bh = bb:getWidth(), bb:getHeight()
     local saved = {}
     local function take(px, py)
@@ -95,6 +154,29 @@ local function snapshotCorners(bb, x, y, w, h, r)
     return saved
 end
 
+---@param bb BlitBuffer
+---@param saved table|nil
+local function restoreCorners(bb, saved)
+    if not saved then return end
+    if saved.tmp then return restoreCornersNative(bb, saved) end
+    for _idx, pixel in ipairs(saved) do bb:setPixel(pixel[1], pixel[2], pixel[3]) end
+end
+
+-- KOReader 的 paintRoundedRect 圆角逐像素填，大圆角（胶囊、圆章）在设备上一次要几百毫秒。
+-- 圆角外每行只是行首一段，改成逐行 paintRect（C 贴块）。边缘没有抗锯齿，有边框时由边框盖住。
+---@param bb BlitBuffer
+---@param rgb boolean
+local function fillRounded(bb, rgb, x, y, w, h, color, r)
+    local rect = rgb and bb.paintRectRGB32 or bb.paintRect
+    for row = 0, r - 1 do
+        local dy = r - row - 0.5
+        local inset = r - math.floor(math.sqrt(r * r - dy * dy) + 0.5)
+        rect(bb, x + inset, y + row, w - 2 * inset, 1, color)
+        rect(bb, x + inset, y + h - 1 - row, w - 2 * inset, 1, color)
+    end
+    rect(bb, x, y + r, w, h - 2 * r, color)
+end
+
 ---@param bb BlitBuffer 目标画布
 ---@param x number
 ---@param y number
@@ -116,8 +198,13 @@ function Box:paintTo(bb, x, y)
         bb:lightenRect(x, y, w, h, self.bg_alpha / 100)
     elseif draw_bg then
         -- Theme.isRgb：令牌是数字时 >0xFF 走 RGB32；已是 ColorRGB32 时不能和 0xFF 比。
-        local paint = Theme.isRgb(s.bg) and bb.paintRoundedRectRGB32 or bb.paintRoundedRect
-        paint(bb, x, y, w, h, Theme.color(s.bg), r)
+        local rgb = Theme.isRgb(s.bg)
+        if r > 0 and bb.blitFrom and bb.getType and bb:getType() then
+            fillRounded(bb, rgb, x, y, w, h, Theme.color(s.bg), r)
+        else
+            local paint = rgb and bb.paintRoundedRectRGB32 or bb.paintRoundedRect
+            paint(bb, x, y, w, h, Theme.color(s.bg), r)
+        end
     end
     local border = Theme.px(s.border or 0)
     if border > 0 then
@@ -129,17 +216,12 @@ function Box:paintTo(bb, x, y)
     end
     local child = self[1]
     if not child then
-        if saved then
-            for _idx, pixel in ipairs(saved) do bb:setPixel(pixel[1], pixel[2], pixel[3]) end
-        end
+        restoreCorners(bb, saved)
         return
     end
     local cs = child:getSize()
     child:paintTo(bb, x + math.floor((w - cs.w) / 2), y + math.floor((h - cs.h) / 2))
-    if not saved then return end
-    for _idx, pixel in ipairs(saved) do
-        bb:setPixel(pixel[1], pixel[2], pixel[3])
-    end
+    restoreCorners(bb, saved)
 end
 
 return Box
