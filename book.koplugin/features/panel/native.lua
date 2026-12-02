@@ -288,7 +288,8 @@ local function renderPanelContent(menu)
     table.insert(menu.layout, menu.bar.icon_widgets)
     -- 面板自绘内容从 Tab 栏下移一点，避免贴顶。
     table.insert(menu.item_group, W.VerticalSpan:new{ width = W.Theme.px(W.Theme.current().space.lg) })
-    table.insert(menu.item_group, buildPanel(menu, W))
+    local panel = buildPanel(menu, W)
+    table.insert(menu.item_group, panel)
     table.insert(menu.item_group, menu.footer_top_margin)
     table.insert(menu.item_group, menu.footer)
     updateTimeInfo(menu)
@@ -329,6 +330,72 @@ local function paintMesh(menu, bb, x)
     Mask:new{ dimen = Geom:new{ w = menu.screen_size.w, h = h } }:paintTo(bb, x, top)
 end
 
+--- 插件自己渲染的 Tab 都带 "_" 开头的标记键（_book_quick_panel、_kogames、_papersprite_attic）；
+--- 月读给原生文件浏览 Tab 打的 _book_drawer_patched 等状态键不算。
+---@param item_table table|nil
+local function pluginTab(item_table)
+    for k in pairs(item_table or {}) do
+        if type(k) == "string" and k:sub(1, 1) == "_" and not k:find("_patched$")
+            and not k:find("_editing$") and k ~= "_book_fill" then
+            return true
+        end
+    end
+    return false
+end
+
+--- 夜间：原生 Tab 整块反色，交给 KOReader；插件 Tab 内容不反色（按月读夜间配色画），
+--- 只有 Tab 栏和页脚这两块原生控件在白底上画完再反色。
+---@param menu table
+---@return table|nil invert 画完后要反色的区域
+local function nightFrame(menu)
+    local Night = require("utils.night")
+    local Blitbuffer = require("ffi/blitbuffer")
+    local on = Night.on()
+    menu.menu_frame.background = Blitbuffer.COLOR_WHITE
+    menu.menu_frame.color = Blitbuffer.COLOR_BLACK
+    menu._night_panel = on and pluginTab(menu.item_table) and Device:isTouchDevice()
+    if not on then return nil end
+    -- 时间只局部刷新时不经过整框反色，自己在白底上画再反色
+    local time = menu.time_info
+    if time and not time._night_wrapped then
+        time._night_wrapped = true
+        local paint = time.paintTo
+        time.paintTo = function(self, bb, x, y)
+            if menu._in_paint or not Night.on() then return paint(self, bb, x, y) end
+            local size = self:getSize()
+            bb:paintRect(x, y, size.w, size.h, Blitbuffer.COLOR_WHITE)
+            paint(self, bb, x, y)
+            bb:invertRect(x, y, size.w, size.h)
+        end
+    end
+    if not menu.footer._night_end_hook then
+        menu.footer._night_end_hook = true
+        local paint = menu.footer.paintTo
+        menu.footer.paintTo = function(self, bb, x, y)
+            menu._night_end = y + self:getSize().h
+            return paint(self, bb, x, y)
+        end
+    end
+    if not menu._night_panel then return "native" end
+    menu.menu_frame.background = Blitbuffer.COLOR_BLACK
+    menu.menu_frame.color = Blitbuffer.COLOR_WHITE
+    for _i, part in ipairs({ menu.bar, menu.footer }) do
+        if not part._night_wrapped then
+            part._night_wrapped = true
+            local paint = part.paintTo
+            part.paintTo = function(self, bb, x, y)
+                if not menu._night_panel then return paint(self, bb, x, y) end
+                -- bar.dimen 不含底下的分割线，取内容真实高度
+                local size = (self == menu.bar and self[1] or self):getSize()
+                bb:paintRect(x, y, size.w, size.h, Blitbuffer.COLOR_WHITE)
+                paint(self, bb, x, y)
+                bb:invertRect(x, y, size.w, size.h)
+            end
+        end
+    end
+    return nil
+end
+
 --- 一次性 patch TouchMenu：触屏设备命中面板 Tab 时改走自绘渲染；
 --- 菜单下方铺主题网点遮罩，点遮罩由原生 TapCloseAllMenus 关菜单。
 local function patchTouchMenu()
@@ -356,7 +423,16 @@ local function patchTouchMenu()
     end
     local original_paint = TouchMenu.paintTo
     TouchMenu.paintTo = function(self, bb, x, y)
+        local area = nightFrame(self)
+        self._in_paint = true
         original_paint(self, bb, x, y)
+        self._in_paint = nil
+        if area == "native" then
+            -- 菜单高度可能刚变矮，dimen 会过期；反色到页脚底边为止，别碰下面的桌面
+            local d = self.menu_frame.dimen
+            local bottom = (self._night_end or (d.y + d.h)) + self.bordersize + self.padding
+            bb:invertRect(d.x, d.y, d.w, bottom - d.y)
+        end
         Guard.paint("quick panel mesh", paintMesh, self, bb, x)
     end
     -- 编辑态挂在跨次打开复用的 tab 表上；点遮罩 / 返回键关菜单不经面板回调，只能在这里清。
