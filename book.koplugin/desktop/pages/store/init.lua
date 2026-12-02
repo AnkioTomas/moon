@@ -362,7 +362,7 @@ end
 ---@param page number
 function Store:gotoPage(page)
     local loaded_pages = self:pages()
-    page = Input.page(page, loaded_pages + (self.continuation and 1 or 0))
+    page = Input.page(page, loaded_pages + (self.continuation and 1 or 0), self.continuation == nil)
     if self.continuation and page > loaded_pages then
         if not self.request then self:fetch(self.continuation) end
         return

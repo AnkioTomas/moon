@@ -782,6 +782,7 @@ function Library:build(ctx, state, opts)
     return frame(w, h, head, body, m.grid_h, {
         page = opts.page or 1,
         pages = opts.pages or 1,
+        cycle = not opts.has_more,
         keys = false,
         on_page = opts.on_page,
     })
