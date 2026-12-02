@@ -614,9 +614,10 @@ function M.paintWindow(bb, x, y, w, h, scope)
     local sx, sy = math.max(0, math.floor(x)), math.max(0, math.floor(y))
     w, h = math.min(w, sw - sx), math.min(h, sh - sy)
     if w <= 0 or h <= 0 then return false end
-    local img = surface(sw, sh, bb.getType and bb:getType() or nil, scope)
+    -- 按窗口自己的尺寸取图：边框图贴合弹窗，而不是整屏图裁出一块。
+    local img = surface(w, h, bb.getType and bb:getType() or nil, scope)
     if not img then return false end
-    blitWallpaper(bb, img, sx, sy, sx, sy, w, h)
+    blitWallpaper(bb, img, sx, sy, 0, 0, w, h)
     return true
 end
 
