@@ -151,19 +151,31 @@ function CreCache.warm(ui, path)
     require("utils.log").info("chapter cache warm", path)
 end
 
---- 马上要打开 path。正在预排这一章就让它落盘并等它退出；预排的是别的章就丢掉。
+local FINISH_WAIT_MS = 2000
+
+--- 马上要打开 path。预排的是别的章、或还没排完就丢掉（等它排完等于把切章卡死在主线程）；
+--- 排完了只差落盘，就让它落盘并限时等它退出，超时强杀，缓存没写成只是退回正常解析。
 ---@param path string
 function CreCache.finish(path)
     local current = job
     if not current then return end
-    if current.path ~= path then
+    if current.path ~= path or not state or state[1] == 0 then
         CreCache.stop()
         return
     end
     job = nil
-    if state then state[2] = 1 end
+    state[2] = 1
     local ffiutil = require("ffi/util")
-    ffiutil.isSubProcessDone(current.pid, true)
+    local waited = 0
+    while not ffiutil.isSubProcessDone(current.pid) and waited < FINISH_WAIT_MS do
+        ffiutil.usleep(10000)
+        waited = waited + 10
+    end
+    if waited >= FINISH_WAIT_MS then
+        require("utils.log").warn("chapter cache finish timeout", path)
+        ffiutil.terminateSubProcess(current.pid)
+        ffiutil.isSubProcessDone(current.pid, true)
+    end
     resetState()
 end
 
