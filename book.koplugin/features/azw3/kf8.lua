@@ -5,7 +5,8 @@ KF8（AZW3）→ 单文件 HTML + 资源，交给 CREngine 渲染。
 PalmDB 分节 → 文本记录解压（无压缩 / PalmDOC / HUFF·CDIC）→ FDST 切流 → SKEL/DIV 索引重建 XHTML
 → 改写 kindle:embed / kindle:flow / kindle:pos 引用。
 
-只处理独立 KF8（MOBI 版本 8）。MOBI6 与 MOBI6+KF8 合并文件返回 nil：CREngine 能直接按 MOBI 读。
+只处理独立 KF8（MOBI 版本 8）。MOBI6 与 MOBI6+KF8 合并文件返回 nil：CREngine 能直接按 MOBI 读；
+唯一例外是头里首个非正文记录为 0xFFFFFFFF 的 MOBI6（见 fixFirstNonBook）：先原地改四字节再返回 nil，改不了才返回改好头的副本 `book.mobi`。
 DRM、结构损坏直接 error。HUFF/CDIC 见 `features.azw3.huff`。
 
   local info = Kf8.extract(path, dir)
@@ -55,7 +56,7 @@ end
 
 --- 读 PalmDB 分节表与 MOBI 头，按需 seek 取节（不整本读入内存）。
 --- section(sec0) 越界返回 nil，截断报错。非独立 KF8（MOBI 版本不是 8）时 header 为 nil。
----@return fun(sec0: number): string|nil section, number count, string|nil header
+---@return fun(sec0: number): string|nil section, number count, string|nil header, string mobi0 记录 0 原文
 local function openBook(f)
     local pdb = f:read(78) or ""
     if #pdb < 78 or pdb:sub(61, 68) ~= "BOOKMOBI" then error("not a BOOKMOBI container") end
@@ -77,7 +78,7 @@ local function openBook(f)
     end
     local header = section(0) or ""
     if header:sub(17, 20) ~= "MOBI" then error("missing MOBI header") end
-    return section, count, u32(header, 36) == 8 and header or nil
+    return section, count, u32(header, 36) == 8 and header or nil, header
 end
 
 --- 打开文件跑 fn(f, ...)，出错也关闭句柄后原样抛出；写文件时 close 失败（刷盘）同样报错。
@@ -456,9 +457,51 @@ function Kf8.probe(path)
     return withFile(path, "rb", probeFile)
 end
 
-local function extractFile(f, dir)
-    local section, count, header = openBook(f)
-    if not header then return nil end
+--- partialMD5（书籍身份）只采样偏移 0、1024、4096、16384…（lshift(1024, 2i)，i=-1 时位移取模得 0）处各 1024 字节。
+local function hashed(at, size)
+    if at < 1024 then return true end
+    local offset = 1024
+    for _i = 0, 10 do
+        if at < offset + 1024 and at + size > offset then return true end
+        offset = offset * 4
+    end
+    return false
+end
+
+--- MOBI6 头里「首个非正文记录」是 0xFFFFFFFF 时，CREngine 会算出 0xFFFFFFFE 条正文记录而报
+--- Error reading PDB。这四个字节不在 partialMD5 采样窗口内时直接原地改写（不改身份、不复制整本）；
+--- 压在采样窗口里或文件不可写时，改好头存成缓存副本 book.mobi 给 CREngine 读。
+local function fixFirstNonBook(f, path, dir, mobi0)
+    if u32(mobi0, 80) ~= NULL_INDEX then return nil end
+    f:seek("set", 78)
+    local at = u32(f:read(4), 0) + 80
+    local count = u16(mobi0, 8) + 1
+    local fixed = string.char(0, 0, math.floor(count / 256), count % 256)
+    if not hashed(at, 4) then
+        local rw = io.open(path, "r+b")
+        if rw then
+            rw:seek("set", at)
+            local ok = rw:write(fixed)
+            local closed = rw:close()
+            if ok and closed then return nil end
+        end
+    end
+    f:seek("set", 0)
+    withFile(dir .. "/book.mobi", "wb", function(out)
+        assert(out:write(assert(f:read(at)), fixed))
+        f:seek("cur", 4)
+        while true do
+            local chunk = f:read(1024 * 1024)
+            if not chunk then break end
+            assert(out:write(chunk))
+        end
+    end)
+    return { html = "book.mobi", metadata = {}, toc = {} }
+end
+
+local function extractFile(f, dir, path)
+    local section, count, header, mobi0 = openBook(f)
+    if not header then return fixFirstNonBook(f, path, dir, mobi0) end
     if require("utils.mobi").encryption(header) ~= 0 then error("DRM-encrypted AZW3 is not supported") end
     local fdstidx = u32(header, 0xC0)
     local first_image = u32(header, 0x6C)
@@ -584,9 +627,9 @@ end
 --- 解析独立 KF8 并把 HTML / CSS / 图片写进 dir（目录须已存在）。
 ---@param path string
 ---@param dir string
----@return Kf8Info|nil info 非独立 KF8（MOBI6 / 合并文件）时为 nil
+---@return Kf8Info|nil info 非独立 KF8（MOBI6 / 合并文件）时为 nil；头坏掉的 MOBI6 为 { html = "book.mobi" }
 function Kf8.extract(path, dir)
-    return withFile(path, "rb", extractFile, dir)
+    return withFile(path, "rb", extractFile, dir, path)
 end
 
 return Kf8

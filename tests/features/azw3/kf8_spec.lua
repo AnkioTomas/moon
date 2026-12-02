@@ -90,6 +90,57 @@ do
     Assert.is_nil(readFile(dir .. "/book.html"), "不写任何产物")
 end
 
+-- MOBI6 头里「首个非正文记录」是 0xFFFFFFFF（漫画转换器产物）：CREngine 读不了
+do
+    local function u32(raw, o) return raw:byte(o + 1) * 16777216 + raw:byte(o + 2) * 65536 + raw:byte(o + 3) * 256 + raw:byte(o + 4) end
+    local function bad(name, pad)
+        local book = root .. "/" .. name .. ".mobi"
+        local dir = root .. "/" .. name
+        os.execute("mkdir -p '" .. dir .. "'")
+        Fixture.write(book, { version = 6 })
+        local raw = readFile(book)
+        local count = raw:byte(77) * 256 + raw:byte(78)
+        local table_end = 78 + count * 8
+        local entries = {}
+        for i = 0, count - 1 do
+            local o = 78 + i * 8
+            local shifted = u32(raw, o) + pad
+            entries[#entries + 1] = string.char(math.floor(shifted / 16777216) % 256, math.floor(shifted / 65536) % 256,
+                math.floor(shifted / 256) % 256, shifted % 256) .. raw:sub(o + 5, o + 8)
+        end
+        local body = raw:sub(1, 78) .. table.concat(entries) .. raw:sub(table_end + 1, u32(raw, 78)) ..
+            string.rep("\0", pad) .. raw:sub(u32(raw, 78) + 1)
+        local record0 = u32(body, 78)
+        local at = record0 + 80
+        body = body:sub(1, at) .. "\255\255\255\255" .. body:sub(at + 5)
+        local f = assert(io.open(book, "wb"))
+        f:write(body)
+        f:close()
+        return book, dir, body, at
+    end
+
+    -- 字节落在 partialMD5 采样窗口里：不动原文件，存改好头的副本
+    local book, dir, body, at = bad("mobi6_ffff_copy", 0)
+    local info = Kf8.extract(book, dir)
+    Assert.eq(info.html, "book.mobi")
+    local copy = readFile(dir .. "/book.mobi")
+    Assert.eq(#copy, #body)
+    Assert.eq(copy:sub(at + 1, at + 4), "\0\0\0\2", "改成正文记录数 + 1（夹具正文 1 条）")
+    Assert.eq(copy:sub(1, at), body:sub(1, at))
+    Assert.eq(copy:sub(at + 5), body:sub(at + 5))
+    Assert.eq(readFile(book), body, "原文件不改")
+
+    -- 采样窗口之外：原地改四字节，不复制整本，info 为 nil 交回 CREngine
+    book, dir, body, at = bad("mobi6_ffff_inplace", 2000)
+    Assert.is_nil(Kf8.extract(book, dir))
+    Assert.is_nil(readFile(dir .. "/book.mobi"), "不复制")
+    local fixed = readFile(book)
+    Assert.eq(#fixed, #body)
+    Assert.eq(fixed:sub(at + 1, at + 4), "\0\0\0\2")
+    Assert.eq(fixed:sub(1, at), body:sub(1, at))
+    Assert.eq(fixed:sub(at + 5), body:sub(at + 5))
+end
+
 -- DRM：明确报错
 do
     Assert.errors(function() extract("drm", { encryption = 2 }) end, "DRM")

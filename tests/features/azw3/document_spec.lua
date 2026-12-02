@@ -78,7 +78,7 @@ Kf8.extract = function(...) calls = calls + 1; return real_extract(...) end
 -- 首次打开只取元数据（扫盘 / 封面浏览）：只探文件头，不重建、不落缓存、不动 CREngine
 do
     local doc = open("kf8", { compression = 2 })
-    local dir = cache_root .. "/v1_kf8"
+    local dir = cache_root .. "/v2_kf8"
     Assert.is_true(doc:loadDocument(false))
     Assert.eq(calls, 0)
     Assert.len(loads, 0)
@@ -93,7 +93,7 @@ end
 -- 真正打开阅读：重建并落缓存；CREngine 读缓存 HTML
 do
     local doc = open("kf8")
-    local dir = cache_root .. "/v1_kf8"
+    local dir = cache_root .. "/v2_kf8"
     Assert.is_true(doc:loadDocument())
     Assert.eq(calls, 1)
     Assert.eq(doc.azw.dir, dir)
@@ -120,7 +120,7 @@ do
     Assert.eq(calls, 1)
     Assert.len(doc.azw.toc, 3)
     Assert.is_true(doc:loadDocument(false))
-    Assert.eq(loads[1].path, cache_root .. "/v1_kf8/book.html")
+    Assert.eq(loads[1].path, cache_root .. "/v2_kf8/book.html")
     Assert.is_true(loads[1].only_metadata)
 
     -- 目录：解析不到的锚点沿用上一项页码，页码不回退
@@ -140,7 +140,7 @@ end
 
 -- 缓存残缺（清缓存中断删了 HTML / info.json 坏了）：当未命中重建，不能永久打不开
 do
-    local dir = cache_root .. "/v1_kf8"
+    local dir = cache_root .. "/v2_kf8"
     os.remove(dir .. "/book.html")
     local doc = open("kf8")
     Assert.is_nil(doc.azw.dir, "HTML 缺失不算命中")
@@ -182,8 +182,8 @@ do
     Assert.is_true(doc:loadDocument(false))
     Assert.eq(doc:getProps().title, Fixture.TITLE)
     Assert.is_false(doc:loadDocument())
-    Assert.is_false(exists(cache_root .. "/v1_drm.part"))
-    Assert.is_false(exists(cache_root .. "/v1_drm"))
+    Assert.is_false(exists(cache_root .. "/v2_drm.part"))
+    Assert.is_false(exists(cache_root .. "/v2_drm"))
     Assert.is_false(open("drm"):loadDocument())
     Assert.eq(calls, 6)
 end

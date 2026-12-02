@@ -15,7 +15,7 @@ local Document = require("document/document")
 local _ = require("gettext")
 require("l10n").apply()
 
-local CACHE_VERSION = "v1"
+local CACHE_VERSION = "v2"
 
 ---@class Azw3Document : CreDocument
 ---@field file string
