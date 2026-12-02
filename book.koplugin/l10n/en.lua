@@ -2710,5 +2710,8 @@ return {
     ["已有同名字体，先删除再上传"] = "A font with this name already exists. Delete it first.",
     ["运行内存不足，无法安装这么大的字体"] = "Not enough memory to install a font this large",
     ["找不到这个字体"] = "Font not found",
-
+    ["「%1」准备失败"] = "\"%1\" failed to prepare",
+    ["「%1」已准备好，可以打开了"] = "\"%1\" is ready to open",
+    ["作者、系列、分类的合集封面铺满整个文件夹"] = "Collection covers for authors, series and categories fill the whole folder",
+    ["分组显示封面"] = "Show covers for groups",
 }
