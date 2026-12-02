@@ -433,10 +433,11 @@ function Home:enterEdit()
     self.editing = true
     self.focus = firstVisible(self)
     redraw(self)
-    -- 组件上叠网点遮罩，局刷会留残影。
+    -- 组件上叠网点遮罩，局刷会留残影。ui 波形清灰阶，不用 full：
+    -- full 会让下一次桌面重绘在墨水屏 ioctl 里堵住 1 秒以上。
     local desktop = self.desktop
     if desktop.active and desktop.tab == "home" and require("utils.settings").get("ui").mesh_mask then
-        require("ui/uimanager"):setDirty(desktop, "full")
+        require("ui/uimanager"):setDirty(desktop, "ui")
     end
 end
 

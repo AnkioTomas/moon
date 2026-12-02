@@ -23,7 +23,7 @@ package.preload["ui/uimanager"] = function()
     return {
         show = function() end,
         setDirty = function(_, widget, refresh)
-            if widget == "all" and refresh == "full" then full_repaints = full_repaints + 1 end
+            if widget == "all" and refresh == "ui" then full_repaints = full_repaints + 1 end
         end,
     }
 end
@@ -243,7 +243,7 @@ TouchMenu.dimen.h = 1200
 TouchMenu:paintTo({}, 0, 0)
 Assert.len(mesh_calls, 1)
 
--- 遮罩开着、菜单高度变了（切 tab）：整屏重画 + 全刷，否则新旧网点错位叠黑
+-- 遮罩开着、菜单高度变了（切 tab）：整屏重画。波形用 ui，不用 full（full 会堵住主线程超过 1 秒）
 TouchMenu.item_table = {}
 native_items_h = 400
 TouchMenu:updateItems()
@@ -252,13 +252,13 @@ native_items_h = 400
 full_repaints = 0
 TouchMenu.dimen.h = 300
 TouchMenu:updateItems()
-Assert.eq(full_repaints, 1, "高度变化必须整屏重画并全刷")
+Assert.eq(full_repaints, 1, "高度变化必须整屏重画")
 
 -- 高度不变（菜单内勾选、刷新）：网点落在同一批像素上，不闪屏
 TouchMenu:updateItems()
 Assert.eq(full_repaints, 1)
 
--- 刚打开（新 TouchMenu 的 dimen 是空 Geom，h = 0）：下方还没有遮罩像素，同样全刷一次
+-- 刚打开（新 TouchMenu 的 dimen 是空 Geom，h = 0）：下方还没有遮罩像素，同样整屏重画一次
 TouchMenu.is_fresh = true
 TouchMenu.dimen.h = 0
 TouchMenu:updateItems()
@@ -272,7 +272,7 @@ TouchMenu:updateItems()
 Assert.eq(full_repaints, 2)
 ui_conf.mesh_mask = true
 
--- 菜单占满屏：没有遮罩区，不全刷
+-- 菜单占满屏：没有遮罩区，不额外重画
 native_items_h = 1200
 TouchMenu:updateItems()
 Assert.eq(full_repaints, 2)

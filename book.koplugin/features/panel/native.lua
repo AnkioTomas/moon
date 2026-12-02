@@ -345,11 +345,13 @@ local function patchTouchMenu()
             original(self, ...)
         end
         -- 网点按菜单下沿起算，叠画在下层旧像素上。菜单变高时原生只重画菜单自身，
-        -- 下沿一移，新旧网点相位错开叠成更黑的一片：下层必须重画，顺带全刷清残影。
+        -- 下沿一移，新旧网点相位错开叠成更黑的一片：下层必须重画。
+        -- 用 ui 波形而不是 full。full 在 Carta 上要 1 秒以上，而这次等待发生在
+        -- Desktop:paintTo 的 refreshWaitForLast 里，主线程不读触摸，排队的点击会落到别的位置。
         -- 新建菜单 dimen.h 为 0，首次打开也算变高。
         if self.dimen.h ~= old_h and MoonSettings.get("ui").mesh_mask
             and select(2, meshSpan(self)) > 0 then
-            UIManager:setDirty("all", "full")
+            UIManager:setDirty("all", "ui")
         end
     end
     local original_paint = TouchMenu.paintTo
