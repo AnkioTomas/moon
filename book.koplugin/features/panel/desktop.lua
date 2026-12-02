@@ -118,7 +118,8 @@ local function lightSteps(kind)
         min = min,
         max = max,
         floor = min,
-        value = powerd:toNativeWarmth(powerd:frontlightWarmth()),
+        -- 部分 Kindle 的 lipc 句柄在 powerd 初始化时还没就绪，fl_warmth 为 nil。
+        value = powerd:toNativeWarmth(powerd:frontlightWarmth() or 0),
     }
 end
 
