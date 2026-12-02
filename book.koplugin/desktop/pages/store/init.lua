@@ -33,6 +33,8 @@ local _ = require("gettext")
 ---@field trail { title: string, feed: string }[] 已下钻的导航项，栈顶即当前 feed
 ---@field state table|nil
 ---@field books table[]|nil
+---@field continuation table|nil
+---@field request table|nil 当前异步请求的身份
 ---@field fetch_cancel CancelHandle|nil
 ---@field search string|nil
 ---@field page number
@@ -157,6 +159,7 @@ function Store:new(opts)
 end
 
 function Store:cancel()
+    self.request = nil
     if self.fetch_cancel then
         self.fetch_cancel:cancel()
         self.fetch_cancel = nil
@@ -167,6 +170,7 @@ function Store:reset()
     self:cancel()
     self.state = nil
     self.books = nil
+    self.continuation = nil
     self.search = nil
     self.node, self.groups = nil, nil
     self.trail = {}
@@ -177,8 +181,10 @@ end
 --- 切回书城 / 桌面唤醒：丢弃已加载结果重问数据层；新鲜度由 source.store_cache 的 TTL 管，命中直接回。
 ---@param _changed boolean|nil 桌面切页签时是否为换页；本页不分这两种情况
 function Store:activate(_changed)
+    self:cancel()
     self.state = nil
     self.books = nil
+    self.continuation = nil
 end
 
 Store.onCancel = Store.cancel
@@ -312,6 +318,7 @@ function Store:browse(change)
     self.page = 1
     self.total = 0
     self.books = nil
+    self.continuation = nil
     self.state = nil
     self.desktop:updateView()
 end
@@ -354,17 +361,23 @@ end
 --- 跳转到指定页并重建。
 ---@param page number
 function Store:gotoPage(page)
-    page = Input.page(page, self:pages())
+    local loaded_pages = self:pages()
+    page = Input.page(page, loaded_pages + (self.continuation and 1 or 0))
+    if self.continuation and page > loaded_pages then
+        if not self.request then self:fetch(self.continuation) end
+        return
+    end
     if page == self.page and self.state then
         return
     end
+    self:cancel()
     self.page = page
     self.state = self.books and { books = self:pageBooks() } or nil
     self.desktop:updateView()
 end
 
 --- 异步拉取书城列表（当前 trail 栈顶 feed 或搜索结果）。
-function Store:fetch()
+function Store:fetch(continuation)
     local desktop = self.desktop
     self:cancel()
     self:syncPageSize()
@@ -383,15 +396,22 @@ function Store:fetch()
 
     local provider = self:provider()
     if not provider then return end
+    local request = {}
+    self.request = request
     local browsing = search == "" and self:browsable() ~= nil
     local function onResult(res, err)
-        if desktop.closed or desktop.tab ~= self.name
+        if self.request ~= request or desktop.closed or desktop.tab ~= self.name
             or (self.search or "") ~= search
             or self.trail[#self.trail] ~= top then
             return
         end
-        self.fetch_cancel = nil
+        self.request, self.fetch_cancel = nil, nil
         if not res then
+            if continuation then
+                desktop:updateView()
+                require("ui.themes.widgets.toast"):new{ text = err or _("加载失败") }:show()
+                return
+            end
             fail(err or _("加载失败"))
             return
         end
@@ -401,26 +421,39 @@ function Store:fetch()
             books[#books + 1] = res.data[i]
         end
         BookStore.rememberMany(books)
-        self.books = books
-        self.total = #books
+        if continuation then
+            local first_new = #self.books + 1
+            for _, book in ipairs(books) do self.books[#self.books + 1] = book end
+            if #books > 0 then self.page = math.ceil(first_new / self.page_size) end
+        else
+            self.books = books
+        end
+        self.continuation = res.continuation
+        self.total = #self.books
         self.page = math.min(self.page, self:pages())
         self.state = { books = self:pageBooks() }
         self.desktop:updateView()
     end
+    local handle
     if browsing then
         -- 缓存键用 provider.id，不碰 backend.id（书城后端不是 BookSource）。
-        self.fetch_cancel = StoreCache.browse(provider.id, provider.backend, {
+        handle = StoreCache.browse(provider.id, provider.backend, {
             node = self.node, limit = BROWSE_RESULTS,
         }, onResult)
     elseif provider.store then
-        self.fetch_cancel = require("store." .. provider.id):listStoreAsync({
+        handle = require("store." .. provider.id):listStoreAsync({
             page = 1,
             page_size = MAX_RESULTS,
             search = search,
             feed = top and top.feed,
+            continuation = continuation,
         }, onResult)
     else
-        self.fetch_cancel = StoreCache.search(provider.id, provider.source, search, onResult)
+        handle = StoreCache.search(provider.id, provider.source, search, onResult)
+    end
+    if self.request == request then
+        self.fetch_cancel = handle
+        if continuation then desktop:updateView() end
     end
 end
 
@@ -447,7 +480,9 @@ function Store:updateView()
     end
     return self:build(desktop:ctx(), state or {}, {
         page = self.page,
-        pages = self:pages(),
+        pages = self:pages() + (self.continuation and 1 or 0),
+        has_more = self.continuation ~= nil,
+        loading_more = self.continuation and self.request ~= nil,
         total = self.total,
         on_page = function(page) self:gotoPage(page) end,
     })

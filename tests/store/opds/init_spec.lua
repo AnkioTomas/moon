@@ -79,6 +79,32 @@ list({ page_size = 2 })
 Assert.len(result.data, 2)
 Assert.len(requested, 1)
 
+-- 864 本、每页 60 本：跨越第 4 页中间和第 10 页，后端每个 URL 只取一次。
+for page = 1, 15 do
+    local entries = {}
+    for n = (page - 1) * 60 + 1, math.min(864, page * 60) do
+        entries[#entries + 1] = bookEntry(n)
+    end
+    responses[ROOT .. "?p=" .. page] = atom{
+        entries = entries, next = page < 15 and "/opds?p=" .. (page + 1) or nil,
+    }
+end
+list({ feed = ROOT .. "?p=1" })
+Assert.len(requested, 4)
+Assert.len(result.data, 200)
+local seen, total_requests = 0, #requested
+while true do
+    for _, entry in ipairs(result.data) do
+        seen = seen + 1
+        Assert.eq(entry.title, "B" .. seen)
+    end
+    if not result.continuation then break end
+    list({ continuation = result.continuation })
+    total_requests = total_requests + #requested
+end
+Assert.eq(seen, 864)
+Assert.eq(total_requests, 15)
+
 -- 下钻：传入 feed 即请求该地址。
 responses["http://nas/opds/new"] = atom{ entries = { bookEntry(9) } }
 list({ feed = "http://nas/opds/new" })

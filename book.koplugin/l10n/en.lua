@@ -335,6 +335,7 @@ return {
     ["往后 %1 章"] = "Next %1 chapters",
     ["全部语言…"] = "All languages…",
     ["六"] = "Sa",
+    ["已加载%1，仍有更多"] = "%1 loaded, more available",
     ["共%1"] = "%1",
     ["使用自定义分组代替分类"] = "Use custom groups as categories",
     ["开：分类只用书架分组；关：分类只用题材。下次同步书架后生效"] = "On: categories come only from shelf groups. Off: categories come only from genres. Takes effect after the next shelf sync",

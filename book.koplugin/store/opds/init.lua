@@ -40,8 +40,8 @@ end
 
 --- 拉取 feed 条目。opts.feed 缺省为目录根；opts.search 非空时走根目录的搜索模板。
 --- 条目是书籍与导航项混排（导航项 { title, feed }，点开把 feed 传回来即下钻）。
----@param opts { feed?: string, search?: string, page_size?: integer }|nil
----@param cb fun(data: { data: table[], count: integer, title: string|nil }|nil, err: string|nil)
+---@param opts { feed?: string, search?: string, page_size?: integer, continuation?: table }|nil
+---@param cb fun(data: { data: table[], count: integer, title: string|nil, continuation?: table }|nil, err: string|nil)
 ---@return { cancel: fun() }|nil
 function Opds:listStoreAsync(opts, cb)
     opts = opts or {}
@@ -50,9 +50,11 @@ function Opds:listStoreAsync(opts, cb)
         cb(nil, _("未配置 OPDS 目录"))
         return nil
     end
-    local limit = tonumber(opts.page_size) or 200
+    local limit = math.max(1, tonumber(opts.page_size) or 200)
     local cancelled, job = false, nil
-    local items, visited, pages, title = {}, {}, 0, nil
+    local cursor = opts.continuation or {}
+    local items, visited, pages, title = {}, {}, 0, cursor.title
+    for url in pairs(cursor.visited or {}) do visited[url] = true end
 
     --- 发一个 GET；缓存命中会同步回调，此时不能再把已结束的句柄挂回 job。
     ---@param url string
@@ -73,30 +75,42 @@ function Opds:listStoreAsync(opts, cb)
         if not settled then job = this end
     end
 
-    ---@param url string
-    local function collect(url)
+    local collect
+    local function consume(entries, first, next_url)
+        while first <= #entries and #items < limit do
+            local item = entries[first]
+            item.cover_headers = api:coverHeaders(item.cover_url)
+            items[#items + 1] = item
+            first = first + 1
+        end
+        if next_url and visited[next_url] then next_url = nil end
+        if next_url and #items < limit and pages < MAX_PAGES then
+            collect(next_url)
+            return
+        end
+        local continuation
+        if first <= #entries or next_url then
+            continuation = { entries = first <= #entries and entries or {}, first = first,
+                next_url = next_url, visited = visited, title = title }
+        end
+        cb({ data = items, count = #items, title = title, continuation = continuation })
+    end
+
+    collect = function(url)
         visited[url] = true
         pages = pages + 1
         get(url, function(body)
             local feed, err = Mapper.feed(body, url)
             if not feed then cb(nil, err); return end
             title = title or feed.title
-            for _i, item in ipairs(feed.items) do
-                if #items >= limit then break end
-                item.cover_headers = api:coverHeaders(item.cover_url)
-                items[#items + 1] = item
-            end
-            local next_url = feed.next
-            if #items < limit and next_url and not visited[next_url] and pages < MAX_PAGES then
-                collect(next_url)
-                return
-            end
-            cb({ data = items, count = #items, title = title })
+            consume(feed.items, 1, feed.next)
         end)
     end
 
     local query = Text.trim(opts.search)
-    if query == "" then
+    if opts.continuation then
+        consume(cursor.entries, cursor.first, cursor.next_url)
+    elseif query == "" then
         collect(opts.feed or api:rootUrl())
     else
         local root = api:rootUrl()
