@@ -374,7 +374,8 @@ local function decodeSurface(path, w, h, bpp, contain, opacity, dim)
         image:paintTo(bb, 0, 0)
         image:free()
         if not dim and opacity < 100 then bb:lightenRect(0, 0, w, h, 1 - opacity / 100) end
-        if dim then bb:darkenRect(0, 0, w, h, 0.5) end
+        -- 夜间透明度同样生效：压向黑色，满不透明保留一半亮度；开方式曲线，低透明度不至于全黑
+        if dim then bb:darkenRect(0, 0, w, h, 1 - 0.5 * (math.min(opacity, 100) / 100) ^ 0.35) end
     end)
     if not ok then
         if bb and bb.free then bb:free() end
