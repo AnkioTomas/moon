@@ -284,8 +284,10 @@ function SliderRow:paintTrack(bb, x, y)
     end
     local cy = y + math.floor(h / 2)
     local ring = math.max(1, Theme.px(2))
-    bb:paintCircle(cx, cy, thumb, Theme.color(t.color.ink))
-    bb:paintCircle(cx, cy, math.max(1, thumb - ring), Theme.color(t.color.page))
+    -- 拖动时每帧重画；paintCircle 逐点绘制太慢，圆角矩形走整段填充。
+    local inner = math.max(1, thumb - ring)
+    bb:paintRoundedRect(cx - thumb, cy - thumb, 2 * thumb + 1, 2 * thumb + 1, Theme.color(t.color.ink), thumb)
+    bb:paintRoundedRect(cx - inner, cy - inner, 2 * inner + 1, 2 * inner + 1, Theme.color(t.color.page), inner)
 end
 
 --- 记下绝对坐标再画滑轨。InputContainer 会把 dimen 改成落点，手势区跟着走。

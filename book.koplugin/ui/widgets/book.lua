@@ -396,7 +396,8 @@ local function circleMark(name, ox, oy, ink)
     function mark:paintTo(bb, x, y)
         local r = math.floor(size / 2)
         local cx, cy = x + r, y + r
-        bb:paintCircle(cx, cy, r, ink or statusInk())
+        -- paintCircle 逐点 setPixelClamped，Kindle 上一个 30+ 毫秒，书库一页几十个角标。
+        bb:paintRoundedRect(cx - r, cy - r, 2 * r + 1, 2 * r + 1, ink or statusInk(), r)
         if self.icon then
             local iz = self.icon:getSize()
             self.icon:paintTo(

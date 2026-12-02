@@ -244,8 +244,8 @@ Assert.eq(ribbon.overlap_offset[2], 0)
 local marks = {}
 local mark = Book.downloadMark(120)
 mark:paintTo({
-    paintCircle = function(_, cx, cy, r, color)
-        marks[#marks + 1] = { cx = cx, cy = cy, r = r, color = color }
+    paintRoundedRect = function(_, x, y, _w, _h, color, r)
+        marks[#marks + 1] = { cx = x + r, cy = y + r, r = r, color = color }
     end,
 }, 0, 0)
 Assert.len(marks, 1)
@@ -258,8 +258,8 @@ Assert.eq(mark.icon.name, "check", "已下载：勾")
 local cached_marks = {}
 local cached_mark = Book.cachedMark(120)
 cached_mark:paintTo({
-    paintCircle = function(_, cx, cy, r, color)
-        cached_marks[#cached_marks + 1] = { cx = cx, cy = cy, r = r, color = color }
+    paintRoundedRect = function(_, x, y, _w, _h, color, r)
+        cached_marks[#cached_marks + 1] = { cx = x + r, cy = y + r, r = r, color = color }
     end,
 }, 0, 0)
 Assert.len(cached_marks, 1)

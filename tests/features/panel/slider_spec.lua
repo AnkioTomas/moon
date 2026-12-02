@@ -207,9 +207,6 @@ local bb = {
     paintRoundedRect = function(_, x, y, w, h, color, radius)
         paints[#paints + 1] = { kind = "rect", x = x, y = y, w = w, h = h, color = color, radius = radius }
     end,
-    paintCircle = function(_, x, y, radius, color)
-        paints[#paints + 1] = { kind = "circle", x = x, y = y, radius = radius, color = color }
-    end,
 }
 refused:paintTo(bb, 10, 20)
 Assert.eq(refused.dimen.x, 10)
@@ -220,11 +217,12 @@ Assert.eq(paints[1].x, 40)
 Assert.eq(paints[1].w, 240)
 Assert.eq(paints[2].kind, "rect")
 Assert.eq(paints[2].color, 0)
-Assert.eq(paints[3].kind, "circle")
+Assert.eq(paints[3].kind, "rect")
 Assert.eq(paints[3].color, 0)
-Assert.eq(paints[3].x, 104)
-Assert.eq(paints[3].y, 41)
-Assert.eq(paints[4].kind, "circle")
+Assert.eq(paints[3].x, 96)
+Assert.eq(paints[3].y, 33)
+Assert.eq(paints[3].radius, 8)
+Assert.eq(paints[4].kind, "rect")
 Assert.eq(paints[4].color, 255)
 Assert.eq(paints[4].radius, 6)
 

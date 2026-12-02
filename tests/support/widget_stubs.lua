@@ -284,7 +284,7 @@ function Kit.canvas()
         end,
         -- 网点先画进离屏缓冲再整块贴上。ink 是缓冲里写过的点数，用来核对「每 4 像素一点」。
         alphablitFrom = function(self, src, x, y, _ox, _oy, w, h)
-            self.pixels = self.pixels + (src and src.ink or 0)
+            self.pixels = self.pixels + (src and src.inked and src:inked() or src and src.ink or 0)
             ops[#ops + 1] = { op = "alphablit", x = x, y = y, w = w, h = h }
         end,
         colorblitFrom = function(_, _source, x, y, _ox, _oy, w, h)
@@ -336,13 +336,24 @@ function Kit.install(theme)
                 local pixels = {}
                 local function key(px, py) return py * w + px end
                 local buf
+                -- data / stride 模拟 RGB32 原始内存（遮罩直接 memcpy 行模板）；setPixel 也写进去，
+                -- 非零即有墨，inked() 数出来。
+                local data = require("ffi").new("uint32_t[?]", math.max(1, w * h))
                 local function mark(px, py, color)
                     local k = key(px, py)
                     if pixels[k] == nil then buf.ink = buf.ink + 1 end
                     pixels[k] = color
+                    data[k] = color + 1
                 end
                 buf = {
-                    w = w, h = h, ink = 0,
+                    w = w, h = h, ink = 0, data = data, stride = w * 4,
+                    inked = function()
+                        local n = 0
+                        for i = 0, w * h - 1 do
+                            if data[i] ~= 0 then n = n + 1 end
+                        end
+                        return n
+                    end,
                     getType = function() return typ end,
                     fill = function(_, color)
                         for py = 0, h - 1 do
