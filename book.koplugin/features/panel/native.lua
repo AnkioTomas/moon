@@ -519,13 +519,19 @@ local function resetMenuItems(menu)
 end
 
 --- MenuSorter 给没有 sorting_hint 的游离项拼 "NEW: " .. text，text 是函数的第三方菜单项会让整个
---- 菜单（连带下拉面板）崩掉。KOReader 约定动态文字走 text_func，这里在排序前纠正。
----@param items table menu_items
+--- 菜单（连带下拉面板）崩掉；Menu 渲染还要对 text 调 :gsub，数字同样崩。KOReader 约定动态文字走
+--- text_func、静态文字是字符串，这里在排序前纠正（含 sub_item_table 里的子项）。
+---@param items table menu_items 或其 sub_item_table
 local function fixFunctionText(items)
     for _key, item in pairs(items) do
-        if type(item) == "table" and type(item.text) == "function" then
-            item.text_func = item.text_func or item.text
-            item.text = ""
+        if type(item) == "table" then
+            if type(item.text) == "function" then
+                item.text_func = item.text_func or item.text
+                item.text = ""
+            elseif type(item.text) == "number" then
+                item.text = tostring(item.text)
+            end
+            if type(item.sub_item_table) == "table" then fixFunctionText(item.sub_item_table) end
         end
     end
 end

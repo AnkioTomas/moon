@@ -130,11 +130,14 @@ local kb_menu = setmetatable({
     menu_items = { ["KOMenu:menu_buttons"] = {}, setting = { icon = "appbar.settings" } },
 }, { __index = ReaderMenu })
 kb_menu.registered_widgets = {
-    { addToMainMenu = function(_w, items) items.third_party = { text = function() return "动态" end } end },
+    { addToMainMenu = function(_w, items) items.third_party = { text = function() return "动态" end }
+        items.numeric = { text = 42, sub_item_table = { { text = 7 } } } end },
 }
 kb_menu:setUpdateItemTable()
 Assert.eq(type(kb_menu.menu_items.third_party.text), "string", "函数型 text 改走 text_func")
 Assert.eq(kb_menu.menu_items.third_party.text_func(), "动态")
+Assert.eq(kb_menu.menu_items.numeric.text, "42", "数字 text 转字符串")
+Assert.eq(kb_menu.menu_items.numeric.sub_item_table[1].text, "7")
 Assert.len(kb_menu.registered_widgets, 1, "哨兵用完即撤")
 kb_menu.tab_item_table = nil
 kb_menu:setUpdateItemTable()
