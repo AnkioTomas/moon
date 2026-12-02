@@ -17,7 +17,7 @@ local Opds = {
     id = "opds",
 }
 
--- 顺着 rel="next" 最多拉这么多页凑满一屏结果，防止服务端 next 链成环或过长。
+-- 遇到空页时顺着 rel="next" 找内容，单次请求限制页数以免一直等待。
 local MAX_PAGES = 10
 
 -- 文件名单段上限 255 字节，留出扩展名、下载的 .part 与导入重名的 " (n)"。
@@ -84,7 +84,7 @@ function Opds:listStoreAsync(opts, cb)
             first = first + 1
         end
         if next_url and visited[next_url] then next_url = nil end
-        if next_url and #items < limit and pages < MAX_PAGES then
+        if next_url and #items == 0 and pages < MAX_PAGES then
             collect(next_url)
             return
         end

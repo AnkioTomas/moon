@@ -68,18 +68,21 @@ end
 responses[ROOT] = atom{ entries = { bookEntry(1), bookEntry(2) }, next = "/opds?p=2" }
 responses[ROOT .. "?p=2"] = atom{ entries = { bookEntry(3) }, next = "/opds" }
 list({ page_size = 200 })
-Assert.len(result.data, 3)
-Assert.eq(result.count, 3)
-Assert.len(requested, 2)
-Assert.eq(result.data[3].title, "B3")
+Assert.len(result.data, 2)
+Assert.eq(result.count, 2)
+Assert.len(requested, 1)
 Assert.eq(result.data[1].cover_headers.Authorization, "x")
+list({ continuation = result.continuation })
+Assert.len(requested, 1)
+Assert.eq(result.data[1].title, "B3")
+Assert.is_nil(result.continuation)
 
 -- 凑满 page_size 就不再翻页。
 list({ page_size = 2 })
 Assert.len(result.data, 2)
 Assert.len(requested, 1)
 
--- 864 本、每页 60 本：跨越第 4 页中间和第 10 页，后端每个 URL 只取一次。
+-- 864 本、每页 60 本：第一批即显示 60 本，浏览全部书籍时每个 URL 只取一次。
 for page = 1, 15 do
     local entries = {}
     for n = (page - 1) * 60 + 1, math.min(864, page * 60) do
@@ -90,8 +93,8 @@ for page = 1, 15 do
     }
 end
 list({ feed = ROOT .. "?p=1" })
-Assert.len(requested, 4)
-Assert.len(result.data, 200)
+Assert.len(requested, 1)
+Assert.len(result.data, 60)
 local seen, total_requests = 0, #requested
 while true do
     for _, entry in ipairs(result.data) do
@@ -105,8 +108,9 @@ end
 Assert.eq(seen, 864)
 Assert.eq(total_requests, 15)
 
--- 中途请求失败后重试：保留第四页未消费条目，不跳过下一页。
+-- 中途请求失败后重试：继续加载下一页，不重复、不遗漏。
 list({ feed = ROOT .. "?p=1" })
+for _ = 1, 3 do list({ continuation = result.continuation }) end
 local retry = result.continuation
 local page_five = responses[ROOT .. "?p=5"]
 responses[ROOT .. "?p=5"] = { code = 500 }
@@ -115,10 +119,10 @@ Assert.is_nil(result)
 Assert.eq(err, "HTTP 500")
 responses[ROOT .. "?p=5"] = page_five
 list({ continuation = retry })
-Assert.len(result.data, 200)
-for i, entry in ipairs(result.data) do Assert.eq(entry.title, "B" .. (i + 200)) end
+Assert.len(result.data, 60)
+for i, entry in ipairs(result.data) do Assert.eq(entry.title, "B" .. (i + 240)) end
 
--- 单批达到 10 次请求上限时，继续加载仍可取完短页，不重复、不遗漏。
+-- 短页逐页返回；继续加载可取完全部书籍，不重复、不遗漏。
 for page = 1, 12 do
     responses[ROOT .. "?short=" .. page] = atom{
         entries = { bookEntry(page) },
@@ -126,16 +130,49 @@ for page = 1, 12 do
     }
 end
 list({ feed = ROOT .. "?short=1", page_size = 200 })
-Assert.len(requested, 10)
-Assert.len(result.data, 10)
-Assert.not_nil(result.continuation)
-for i, entry in ipairs(result.data) do Assert.eq(entry.title, "B" .. i) end
-list({ continuation = result.continuation, page_size = 200 })
-Assert.len(requested, 2)
-Assert.len(result.data, 2)
-Assert.eq(result.data[1].title, "B11")
-Assert.eq(result.data[2].title, "B12")
+for i = 1, 12 do
+    Assert.len(requested, 1)
+    Assert.len(result.data, 1)
+    Assert.eq(result.data[1].title, "B" .. i)
+    if i < 12 then
+        Assert.not_nil(result.continuation)
+        list({ continuation = result.continuation, page_size = 200 })
+    end
+end
 Assert.is_nil(result.continuation)
+
+-- 大页被截断，续载时先返回内存中的余量；服务端出错后可用同一个游标重试。
+local large = {}
+for n = 1, 240 do large[n] = bookEntry(n) end
+responses[ROOT] = atom{ entries = large, next = "/after" }
+list({})
+Assert.len(result.data, 200)
+list({ continuation = result.continuation })
+Assert.len(requested, 0)
+Assert.len(result.data, 40)
+Assert.eq(result.data[1].title, "B201")
+Assert.eq(result.data[40].title, "B240")
+local retry = result.continuation
+list({ continuation = retry })
+Assert.is_nil(result)
+Assert.eq(err, "missing")
+responses["http://nas/after"] = atom{ entries = { bookEntry(241) } }
+list({ continuation = retry })
+Assert.eq(result.data[1].title, "B241")
+Assert.is_nil(result.continuation)
+
+-- 长空页链每批最多拉 10 页，保留下一页；首次遇到非空页即停止。
+for page = 1, 11 do
+    responses[ROOT .. "?p=" .. page] = atom{ next = "/opds?p=" .. (page + 1) }
+end
+responses[ROOT .. "?p=12"] = atom{ entries = { bookEntry(12) }, next = "/opds?p=13" }
+list({ feed = ROOT .. "?p=1" })
+Assert.len(requested, 10)
+Assert.len(result.data, 0)
+list({ continuation = result.continuation })
+Assert.len(requested, 2)
+Assert.eq(result.data[1].title, "B12")
+Assert.not_nil(result.continuation)
 
 -- 下钻：传入 feed 即请求该地址。
 responses["http://nas/opds/new"] = atom{ entries = { bookEntry(9) } }
@@ -145,11 +182,15 @@ Assert.eq(result.data[1].title, "B9")
 
 -- 搜索：根目录直接给模板。
 responses[ROOT] = atom{ extra = '<link rel="search" type="application/atom+xml" href="/opds/search/{searchTerms}"/>' }
-responses["http://nas/opds/search/lua%20x"] = atom{ entries = { bookEntry(5) } }
+responses["http://nas/opds/search/lua%20x"] = atom{ entries = { bookEntry(5) }, next = "/search2" }
+responses["http://nas/search2"] = atom{ entries = { bookEntry(7) } }
 list({ search = " lua x ", feed = "http://nas/opds/new" })
 Assert.eq(requested[1], ROOT)
 Assert.eq(requested[2], "http://nas/opds/search/lua%20x")
 Assert.eq(result.data[1].title, "B5")
+list({ search = "lua x", continuation = result.continuation })
+Assert.len(requested, 1)
+Assert.eq(result.data[1].title, "B7")
 
 -- 搜索：只有 OpenSearch 描述。
 responses[ROOT] = atom{ extra = '<link rel="search" type="application/opensearchdescription+xml" href="/osd"/>' }
