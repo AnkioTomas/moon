@@ -309,6 +309,23 @@ local P1 = "https://p1.example/https://github.com"
 local P2 = "https://p2.example/https://github.com"
 local P3 = "https://p3.example/https://github.com"
 
+do -- 3b. 403 是明确拒绝，立刻拉黑，不等同场有源成功（文件镜像与 Release 探测）
+    cfg.mirror_last, cfg.mirror_files, cfg.mirror_dead = "", { M1, M2 }, {}
+    reset()
+    local path = "assets/dict/forbidden.json"
+    plan[moonUrl(M1, path)] = { err = "HTTP 403", res = { code = 403 } }
+    Github.get(path, nil, function() end)
+    Stubs.flush()
+    Assert.is_true(Github.isDead(M1))
+    Assert.is_false(Github.isDead(M2))
+
+    cfg.mirror_release_last, cfg.mirror_release, cfg.mirror_dead = "", { P1 }, {}
+    reset()
+    Github.pickRelease(REL, function() end)
+    probes[2].handlers.on_headers(403, headers())
+    Assert.is_true(Github.isDead(P1))
+end
+
 do -- 9. Release 本地有缓存不查目录；胜出源被钉住，后续只测直连 + 它
     cfg.mirror_release_last, cfg.mirror_release, cfg.mirror_dead = "", { P1, P2, P3 }, {}
     reset()

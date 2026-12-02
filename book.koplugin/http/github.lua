@@ -82,7 +82,7 @@ function Github.isDead(key)
     return at ~= nil and os.time() - at < Github.DEAD_TTL
 end
 
---- 落盘拉黑一批源，同时清掉过期条目。只应在同场有源成功（网络确实通）时调用。
+--- 落盘拉黑一批源，同时清掉过期条目。普通失败只应在同场有源成功（网络确实通）时调用；403 是明确拒绝，可立即调用。
 ---@param keys string[]
 function Github.markDead(keys)
     if #keys == 0 then return end
@@ -107,6 +107,13 @@ local function markOk(last_key, key)
         dirty = true
     end
     if dirty then saveHttp() end
+end
+
+--- 403 是镜像明确的拒绝（WAF / 封锁），不用等「同场有别的源成功」来佐证网络通畅，立刻拉黑。
+---@param res table|nil
+---@return boolean
+local function isForbidden(res)
+    return type(res) == "table" and tonumber(res.code) == 403
 end
 
 local function contains(list, value)
@@ -301,7 +308,7 @@ local function runFile(path, startFn, cb)
         local url = expandMoon(template, path)
         seq = seq + 1
         local my_seq = seq
-        local handle = startFn(url, function(err, payload)
+        local handle = startFn(url, function(err, payload, res)
             if cancelled then return end
             if err == nil then
                 markOk("mirror_last", template)
@@ -309,7 +316,11 @@ local function runFile(path, startFn, cb)
                 return cb(true, nil, payload)
             end
             last_err = err
-            bad[#bad + 1] = template
+            if isForbidden(res) then
+                Github.markDead({ template })
+            else
+                bad[#bad + 1] = template
+            end
             logger.warn("book.http github mirror failed", url, err)
             return try()
         end)
@@ -335,7 +346,7 @@ function Github.get(path, opts, cb)
         local o = withUrl(opts, url)
         o.url = nil
         return Request.get(url, o, function(body, err, res)
-            if not body then return next_cb(err or "empty") end
+            if not body then return next_cb(err or "empty", nil, res) end
             if isHtml(res and res.headers) then return next_cb("html response") end
             next_cb(nil, body)
         end)
@@ -385,7 +396,7 @@ function Github.download(path, opts, dest, cb)
             if ok and opts.check then ok, err = opts.check(dest) end
             if not ok then
                 os.remove(dest)
-                return next_cb(err or "download failed")
+                return next_cb(err or "download failed", nil, res)
             end
             next_cb(nil)
         end)
@@ -487,6 +498,10 @@ function Github.pickRelease(release, cb)
             }, {
                 on_headers = function(code, headers)
                     if settled or wave_done then return end
+                    if code == 403 and prefix ~= GITHUB then
+                        flagged[prefix] = true
+                        return Github.markDead({ prefix })
+                    end
                     if code ~= 200 then return flagBad(prefix) end
                     local length = tonumber((headers:get("Content-Length", true)))
                     if length and release.size and length ~= release.size then return flagBad(prefix) end
