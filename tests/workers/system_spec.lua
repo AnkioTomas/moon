@@ -121,14 +121,14 @@ System.memAvailableMB = function() return nil end
 Assert.eq(System:concurrency(), 4)
 System.memAvailableMB = saved_mem
 
--- 没有 MemAvailable 的老内核：MemFree 11MB + Buffers 25MB + (Cached 51 - Mapped 12 - Shmem 12)MB ≈ 62.7MB
+-- 没有 MemAvailable 的老内核：MemFree 11MB + Buffers 25MB + (Cached 51 - Shmem 12)MB ≈ 74.6MB
 local real_open = io.open
 io.open = function(path, mode)
     if path ~= "/proc/meminfo" then return real_open(path, mode) end
     local body = "MemFree: 11296 kB\nBuffers: 25520 kB\nCached: 51572 kB\nMapped: 12236 kB\nShmem: 11988 kB\n"
     return { lines = function() return body:gmatch("[^\n]+") end, close = function() end }
 end
-Assert.is_true(math.abs(System:memAvailableMB() - 62.66) < 0.1)
+Assert.is_true(math.abs(System:memAvailableMB() - 74.6) < 0.1)
 io.open = real_open
 
 function System:concurrency() return 1 end

@@ -91,7 +91,8 @@ end
 
 --- 可用内存 MB。有 MemAvailable 直接用；Kindle 的 3.0 内核没有它，只拿 MemFree 会把几十 MB 可回收的
 --- 页缓存算成「不可用」（实测 MemFree 11MB、实际可回收约 64MB），所有 fork 被误拒。
---- 回退按 MemFree + Buffers + (Cached - Mapped - Shmem)：被映射的文件页和 tmpfs 页不能白白回收。
+--- 回退按 MemFree + Buffers + (Cached - Shmem)：tmpfs 页不能回收；被映射的干净文件页可以（KOReader 顶栏的剩余内存同口径），
+--- 扣掉 Mapped 会把 160MB 可回收算成 7MB，所有 fork 被误拒。
 ---@return number|nil MB
 function System:memAvailableMB()
     local f = io.open("/proc/meminfo", "r")
@@ -107,7 +108,7 @@ function System:memAvailableMB()
     local kb = m.MemAvailable
     if not kb and m.MemFree then
         kb = m.MemFree + (m.Buffers or 0)
-            + math.max(0, (m.Cached or 0) - (m.Mapped or 0) - (m.Shmem or 0))
+            + math.max(0, (m.Cached or 0) - (m.Shmem or 0))
     end
     return kb and (kb / 1024) or nil
 end

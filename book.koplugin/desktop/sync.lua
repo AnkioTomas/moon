@@ -149,6 +149,8 @@ local function report(source, manual, err)
     -- 登录失效由 Sync.promptLogin 的弹窗负责，后台不再叠加 toast。
     if not manual and Auth.expired(source.id) then return end
     err = tostring(err)
+    -- 内存不足由 workers.system 的确认框负责说明，不再叠一条英文原文 toast。
+    if require("utils.mem").isInsufficient(err) then return end
     if not manual and (reported[source.id] == err
             or not require("ui/network/manager"):isConnected()
             or localNetDown(err)) then
