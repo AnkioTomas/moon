@@ -118,10 +118,8 @@ Assert.eq(opened_desktop, 0)
 Assert.eq(#tick_queue, 1, "只安排关书这一拍")
 next_tick()
 Assert.eq(reader_closed, 1)
-Assert.eq(opened_desktop, 0, "关书同拍只保证 FM，不开桌面")
-Assert.eq(#tick_queue, 1, "再安排开桌面")
-next_tick()
-Assert.eq(opened_desktop, 1)
+Assert.eq(opened_desktop, 1, "关书、FM、桌面同一拍，中间不能让原生文件管理器先上屏")
+Assert.eq(#tick_queue, 0, "不再拆第二拍")
 
 -- 正式版形状下重复重建菜单：正式版不会重建已固化的 Tab，这里只断言同一张 Tab 不叠包。
 tab.callback()

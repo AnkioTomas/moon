@@ -37,8 +37,8 @@ function ReaderExit.attach(ui)
     end
 end
 
---- 下一 tick 关文档并保证 FM 在栈上；再下一 tick 开桌面。
---- 关书与 Desktop.open（整树 updateView）不能抢同一拍预算；FM 必须同拍就绪，否则空栈会退出。
+--- 下一 tick 关文档、保证 FM 在栈上并开桌面，三步必须同一拍：
+--- 拆开的话两拍之间主循环会先把原生文件管理器画出来，用户会看到一次 KOReader 界面。
 ---@param ui table|nil ReaderUI
 ---@param plugin table|nil 月读插件实例；关书后到 FM 上按同名取宿主
 function ReaderExit.closeToDesktop(ui, plugin)
@@ -60,14 +60,8 @@ function ReaderExit.closeToDesktop(ui, plugin)
         local fm = Desktop.ensureFileManager()
         Perf.slow("exit ensureFileManager", started_at)
         local host = Desktop.hostPlugin(fm, reader_plugin)
-        if not host then
-            Perf.slow("exit total", started_at)
-            return
-        end
-        UIManager:nextTick(Guard.wrap("desktop after reader exit", function()
-            Desktop.open(host)
-            Perf.slow("exit total", started_at)
-        end))
+        if host then Desktop.open(host) end
+        Perf.slow("exit total", started_at)
     end))
 end
 
