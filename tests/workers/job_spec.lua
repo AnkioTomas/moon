@@ -154,8 +154,10 @@ local util = {
     end,
 }
 local real_c = ffi.C
+local child_exits = {}
 ffi.C = setmetatable({
     WNOHANG = 1, EINTR = 4,
+    _exit = function(code) child_exits[#child_exits + 1] = code end,
     waitpid = function(pid, status)
         if util.wait_errno then
             ffi.errno(util.wait_errno)
@@ -425,6 +427,7 @@ util.alive = false
 util.pending = ""
 util.run = function(func)
     func(99, 7)
+    Assert.eq(child_exits[#child_exits], 0, "子进程跑完必须自己 _exit，不能把调用栈带回主循环")
     return 99, 8
 end
 local slim_result

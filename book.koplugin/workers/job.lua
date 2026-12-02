@@ -48,6 +48,11 @@ Job.__index = Job
 --- fork 子进程里为 true。父进程这份永远是 false。
 local in_child = false
 
+-- 父进程先取好 _exit：子进程里若 cdef 丢了，ffi.C._exit 会抛 "missing declaration"，
+-- runInSubProcess 收不了尾，子进程就带着父进程的调用栈回到主循环，成了抢屏幕的第二个月读。
+pcall(ffi.cdef, "void _exit(int);")
+local c_exit = ffi.C._exit
+
 
 function Job.inSubProcess()
     return in_child
@@ -235,23 +240,26 @@ function Job:_start()
     self.decoder = Protocol.newDecoder()
     local pid, read_fd = ffiUtil.runInSubProcess(function(_pid, write_fd)
         in_child = true
-        local keep_images = self.keep_images
-        local slim_ok, slim_err = pcall(function()
-            require("workers.slim").afterFork(keep_images)
+        pcall(function()
+            local keep_images = self.keep_images
+            local slim_ok, slim_err = pcall(function()
+                require("workers.slim").afterFork(keep_images)
+            end)
+            if not slim_ok then
+                logger.warn("book.worker slim failed", slim_err)
+            end
+            local function send(message) return writeFrame(write_fd, message) end
+            local ok, result = xpcall(worker, debug.traceback, function(value)
+                send({ type = "progress", value = value })
+            end)
+            if ok then
+                local sent, err = send({ type = "done", result = result })
+                if not sent then send({ type = "failed", error = err }) end
+            else
+                send({ type = "failed", error = tostring(result) })
+            end
         end)
-        if not slim_ok then
-            logger.warn("book.worker slim failed", slim_err)
-        end
-        local function send(message) return writeFrame(write_fd, message) end
-        local ok, result = xpcall(worker, debug.traceback, function(value)
-            send({ type = "progress", value = value })
-        end)
-        if ok then
-            local sent, err = send({ type = "done", result = result })
-            if not sent then send({ type = "failed", error = err }) end
-        else
-            send({ type = "failed", error = tostring(result) })
-        end
+        c_exit(0)
     end, true)
 
     if not pid then
