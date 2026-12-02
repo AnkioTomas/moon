@@ -5,6 +5,7 @@
 镜像只搬运字节。校验通过即视为 CI 产物原样，不再逐条审查 ZIP 内容。远程管理上传的包没有校验值：上传者本来就能经文件管理改写插件目录，
 解压后顶层恰好一个以 .koplugin 结尾的目录就装进插件目录。调用方可经 opts.verify 加自己的体检。
 新目录完整解压后才换位；旧目录保留为同级 .<目录名>-backup。
+新包没有 assets/ 而旧目录有（轻量代码包）时，旧 assets/ 挪进新目录，素材不随更新丢失。
 
 @module koplugin.book.utils.plugin_install
 --]]
@@ -134,9 +135,14 @@ function Install.run(archive, parent, expected_sha256, opts)
         removeTree(staging)
         return nil, err
     end
-    ok, err = os.rename(staging .. "/" .. name, dest)
+    local new_dir = staging .. "/" .. name
+    local carried = had and lfs.attributes(new_dir .. "/assets") == nil
+        and lfs.attributes(backup .. "/assets", "mode") == "directory"
+        and os.rename(backup .. "/assets", new_dir .. "/assets")
+    ok, err = os.rename(new_dir, dest)
     if not ok then
         local restored, restore_err
+        if carried then os.rename(new_dir .. "/assets", backup .. "/assets") end
         if had then restored, restore_err = os.rename(backup, dest) end
         removeTree(staging)
         if had and not restored then

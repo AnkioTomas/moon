@@ -185,6 +185,29 @@ Assert.is_nil(lfs.attributes(extra .. "/.kamare.koplugin-update"), "kamare 暂�
 Assert.is_nil(lfs.attributes(extra .. "/.book.koplugin-update"), "kamare 不占用月读的暂存目录")
 Assert.eq(assert(loadfile(tmp .. "/other.koplugin/main.lua"))(), "new-other", "装到指定目录时不动月读与其它插件")
 
+-- 轻量代码包不带 assets/：旧目录的 assets/ 挪进新目录；新包自带 assets/ 时以新包为准。
+assert(lfs.mkdir(extra .. "/kamare.koplugin/assets"))
+write(extra .. "/kamare.koplugin/assets/a.png", "old-art")
+entries = {
+    { path = "kamare.koplugin", mode = "directory", size = 0 },
+    { path = "kamare.koplugin/kamarecache.lua", mode = "file", body = "return 43\n" },
+}
+local lite_ok, lite_name = Install.run(archive, extra, digest, { name = "kamare.koplugin" })
+Assert.is_true(lite_ok, lite_name)
+Assert.eq(assert(loadfile(extra .. "/kamare.koplugin/kamarecache.lua"))(), 43)
+Assert.eq(io.open(extra .. "/kamare.koplugin/assets/a.png", "rb"):read("*a"), "old-art")
+Assert.is_nil(lfs.attributes(extra .. "/.kamare.koplugin-backup/assets"), "assets 已搬走，不留在备份里")
+
+entries = {
+    { path = "kamare.koplugin", mode = "directory", size = 0 },
+    { path = "kamare.koplugin/assets", mode = "directory", size = 0 },
+    { path = "kamare.koplugin/assets/b.png", mode = "file", body = "new-art" },
+    { path = "kamare.koplugin/kamarecache.lua", mode = "file", body = "return 42\n" },
+}
+Assert.is_true(Install.run(archive, extra, digest, { name = "kamare.koplugin" }))
+Assert.is_nil(lfs.attributes(extra .. "/kamare.koplugin/assets/a.png"))
+Assert.eq(io.open(extra .. "/kamare.koplugin/assets/b.png", "rb"):read("*a"), "new-art")
+
 -- 指定目录名对不上：整包拒绝，旧目录不动。
 entries = {
     { path = "other.koplugin", mode = "directory", size = 0 },
