@@ -63,8 +63,9 @@ local NOT_NAV = { self = true, start = true, up = true, search = true, next = tr
 --- 同名元素不嵌套（entry / link / author 都满足），遇到开标签直接找对应闭标签。
 ---@param xml string
 ---@param name string
+---@param limit integer|nil 取够这么多个就停（只要首个时不必扫完整段）
 ---@return { attrs: string, body: string }[]
-local function elements(xml, name)
+local function elements(xml, name, limit)
     local out, pos = {}, 1
     local open = "<([%w_%-%.]*:?)" .. name .. "([%s/>])"
     while true do
@@ -88,6 +89,7 @@ local function elements(xml, name)
                 end
             end
             out[#out + 1] = { attrs = attrs, body = body }
+            if limit and #out >= limit then return out end
         end
     end
 end
@@ -107,7 +109,7 @@ end
 ---@param name string
 ---@return string|nil
 local function elementText(xml, name)
-    local el = elements(xml, name)[1]
+    local el = elements(xml, name, 1)[1]
     local s = el and Text.stripHtml(el.body)
     return s ~= "" and s or nil
 end
