@@ -11,7 +11,7 @@
 平铺背景图接口：按屏幕尺寸渲染成 PNG 交给 `document:setBackgroundImage`，正文直接画在图上。
 夜间这张图按原样进排版引擎（灰度不走它的反色）。不透明白底会盖住已经反成浅色的正文，
 所以夜间先压暗再写 PNG。
-只有 crengine 文档（EPUB / TXT / HTML 等）有这个接口，PDF / 漫画不生效；打开书时设置，改开关下次开书生效。
+只有 crengine 文档（EPUB / TXT / HTML 等）有这个接口，PDF / 漫画不生效；打开书时设置，开着书改设置会立即重铺。
 两件与刷新相关的事：
 1. `setBackgroundImage` 把整屏背景计入 drawn-images；KOReader 用 coverage≥7.5% 判「图片页」
    （dither / 可选每页全刷）。阅读壁纸不是正文图，装上后要从统计里扣掉这一屏。
@@ -63,6 +63,10 @@ end
 local function save()
     MoonSettings.save("features.wallpaper", conf())
     M.invalidate()
+    -- 开着书改阅读背景（阅读里的设置页）立即生效，不用等下次开书
+    local ReaderUI = package.loaded["apps/reader/readerui"]
+    local ui = ReaderUI and ReaderUI.instance
+    if ui and ui.book and ui.document and not ui.tearing_down then M.onReaderReady(ui.book) end
 end
 
 -- ── 全局：图 / 铺法 / 透明度 ──────────────
@@ -712,11 +716,18 @@ function M.onReaderReady(plugin)
     local document = ui.document
     if not (document and document.setBackgroundImage and M.enabled("reader")) then
         M.restoreReaderPartial()
+        -- 开着书把它关掉 / 清掉图：已挂上的背景要摘掉，不然要等下次开书才消失
+        if document and document._moon_wallpaper_key then
+            document._moon_wallpaper_key = nil
+            document:setBackgroundImage(nil)
+            require("ui/uimanager"):setDirty(ui.dialog, "partial")
+        end
         return
     end
     local w, h = Screen:getWidth(), Screen:getHeight()
     local path = M.path("reader")
     if not path then
+        logger.warn("book wallpaper reader: no usable image", M.override("reader", "image"), M.image())
         M.restoreReaderPartial()
         return
     end
@@ -750,6 +761,7 @@ function M.onReaderReady(plugin)
         reader_key = key
         document._moon_wallpaper_key = key
         document:setBackgroundImage(file)
+        logger.info("book wallpaper reader applied", path, w, h)
         M.ignoreReaderBackgroundStats(document)
         M.demoteReaderReagl()
         require("ui/uimanager"):setDirty(ui.dialog, "partial")

@@ -1956,7 +1956,7 @@ return {
     ["灰"] = "Gray",
     ["浅灰"] = "Light gray",
     ["弹窗、书籍详情"] = "Dialogs, book details",
-    ["下次打开书生效，仅 EPUB / TXT 等排版文档；建议调低透明度"] = "Applies next time a book is opened; EPUB / TXT etc. only; lower the opacity",
+    ["仅 EPUB / TXT 等排版文档；建议调低透明度"] = "EPUB / TXT etc. only; lower the opacity",
     ["全局"] = "Global",
     ["全局设置，各界面可单独调整"] = "Global settings; each screen can override",
     ["关上就整个不画，各界面的设置原样留着"] = "Turn off to draw nothing; per-screen settings are kept",

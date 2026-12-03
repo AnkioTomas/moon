@@ -292,3 +292,19 @@ do -- 阅读页切夜间：菜单发的是 ToggleNightMode，不重铺底部壁�
     Wallpaper.events.ToggleNightMode({ ui = {} })
     Assert.eq(ticks, 0, "不在阅读页不铺")
 end
+
+do -- 开着书关掉阅读背景：已挂上的背景立刻摘掉，不等下次开书
+    local set_to, dirty = "unset", 0
+    local document = {
+        _moon_wallpaper_key = "k",
+        setBackgroundImage = function(_, path) set_to = path end,
+    }
+    package.loaded["ui/uimanager"] = { setDirty = function() dirty = dirty + 1 end }
+    package.loaded["apps/reader/readerui"] = { instance = { book = { ui = { document = document } }, document = document } }
+    conf.wallpaper_reader = false
+    Wallpaper.setScope("reader", false)
+    Assert.is_nil(set_to)
+    Assert.is_nil(document._moon_wallpaper_key)
+    Assert.eq(dirty, 1)
+    package.loaded["apps/reader/readerui"] = nil
+end

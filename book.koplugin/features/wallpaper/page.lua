@@ -30,7 +30,7 @@ local SCOPES = {
     { id = "settings", icon = "settings", title = _("设置"), subtitle = _("设置页字看不清时调低透明度或关掉") },
     { id = "dialog", icon = "chat_bubble", title = _("弹窗与详情"), subtitle = _("弹窗、书籍详情") },
     { id = "reader", icon = "menu_book", title = _("阅读页"),
-        subtitle = _("下次打开书生效，仅 EPUB / TXT 等排版文档；建议调低透明度") },
+        subtitle = _("仅 EPUB / TXT 等排版文档；建议调低透明度") },
 }
 
 --- 改完设置重画所有用到壁纸的界面（updateView 末尾会顺带重建设置叠层）。
