@@ -10,10 +10,11 @@ local _ = require("gettext")
 local Setting = {}
 
 -- book_xray_quality：save 节约 / standard 标准 / high 高质量。
--- 画线四项（样式 / 灰度 / 透明度 / 位置）含义见 reader/mark_style.lua。
+-- 画线六项（样式 / 灰度 / 透明度 / 位置 / 粗细 / 长度）含义见 reader/mark_style.lua。
 Setting.KEYS = {
     style = "book_xray_mark_style", gray = "book_xray_mark_gray",
     opacity = "book_xray_mark_opacity", offset = "book_xray_mark_offset",
+    thick = "book_xray_mark_thick", length = "book_xray_mark_length",
 }
 Setting.defaults = {
     book_xray_enabled = true,
@@ -25,6 +26,8 @@ Setting.defaults = {
     book_xray_mark_gray = 73,
     book_xray_mark_opacity = 100,
     book_xray_mark_offset = 0,
+    book_xray_mark_thick = 1,
+    book_xray_mark_length = 0,
 }
 
 --- 事件（情节线）是否开启：默认关，关闭时不识别、不入库、不显示事件页签。
@@ -149,6 +152,8 @@ function Setting.entries(desktop)
                         position_title = _("X-Ray 下划线位置（负数靠近文字）"),
                         gray = _("X-Ray 下划线灰度"),
                         opacity = _("X-Ray 下划线透明度"),
+                        thick = _("X-Ray 下划线粗细"),
+                        length = _("X-Ray 下划线长度微调（负数缩短）"),
                     }, function()
                         local ui = require("apps/reader/readerui").instance
                         if ui and ui.dialog then require("ui/uimanager"):setDirty(ui.dialog, "ui") end

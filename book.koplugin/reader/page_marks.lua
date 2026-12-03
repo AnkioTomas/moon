@@ -17,7 +17,9 @@ local Guard = require("ui.guard")
 ---@class PageMark
 ---@field boxes table[] 屏幕框（每行一段）
 ---@field solid boolean|nil 实线下划线（缺省虚线；`style` 优先）
----@field style "dashed"|"solid"|"dotted"|nil 下划线样式
+---@field style "dashed"|"solid"|"dotted"|"wavy"|"double_solid"|"double_dashed"|nil 下划线样式
+---@field thick integer|nil 粗细档位（笔画厚度 = 档位 × 主题线宽，缺省 1）
+---@field length integer|nil 线两端各伸缩的像素（负数缩短，缺省 0）
 ---@field gray integer|nil 线色灰度 0（黑）–255（白），缺省深灰 0x44
 ---@field offset integer|nil 下划线上下微调（像素，负数靠近文字），缺省 0
 ---@field alpha integer|nil 不透明度 0–255，缺省 255。下划线是线的透明度；带 badge 时是气泡的透明度
@@ -358,6 +360,7 @@ local function lineDelta(bb, pieces, thick)
 end
 
 --- 在段底画下划线（缺省虚线）。``delta`` 是相对行框底边的偏移。
+--- `mark.thick` 是粗细档位（笔画厚度 = 档位 × thick），`mark.length` 是两端各伸缩的像素。
 ---@param bb any Blitbuffer
 ---@param rect table
 ---@param mark PageMark
@@ -367,24 +370,47 @@ local function underline(bb, rect, mark, delta, thick)
     local Blitbuffer = require("ffi/blitbuffer")
     local gray = mark.gray or 0x44
     local alpha = mark.alpha or 0xFF
-    local function stroke(x, w)
+    local stroke_h = thick * (mark.thick or 1)
+    local function stroke(x, y, w, h)
         if alpha >= 0xFF then
-            bb:paintRect(x, rect.line_y, w, thick, Blitbuffer.Color8(gray))
+            bb:paintRect(x, y, w, h, Blitbuffer.Color8(gray))
         else
-            bb:blendRectRGB32(x, rect.line_y, w, thick, Blitbuffer.ColorRGB32(gray, gray, gray, alpha))
+            bb:blendRectRGB32(x, y, w, h, Blitbuffer.ColorRGB32(gray, gray, gray, alpha))
         end
     end
     local line_y = rect.y + rect.h + delta + (mark.offset or 0)
     if line_y < rect.y then line_y = rect.y + rect.h - 1 end
     rect.line_y = line_y
+    local grow = mark.length or 0
+    local x0, w = rect.x - grow, rect.w + grow * 2
+    if w < 2 then return end
     local style = mark.style or (mark.solid and "solid" or "dashed")
+    local function row(y, dashed)
+        if dashed then
+            for i = x0, x0 + w - 8, 10 do stroke(i, y, 6, stroke_h) end
+        else
+            stroke(x0, y, w, stroke_h)
+        end
+    end
     if style == "solid" then
-        stroke(rect.x, rect.w)
+        row(line_y, false)
+    elseif style == "double_solid" or style == "double_dashed" then
+        local dashed = style == "double_dashed"
+        row(line_y, dashed)
+        row(line_y + stroke_h + 1, dashed)
     elseif style == "dotted" then
-        local dot = math.max(thick, 2)
-        for i = rect.x, rect.x + rect.w - dot, dot * 2 do stroke(i, dot) end
+        local dot = math.max(stroke_h, 2)
+        for i = x0, x0 + w - dot, dot * 2 do stroke(i, line_y, dot, stroke_h) end
+    elseif style == "wavy" then
+        local amp = { 0, 1, 2, 1 }
+        local step = math.max(2, stroke_h)
+        local n = 0
+        for i = x0, x0 + w - step, step do
+            stroke(i, line_y + amp[n % 4 + 1] * stroke_h, step, stroke_h)
+            n = n + 1
+        end
     else
-        for i = rect.x, rect.x + rect.w - 8, 10 do stroke(i, 6) end
+        row(line_y, true)
     end
 end
 

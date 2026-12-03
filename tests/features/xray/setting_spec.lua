@@ -11,6 +11,9 @@ package.preload["ui.themes.widgets.row"] = function()
         widget = function(opts) return opts end,
         -- 单选行替身：与 Row.choice 同约定，真实现由 row_spec 测
         choice = function(opts)
+            for _idx, item in ipairs(opts.items) do
+                if item.value == opts.current and opts.status == nil then opts.status = item.text end
+            end
             opts.callback = function()
                 require("ui.themes.widgets.list"):new{
                     title = opts.title, items = opts.items, current = opts.current,
@@ -63,7 +66,7 @@ local section, marks = sections[1], sections[2]
 Assert.eq(section.title, "识别")
 Assert.eq(marks.title, "画线")
 Assert.len(section.rows, 4)
-Assert.len(marks.rows, 5)
+Assert.len(marks.rows, 7)
 local quality_row = section.rows[4](600)
 Assert.eq(quality_row.current, "standard")
 Assert.len(quality_row.items, 3)
@@ -80,6 +83,7 @@ Assert.eq(invalidated, 0, "档位不影响画线")
 Assert.eq(updates, 1)
 Assert.eq(marks.rows[2](600).status, "虚线")
 marks.rows[2](600).callback()
+lists[#lists].on_select("solid")
 Assert.eq(conf.xray.book_xray_mark_style, "solid")
 Assert.eq(saved[#saved], "features.xray")
 Assert.eq(invalidated, 0, "样式只重画，不作废扫描缓存")

@@ -26,6 +26,10 @@ package.preload["ui.themes.widgets.row"] = function()
         end,
     }
 end
+local lists = {}
+package.preload["ui.themes.widgets.list"] = function()
+    return { new = function(_self, opts) lists[#lists + 1] = opts return { show = function() end } end }
+end
 local conf = { book_reviews_mark_style = "dashed", mark_gray = 73, mark_opacity = 100, bubble_opacity = 100, mark_offset = 0, font_scale = 100 }
 local sources = { wechat = {}, qidian = { show_paragraph_reviews = true }, zhihu = {} }
 local saved = {}
@@ -85,29 +89,32 @@ Assert.eq(entries[1].page.sections()[1].rows[1](600).status, "开")
 
 local style = sections[2]
 Assert.eq(style.title, "段评")
-Assert.len(style.rows, 8)
+Assert.len(style.rows, 10)
 Assert.eq(style.rows[1](600).status, "虚线")
 
 style.rows[1](600).callback()
+lists[#lists].on_select("solid")
 Assert.eq(conf.book_reviews_mark_style, "solid")
 Assert.eq(saved[#saved], "features.reviews")
 Assert.eq(updates, 2)
 Assert.eq(entries[1].page.sections()[2].rows[1](600).status, "实线")
 
 entries[1].page.sections()[2].rows[1](600).callback()
+lists[#lists].on_select("dotted")
 Assert.eq(conf.book_reviews_mark_style, "dotted")
 Assert.eq(entries[1].page.sections()[2].rows[1](600).status, "点状")
 
 entries[1].page.sections()[2].rows[1](600).callback()
+lists[#lists].on_select("dashed")
 Assert.eq(conf.book_reviews_mark_style, "dashed")
 
 Assert.eq(style.rows[2](600).status, "+0 px")
 Assert.eq(style.rows[3](600).status, "73%")
 Assert.eq(style.rows[4](600).status, "100%")
-Assert.eq(style.rows[5](600).title, "段评气泡透明度")
-Assert.eq(style.rows[5](600).status, "100%")
+Assert.eq(style.rows[7](600).title, "段评气泡透明度")
+Assert.eq(style.rows[7](600).status, "100%")
 
-local size = entries[1].page.sections()[2].rows[6](600)
+local size = entries[1].page.sections()[2].rows[8](600)
 Assert.eq(size.status, "100%")
 local spin
 package.preload["ui.themes.widgets.spin"] = function()
@@ -126,7 +133,7 @@ zhihu.callback()
 Assert.is_true(sources.zhihu.show_paragraph_reviews)
 Assert.eq(entries[1].page.sections()[1].rows[3](600).status, "开")
 
-local pos = entries[1].page.sections()[2].rows[7](600)
+local pos = entries[1].page.sections()[2].rows[9](600)
 Assert.eq(pos.title, "回复按钮位置")
 Assert.eq(pos.status, "左侧")
 Assert.eq(pos.kind, "nav")
@@ -155,9 +162,9 @@ Assert.eq(conf.replies_pos, "right")
 Assert.eq(saved[#saved], "features.reviews")
 Assert.eq(dirty[1], reader.dialog)
 Assert.eq(updates, updates_before + 1, "选定后刷新设置页状态")
-Assert.eq(entries[1].page.sections()[2].rows[7](600).status, "右侧")
+Assert.eq(entries[1].page.sections()[2].rows[9](600).status, "右侧")
 
-local mode = entries[1].page.sections()[2].rows[8](600)
+local mode = entries[1].page.sections()[2].rows[10](600)
 Assert.eq(mode.title, "显示方式")
 Assert.eq(mode.status, "全屏")
 Assert.eq(Setting.defaults.display, "full")
@@ -171,4 +178,4 @@ Assert.is_nil(conf.display, "选当前值不写回")
 list.on_select("window")
 Assert.eq(conf.display, "window")
 Assert.eq(saved[#saved], "features.reviews")
-Assert.eq(entries[1].page.sections()[2].rows[8](600).status, "小窗")
+Assert.eq(entries[1].page.sections()[2].rows[10](600).status, "小窗")

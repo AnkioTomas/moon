@@ -14,7 +14,8 @@ local Setting = {}
 
 local FONT_MIN, FONT_MAX = 80, 200
 
-Setting.KEYS = { style = "book_reviews_mark_style", gray = "mark_gray", opacity = "mark_opacity", offset = "mark_offset" }
+Setting.KEYS = { style = "book_reviews_mark_style", gray = "mark_gray", opacity = "mark_opacity", offset = "mark_offset",
+    thick = "mark_thick", length = "mark_length" }
 
 --- 已启用、且能力清单里有「他人段评」的源。
 --- 段评方法在源实例上，require 到的是门面，不能拿来判断。
@@ -33,7 +34,8 @@ local function reviewAccounts()
     return out
 end
 
--- book_reviews_mark_style：dashed 虚线 / solid 实线 / dotted 点状。
+-- book_reviews_mark_style：dashed 虚线 / solid 实线 / dotted 点状 / wavy 波浪 / double_solid 双实线 / double_dashed 双虚线。
+-- mark_thick：粗细档位（1–6）；mark_length：线两端各伸缩像素（-10–10）。
 -- mark_offset：线相对默认位置的上下微调（像素，-10–10，负数靠近文字）。
 -- mark_gray：线的灰度（深浅，0 白–100 黑）；mark_opacity：线的不透明度（10–100），与底色混合。
 -- bubble_opacity：段评数量气泡的不透明度（10–100）。所有书源共用，不按源分开。
@@ -46,6 +48,8 @@ Setting.defaults = {
     mark_opacity = 100,
     bubble_opacity = 100,
     mark_offset = 0,
+    mark_thick = 1,
+    mark_length = 0,
     font_scale = 100,
     replies_pos = "left",
     display = "full",
@@ -104,6 +108,8 @@ function Setting.entries(desktop)
                         position_title = _("段评下划线位置（负数靠近文字）"),
                         gray = _("段评下划线灰度"),
                         opacity = _("段评下划线透明度"),
+                        thick = _("段评下划线粗细"),
+                        length = _("段评下划线长度微调（负数缩短）"),
                     }, redraw)
                     rows[#rows + 1] = function(iw)
                         return Row.widget({

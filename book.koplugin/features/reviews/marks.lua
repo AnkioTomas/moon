@@ -423,7 +423,9 @@ end
 function ReviewMarks:marks()
     self:updateView()
     local conf = require("utils.settings").get("features.reviews")
-    local style, gray, alpha, offset = MarkStyle.resolve(conf, require("features.reviews.setting").KEYS)
+    local keys = require("features.reviews.setting").KEYS
+    local style, gray, alpha, offset = MarkStyle.resolve(conf, keys)
+    local thick, length = MarkStyle.extras(conf, keys)
     local bubble = math.floor(conf.bubble_opacity * 255 / 100 + 0.5)
     for i = #self.current, 1, -1 do
         local mark = self.current[i]
@@ -431,6 +433,7 @@ function ReviewMarks:marks()
             table.remove(self.current, i)
         else
             mark.style, mark.gray, mark.offset = style, gray, offset
+            mark.thick, mark.length = thick, length
             mark.alpha = mark.badge and bubble or alpha
         end
     end
