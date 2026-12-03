@@ -101,14 +101,16 @@ end
 ---@param saved table
 local function restoreCornersNative(bb, saved)
     local runs, r, tmp = cornerRuns(saved.r), saved.r, saved.tmp
+    -- 方法取一次：夜间模式给位图元表套了 Lua __index，循环里每次 bb:blitFrom 都多一层调用。
+    local blit = bb.blitFrom
     for j = 0, r - 1 do
         local n = runs[j + 1]
         if n > 0 then
             local k = r - 1 - j
-            bb:blitFrom(tmp, saved.x, saved.y + j, 0, j, n, 1)
-            bb:blitFrom(tmp, saved.right + r - n, saved.y + j, r + r - n, j, n, 1)
-            bb:blitFrom(tmp, saved.x, saved.bottom + k, 0, r + k, n, 1)
-            bb:blitFrom(tmp, saved.right + r - n, saved.bottom + k, r + r - n, r + k, n, 1)
+            blit(bb, tmp, saved.x, saved.y + j, 0, j, n, 1)
+            blit(bb, tmp, saved.right + r - n, saved.y + j, r + r - n, j, n, 1)
+            blit(bb, tmp, saved.x, saved.bottom + k, 0, r + k, n, 1)
+            blit(bb, tmp, saved.right + r - n, saved.bottom + k, r + r - n, r + k, n, 1)
         end
     end
     tmp:free()
@@ -177,9 +179,57 @@ local function fillRounded(bb, rgb, x, y, w, h, color, r)
     rect(bb, x, y + r, w, h - 2 * r, color)
 end
 
+--- 圆角实心矩形，其余调用方（滑轨、进度条、角标）共用。r 超过半边时收到半边。
+---@param bb BlitBuffer
+---@param rgb boolean 颜色是否 RGB32
+function Box.paintRounded(bb, rgb, x, y, w, h, color, r)
+    r = math.min(r, math.floor(w / 2), math.floor(h / 2))
+    if r > 0 and bb.blitFrom and bb.getType and bb:getType() then
+        fillRounded(bb, rgb, x, y, w, h, color, r)
+    else
+        (rgb and bb.paintRoundedRectRGB32 or bb.paintRoundedRect)(bb, x, y, w, h, color, r)
+    end
+end
+
 ---@param bb BlitBuffer 目标画布
 ---@param x number
 ---@param y number
+-- paintBorder 的圆角走 paintRoundedCorner：每个像素 8 次 setPixelClamped（Lua），
+-- 一个带圆角边框的框在 Kindle 上要几十毫秒，整个菜单绘制 400ms 以上主要耗在这里。
+-- 改成逐行 paintRect 画圆环：上下各 r 行按内外圆算两段，中段两条竖边。边缘没有抗锯齿。
+local function paintRoundedRing(bb, rgb, x, y, w, h, bw, color, r)
+    local rect = rgb and bb.paintRectRGB32 or bb.paintRect
+    local ri = math.max(0, r - bw)
+    for row = 0, r - 1 do
+        local dy = r - row - 0.5
+        local outer = r - math.floor(math.sqrt(r * r - dy * dy) + 0.5)
+        local top, bottom = y + row, y + h - 1 - row
+        if dy >= ri then
+            rect(bb, x + outer, top, w - 2 * outer, 1, color)
+            rect(bb, x + outer, bottom, w - 2 * outer, 1, color)
+        else
+            local inner = r - math.floor(math.sqrt(ri * ri - dy * dy) + 0.5)
+            rect(bb, x + outer, top, inner - outer, 1, color)
+            rect(bb, x + w - inner, top, inner - outer, 1, color)
+            rect(bb, x + outer, bottom, inner - outer, 1, color)
+            rect(bb, x + w - inner, bottom, inner - outer, 1, color)
+        end
+    end
+    rect(bb, x, y + r, bw, h - 2 * r, color)
+    rect(bb, x + w - bw, y + r, bw, h - 2 * r, color)
+end
+
+--- 圆角边框，调用方（美化插件）共用。r 超过半边时收到半边。
+---@param rgb boolean
+function Box.paintRing(bb, rgb, x, y, w, h, bw, color, r)
+    r = math.min(r, math.floor(w / 2), math.floor(h / 2))
+    if r > 0 and bb.blitFrom and bb.getType and bb:getType() then
+        paintRoundedRing(bb, rgb, x, y, w, h, bw, color, r)
+    else
+        (rgb and bb.paintBorderRGB32 or bb.paintBorder)(bb, x, y, w, h, bw, color, r)
+    end
+end
+
 function Box:paintTo(bb, x, y)
     self.dimen.x, self.dimen.y = x, y
     local s = self.style
@@ -187,7 +237,12 @@ function Box:paintTo(bb, x, y)
     -- paintBorder 不夹半径，这里统一夹到短边一半，radius=999 即胶囊。
     local r = math.min(Theme.px(s.radius or 0), math.floor(math.min(w, h) / 2))
     if self.shadow > 0 then
-        bb:paintRoundedRect(x + self.shadow, y + self.shadow, w, h, Theme.color(s.shadow_color), r)
+        if r > 0 and bb.blitFrom and bb.getType and bb:getType() then
+            fillRounded(bb, Theme.isRgb(s.shadow_color), x + self.shadow, y + self.shadow, w, h,
+                Theme.color(s.shadow_color), r)
+        else
+            bb:paintRoundedRect(x + self.shadow, y + self.shadow, w, h, Theme.color(s.shadow_color), r)
+        end
     end
     -- 角外底色在阴影之后、本体之前抄：阴影偏右下，角外该露阴影的地方还原成阴影，
     -- 否则右下角会被还原成白底，把阴影的圆角切出一块白色矩形。
@@ -210,9 +265,14 @@ function Box:paintTo(bb, x, y)
     if border > 0 then
         -- 只有边框收 anti_alias（paintRoundedRect 不收）：和 FrameContainer 一样靠它盖住底色的锯齿，
         -- 也和它一样听 KOReader「界面抗锯齿」设置。
-        local paint = Theme.isRgb(s.border_color) and bb.paintBorderRGB32 or bb.paintBorder
-        paint(bb, x, y, w, h, border, Theme.color(s.border_color), r,
-            G_reader_settings:nilOrTrue("anti_alias_ui"))
+        local rgb = Theme.isRgb(s.border_color)
+        if r > 0 and bb.blitFrom and bb.getType and bb:getType() then
+            paintRoundedRing(bb, rgb, x, y, w, h, border, Theme.color(s.border_color), r)
+        else
+            local paint = rgb and bb.paintBorderRGB32 or bb.paintBorder
+            paint(bb, x, y, w, h, border, Theme.color(s.border_color), r,
+                G_reader_settings:nilOrTrue("anti_alias_ui"))
+        end
     end
     local child = self[1]
     if not child then

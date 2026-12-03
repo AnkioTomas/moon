@@ -20,6 +20,7 @@ local UIManager = require("ui/uimanager")
 local time = require("ui/time")
 local Icon = require("ui.themes.widgets.icon")
 local Theme = require("ui.themes")
+local Box = require("ui.themes.widgets.box")
 
 --- 拖动中两次重绘的最小间隔。和 KOReader 前光面板一样：3Hz，没跟上的那帧 75ms 后补。
 local DRAG_HZ = 3
@@ -255,8 +256,7 @@ end
 ---@param radius number
 local function paintPill(bb, x, y, w, h, token, radius)
     local color = Theme.color(token)
-    local paint = wide(token) and bb.paintRoundedRectRGB32 or bb.paintRoundedRect
-    paint(bb, x, y, w, h, color, radius)
+    Box.paintRounded(bb, wide(token), x, y, w, h, color, radius)
 end
 
 --- 圆头滑轨。拇指按档位落在轨道内，填充画到拇指中心。
@@ -286,8 +286,10 @@ function SliderRow:paintTrack(bb, x, y)
     local ring = math.max(1, Theme.px(2))
     -- 拖动时每帧重画；paintCircle 逐点绘制太慢，圆角矩形走整段填充。
     local inner = math.max(1, thumb - ring)
-    bb:paintRoundedRect(cx - thumb, cy - thumb, 2 * thumb + 1, 2 * thumb + 1, Theme.color(t.color.ink), thumb)
-    bb:paintRoundedRect(cx - inner, cy - inner, 2 * inner + 1, 2 * inner + 1, Theme.color(t.color.page), inner)
+    Box.paintRounded(bb, wide(t.color.ink), cx - thumb, cy - thumb, 2 * thumb + 1, 2 * thumb + 1,
+        Theme.color(t.color.ink), thumb)
+    Box.paintRounded(bb, wide(t.color.page), cx - inner, cy - inner, 2 * inner + 1, 2 * inner + 1,
+        Theme.color(t.color.page), inner)
 end
 
 --- 记下绝对坐标再画滑轨。InputContainer 会把 dimen 改成落点，手势区跟着走。

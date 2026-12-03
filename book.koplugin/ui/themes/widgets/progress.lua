@@ -12,6 +12,7 @@
 local Geom = require("ui/geometry")
 local Widget = require("ui/widget/widget")
 local Theme = require("ui.themes")
+local Box = require("ui.themes.widgets.box")
 
 ---@class BookThemeProgress : Widget
 ---@field width number 物理像素
@@ -49,11 +50,10 @@ function Progress:paintTo(bb, x, y)
     local w, h = self.dimen.w, self.dimen.h
     local r = math.min(Theme.px(s.radius), math.floor(h / 2))
     local border = Theme.px(s.border)
-    bb:paintRoundedRect(x, y, w, h, Theme.color(s.track), r)
+    Box.paintRounded(bb, s.track > 0xFF, x, y, w, h, Theme.color(s.track), r)
     local fill_w = math.floor((w - border * 2) * self.percent / 100 + 0.5)
     if fill_w > 0 then
-        local paint = s.fill > 0xFF and bb.paintRoundedRectRGB32 or bb.paintRoundedRect
-        paint(bb, x + border, y + border, fill_w, h - border * 2,
+        Box.paintRounded(bb, s.fill > 0xFF, x + border, y + border, fill_w, h - border * 2,
             Theme.color(s.fill), math.max(0, r - border))
     end
     if border > 0 then
