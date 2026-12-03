@@ -157,16 +157,16 @@ Assert.is_true(Theme.vivid(0x0756AD) ~= 0x0054E8, "极致与标准结果不同")
 display.color_saturation = "standard"
 Assert.eq(Theme.vivid(0x0756AD), 0x0054E8)
 Assert.eq(Theme.mix(0xEE, 0x0054E8, 0.25), 0xA1C4FF, "低档热力色不被掺成灰")
-display.theme_color = 0x7038A0
+display.theme_preset = "lavender"
 local purple = Theme.current()
-local vivid_purple = Theme.vivid(display.theme_color)
-Assert.eq(purple.color.accent, vivid_purple, "存量主题色经补饱和后派生，不迁移配置")
+local vivid_purple = Theme.vivid(0x66509A)
+Assert.eq(purple.color.accent, vivid_purple, "色板主题色经补饱和后派生")
 Assert.eq(purple.progress.fill, vivid_purple, "统计只能使用同一主题色")
 Assert.eq(purple.selected.ink, vivid_purple)
 Assert.eq(purple.button.primary.bg, vivid_purple)
 Assert.eq(purple.button.ghost.ink, vivid_purple)
-display.theme_color = 0x00734F
-Assert.eq(Theme.current().color.accent, Theme.vivid(display.theme_color), "改色后缓存失效")
+display.theme_preset = "pine"
+Assert.eq(Theme.current().color.accent, Theme.vivid(0x16685C), "换色板后缓存失效")
 Assert.eq(purple.color.accent, vivid_purple, "旧控件持有的令牌不原地修改")
 -- 色板是单色主题：全场一个颜色，语义别名令牌恒等于 accent（分角色实测看不出区别）。
 display.theme_preset = "sakura"
@@ -185,9 +185,8 @@ Assert.eq(ink.button.primary.ink, 0xFF, "黑底主按钮用白字")
 Assert.is_true(Theme.colorful())
 Assert.eq(Theme.chrome(), 0, "彩色开着时 chrome 就是 accent，含墨黑")
 display.theme_preset = nil
-display.theme_color = 0xFFCC00
 Assert.eq(Theme.current().button.primary.ink, 0xFF, "主题色一律当深色，主按钮用白字")
-Assert.eq(Theme.current().color.accent, Theme.vivid(0xFFCC00), "没选色板时回到单色展开")
+Assert.eq(Theme.current().color.accent, Theme.vivid(0x0756AD), "没选色板时用默认主题色")
 color_enabled = false
 Assert.eq(Theme.current().color.accent, 0, "灰度模式强调色就是墨色")
 Assert.eq(Theme.current(), Theme.get(Theme.id()), "关彩色后不受主题色影响")

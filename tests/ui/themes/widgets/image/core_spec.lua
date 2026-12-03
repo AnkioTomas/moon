@@ -58,6 +58,8 @@ package.loaded["utils.perf"] = nil
 local image_widgets = {}
 package.preload["ui/widget/imagewidget"] = function()
     return {
+        free = function() end,
+        paintTo = function() end,
         new = function(_, opts)
             now_ms = now_ms + decode_ms
             image_widgets[#image_widgets + 1] = opts

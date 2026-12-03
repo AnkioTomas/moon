@@ -4,10 +4,10 @@ local Assert = require("support.assert")
 local Kit = require("support.widget_stubs")
 Kit.install("paper")
 Kit.color_enabled = true
-Kit.display.theme_color = 0x7038A0
--- 存量主题色经 Theme.vivid 补饱和后才是实际强调色。
+Kit.display.theme_preset = "lavender"
+-- 色板主题色经 Theme.vivid 补饱和后才是实际强调色。
 local accent = require("ui.themes").current().color.accent
-Assert.eq(accent, require("ui.themes").vivid(0x7038A0))
+Assert.eq(accent, require("ui.themes").vivid(0x66509A))
 
 local TextWidget = require("ui/widget/textwidget")
 local gray, rgb = 0, 0

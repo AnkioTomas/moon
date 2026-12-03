@@ -4,12 +4,18 @@
 local Assert = require("support.assert")
 
 local function emptyModule() return {} end
-local function ctorModule() return { new = function(_, o) return o or {} end } end
+local function ctorModule()
+    return { new = function(_, o) return o or {} end, providers = function() return {} end }
+end
 for _, name in ipairs({
     "ui/bidi", "ffi/blitbuffer", "ui/gesturerange", "ui/widget/overlapgroup", "utils.perf",
     "ui.themes", "ui.themes.widgets.box", "ui.themes.widgets.tabbar",
 }) do
     package.preload[name] = emptyModule
+end
+package.preload["desktop.tab_icons"] = function() return { file = function() end, menu = function() end } end
+package.preload["ui.themes"] = function()
+    return { current = function() return { color = {}, space = { sm = 1, md = 1 } } end, px = function(n) return n or 0 end }
 end
 package.preload["utils.log"] = function()
     local l = {}

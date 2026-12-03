@@ -113,6 +113,7 @@ local switch_seen
 local time_text
 local raise
 local TouchMenu = {
+    menu_frame = {},
     cur_tab = 1,
     item_table = { _book_quick_panel = true },
     item_table_stack = {},

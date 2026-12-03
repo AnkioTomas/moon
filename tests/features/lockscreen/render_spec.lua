@@ -512,23 +512,23 @@ local ok_run, err_run = pcall(function()
     Assert.eq(canvas_frees, 1)
     Assert.eq(warnings, 0)
 
-    -- 离屏绘制期间关掉 night_mode（否则 ImageWidget 预先反色，存成底片），写完和出错都恢复。
+    -- 离屏绘制期间关掉 moon_night（否则 ImageWidget 预先反色，存成底片），写完和出错都恢复。
     local during
     local probe = {
         getSize = function() return { w = 10, h = 10 } end,
-        paintTo = function() during = screen.night_mode end,
+        paintTo = function() during = screen.moon_night end,
     }
     reset()
-    screen.night_mode = true
+    screen.moon_night = true
     ok = Render.write("/tmp/compose.png", nil, { { kind = "widget", widget = probe, x = 0, y = 0 } })
     Assert.is_true(ok)
-    Assert.is_false(during, "离屏绘制期间必须关掉 night_mode")
-    Assert.is_true(screen.night_mode, "写完恢复夜间模式")
+    Assert.is_false(during, "离屏绘制期间必须关掉 moon_night")
+    Assert.is_true(screen.moon_night, "写完恢复夜间模式")
     reset()
     ok = Render.write("/tmp/compose.png", nil, { { kind = "widget", widget = broken, x = 0, y = 0 } })
     Assert.is_false(ok)
-    Assert.is_true(screen.night_mode, "出错后恢复夜间模式")
-    screen.night_mode = false
+    Assert.is_true(screen.moon_night, "出错后恢复夜间模式")
+    screen.moon_night = false
 
     -- 透明检测：只看 RGB32 的 alpha，有一个非不透明像素即为透明
     local has_ffi, ffi = pcall(require, "ffi")
