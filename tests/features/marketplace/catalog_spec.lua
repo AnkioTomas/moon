@@ -173,5 +173,21 @@ Assert.eq(Catalog.catalogVersion({ version = "0.0.1", release_tag = "v0.3.0" }),
 Assert.eq(Catalog.catalogVersion({ version = "3.1", release_tag = "v1.0.0" }), "3.1",
     "更旧的 release tag 不把版本号拉回去")
 
+-- 增量保存：改动行更新、缺席行删除、新增行写入、顺序跟随新列表
+Catalog.saveCache({ updated_at = 1, plugins = {
+    { uid = "u:a", repo = "a", title = "A" },
+    { uid = "u:b", repo = "b", title = "B" },
+} })
+Catalog.saveCache({ updated_at = 2, plugins = {
+    { uid = "u:c", repo = "c", title = "C" },
+    { uid = "u:b", repo = "b", title = "B2" },
+} })
+Assert.eq(Catalog.count(), 2)
+Assert.is_nil(Catalog.get("u:a"))
+Assert.eq(Catalog.get("u:b").title, "B2")
+local idx = Catalog.listIndex()
+Assert.eq(idx[1].uid, "u:c")
+Assert.eq(Catalog.updatedAt(), 2)
+
 resetAll()
 return true

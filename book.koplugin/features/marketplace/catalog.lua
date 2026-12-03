@@ -231,11 +231,18 @@ local function buildFilter(query, category, kind)
     return #clauses > 0 and (" WHERE " .. table.concat(clauses, " AND ")) or "", args
 end
 
+local function sameValue(a, b)
+    if a == b then return true end
+    if type(a) ~= "table" or type(b) ~= "table" then return false end
+    for k, v in pairs(a) do if not sameValue(v, b[k]) then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+
 function Catalog.saveCache(data)
     data = data or {}
     local updated_at = tonumber(data.updated_at) or os.time()
     local ok = DB.transaction(function()
-        if not DB.exec("DELETE FROM marketplace_plugins;") then return false end
         -- categories 为 nil 表示这次没拿到分类，保留旧分类（含 hint）。
         if data.categories and not DB.exec("DELETE FROM marketplace_categories;") then return false end
         local cseq = 0
@@ -250,20 +257,36 @@ function Catalog.saveCache(data)
                 ) then return false end
             end
         end
+        -- 目录绝大多数行刷新前后一致：只写变了的行，整表重写在 Kindle 上会卡主线程 1 秒以上。
+        local known = {}
+        local rows, nrows = DB.query("SELECT uid, seq, payload FROM marketplace_plugins;")
+        for i = 1, rows and nrows or 0 do
+            known[rows[1][i]] = { seq = tonumber(rows[2][i]), payload = rows[3][i] }
+        end
         local pseq = 0
         for _idx, item in ipairs(data.plugins or {}) do
             if type(item) == "table" and type(item.uid) == "string" and item.uid ~= "" then
                 pseq = pseq + 1
-                local upd, cat, cat_name, kinds, pdir, rkey, has_sub, search, payload = pluginColumns(item)
-                if not DB.exec([[
-                    INSERT OR REPLACE INTO marketplace_plugins
-                      (uid, seq, updated_at, category, category_name, kinds, plugin_dir, repo_key, has_sub, search_text, payload)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?);
-                ]], item.uid, pseq, upd, cat, cat_name, kinds, pdir, rkey, has_sub, search, payload) then
-                    return false
+                local old = known[item.uid]
+                known[item.uid] = nil
+                if not (old and old.seq == pseq and sameValue(decodePayload(old.payload), item)) then
+                    local upd, cat, cat_name, kinds, pdir, rkey, has_sub, search, payload = pluginColumns(item)
+                    if not DB.exec([[
+                        INSERT OR REPLACE INTO marketplace_plugins
+                          (uid, seq, updated_at, category, category_name, kinds, plugin_dir, repo_key, has_sub, search_text, payload)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?);
+                    ]], item.uid, pseq, upd, cat, cat_name, kinds, pdir, rkey, has_sub, search, payload) then
+                        return false
+                    end
                 end
             end
         end
+        for uid in pairs(known) do
+            if not DB.exec("DELETE FROM marketplace_plugins WHERE uid = ?;", uid) then return false end
+        end
+        if data.synced and not DB.exec(
+            "INSERT OR REPLACE INTO marketplace_meta (key, value) VALUES ('synced_at', ?);", data.synced
+        ) then return false end
         return DB.exec(
             "INSERT OR REPLACE INTO marketplace_meta (key, value) VALUES ('updated_at', ?);",
             tostring(updated_at)
@@ -401,20 +424,24 @@ function Catalog.updatedAt()
     return tonumber(DB.rowexec("SELECT value FROM marketplace_meta WHERE key = 'updated_at';")) or 0
 end
 
+--- 商店目录版本（x-store-synced-at 响应头），没有记录时为 nil。
+---@return string|nil
+function Catalog.syncedAt()
+    local v = DB.rowexec("SELECT value FROM marketplace_meta WHERE key = 'synced_at';")
+    return (type(v) == "string" and v ~= "") and v or nil
+end
+
+--- 商店目录没变：只顺延刷新时间。
+function Catalog.touch()
+    DB.exec("INSERT OR REPLACE INTO marketplace_meta (key, value) VALUES ('updated_at', ?);", tostring(os.time()))
+end
+
 --- 目录是否已过期（距上次成功刷新超过 AUTO_REFRESH_INTERVAL，或从未刷新）。
 ---@param now integer|nil
 ---@return boolean
 function Catalog.isStale(now)
     local updated = Catalog.updatedAt()
     return updated <= 0 or (now or os.time()) - updated >= Catalog.AUTO_REFRESH_INTERVAL
-end
-
-local function sameValue(a, b)
-    if a == b then return true end
-    if type(a) ~= "table" or type(b) ~= "table" then return false end
-    for k, v in pairs(a) do if not sameValue(v, b[k]) then return false end end
-    for k in pairs(b) do if a[k] == nil then return false end end
-    return true
 end
 
 --- 详情接口拉回更新后的字段时单行合并回 SQLite；字段无变化时不写库。
@@ -483,12 +510,17 @@ function Catalog.refresh(cb, opts)
     end
 
     local pending = 2
-    local fetched_plugins, fetched_categories, first_err
+    local fetched_plugins, fetched_categories, first_err, fetched_synced, unchanged
 
     local function settle()
         if gen ~= state.gen then return end
         pending = pending - 1
         if pending > 0 then return end
+        if unchanged then
+            Catalog.touch()
+            finish(nil)
+            return
+        end
         if not fetched_plugins then
             finish(first_err or "network")
             return
@@ -497,6 +529,7 @@ function Catalog.refresh(cb, opts)
             updated_at = os.time(),
             categories = fetched_categories,
             plugins = fetched_plugins,
+            synced = fetched_synced,
         })
         finish(not ok and (save_err or "write") or nil)
     end
@@ -506,14 +539,21 @@ function Catalog.refresh(cb, opts)
         if type(items) == "table" then fetched_categories = items end
         settle()
     end)
-    jobs[2] = Client.listPlugins(function(items, err)
+    jobs[2] = Client.listPlugins(function(items, err, synced)
         if gen ~= state.gen then return end
-        if type(items) == "table" then fetched_plugins = items else first_err = err or "network" end
+        fetched_synced = synced
+        if type(items) == "table" then
+            fetched_plugins = items
+        elseif err == "unchanged" then
+            unchanged = true
+        else
+            first_err = err or "network"
+        end
         settle()
     end, function(done, total)
         if gen ~= state.gen then return end
         if type(opts.on_progress) == "function" then opts.on_progress(done, total) end
-    end)
+    end, Catalog.syncedAt())
 
     return handle
 end

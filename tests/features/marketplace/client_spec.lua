@@ -8,6 +8,7 @@ local seen = {}
 local responder
 package.preload["http.request"] = function()
     return {
+        header = function(res, name) return res and res.headers and res.headers[name] end,
         get = function(url, opts, cb)
             seen[#seen + 1] = { url = url, opts = opts }
             return responder(url, opts, cb)
@@ -82,6 +83,30 @@ Client.getDetail("github:Acme/demo", function(d, err) detail, detail_err = d, er
 Assert.is_nil(detail_err)
 Assert.eq(seen[1].url, "https://moon-store.ankio.net/api/v1/store/plugins/github%3AAcme%2Fdemo")
 Assert.eq(detail.readme.text, "# Hi")
+
+-- gzip：请求声明 Accept-Encoding，响应带 Content-Encoding 时先解压再解码
+seen = {}
+responder = function(_url, _opts, cb)
+    cb("\031\139\008\000\000\000\000\000\002\255\171\086\074\175\082\178\042\041\042\077\173\005\000\061\204\029\172\011\000\000\000",
+        nil, { code = 200, headers = { ["Content-Encoding"] = "gzip" } })
+    return { cancel = function() end }
+end
+local gz
+Client.getJson("/x", function(d) gz = d end)
+Assert.eq(seen[1].opts.headers["Accept-Encoding"], "gzip")
+Assert.is_true(gz.gz)
+
+-- 首页响应头版本与已存一致：不再拉后面的页
+seen = {}
+responder = function(_url, _opts, cb)
+    cb('{"data":[{"uid":"u:1"}],"count":300}', nil, { code = 200, headers = { ["X-Store-Synced-At"] = "42" } })
+    return { cancel = function() end }
+end
+local un_items, un_err
+Client.listPlugins(function(items, err) un_items, un_err = items, err end, nil, "42")
+Assert.is_nil(un_items)
+Assert.eq(un_err, "unchanged")
+Assert.eq(#seen, 1)
 
 -- 错误分类
 Assert.eq(Client.classify("HTTP 429", { code = 429 }), "rate_limit")
