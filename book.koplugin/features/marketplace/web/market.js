@@ -203,6 +203,7 @@
         if (upd) badges.push(['有新版本', 'is-warn']);
         else if (have) badges.push(['已安装', 'is-ok']);
         if (kind === 'plugin') {
+            if (e.featured) badges.push(['精选', 'is-accent']);
             if (e.category_name) badges.push([e.category_name, 'is-accent']);
             if (e.kind === 'koreader') badges.push(['KOReader']);
             if (e.stars) badges.push(['★ ' + e.stars]);
