@@ -115,6 +115,7 @@ Features.list = {
     "baike",
     "lockscreen",
     "wallpaper",
+    "underline",
     "bluetooth", -- 无 onCreate：onSuspend/onResume 睡醒恢复；events.NetworkDisconnected 关 Wi-Fi 带崩后拉起
     "passcode", -- 必须在 remote 之前：remote 的 onCreate / onResume 要看到已锁
     "ime",
