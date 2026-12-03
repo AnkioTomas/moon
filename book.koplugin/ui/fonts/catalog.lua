@@ -10,6 +10,7 @@
 --]]
 
 local FontList = require("fontlist")
+local util = require("util")
 local JSON = require("json")
 local logger = require("utils.log")
 local Cache = require("http.cache")
@@ -161,19 +162,27 @@ local function scanInstalledFonts()
         -- 的字体一律如实显示，哪怕内部被标了 bold/italic——很多中文圆体/黑体的常规字重带 bold flag，
         -- 一刀切会让整个字体消失（用户放进去却看不到、选不了）。
         if kind == "system" and info and (info.bold or info.italic) then return end
-        local name = FontList:getLocalizedFontName(path, 0) or (zh and info and chineseName(info.names))
-            or (info and info.name) or file:gsub("%.[^%.]+$", "")
+        local stem = file:gsub("%.[^%.]+$", "")
+        -- 用户 / 本地字体的文件名含中文（字体商店下载的 Kindle黑体粗 等）就是用户认的名字，优先于字体内部的
+        -- 华文黑体Bold 之类；否则按本地化名 → 中文名 → 族名（末尾 -xxxx 是 separateFamilies 的区分后缀）。
+        local name = (kind ~= "system" and stem:find("[\128-\255]") and stem)
+            or FontList:getLocalizedFontName(path, 0) or (zh and info and chineseName(info.names))
+            or (info and info.name and info.name:gsub("%-%x%x%x%x$", "")) or stem
         table.insert(groups[kind], { id = file, name = name, kind = kind, woff = is_woff or nil })
     end
     local root = Fonts.settingsFontsDir()
     local fontlist = FontList:getFontList()
-    local n = #fontlist
-    FontList:_readList(root, {})
-    for i = n + 1, #fontlist do
-        add(fontlist[i], fontlist[i]:match("^(.*)/") == root and "user" or "local")
-    end
-    for i = 1, n do
-        add(fontlist[i], "system")
+    -- FontList 已按相对路径登记设置目录的字体（Kindle 上是 ./fonts/x），信息都在缓存里；
+    -- 再用绝对路径 _readList 一遍会逐个重新打开几十个大 CJK 字体，每次打开选择器都要等十几秒。
+    -- 刚放进目录、还没进 FontList 的字体不读信息，名字退回文件名，重启后自然带上。
+    local known = {}
+    for _idx, path in ipairs(fontlist) do known[Text.basename(path)] = path end
+    util.findFiles(root, function(path, file)
+        if file:sub(1, 1) == "." then return end
+        add(known[file] or path, path:match("^(.*)/") == root and "user" or "local")
+    end)
+    for _idx, path in ipairs(fontlist) do
+        add(path, "system")
     end
     local out = {}
     for _idx, kind in ipairs({ "user", "local", "system" }) do

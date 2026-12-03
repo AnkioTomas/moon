@@ -31,12 +31,6 @@ package.preload["fontlist"] = function()
         },
     }
     function FontList:getFontList() return self.fontlist end
-    function FontList:_readList(dir, _mark)
-        for _idx, file in ipairs({ "WenKai.ttf", "Plain.otf", "KaiCN.ttf", "UserWeb.woff",
-            "sub/Bare-Font.ttf", "sub/Plain.otf", "sub/sub.woff", "sub/Bare-Bold.ttf", "sub/Bare-Italic.ttf" }) do
-            table.insert(self.fontlist, dir .. "/" .. file)
-        end
-    end
     function FontList:getLocalizedFontName(path, _index)
         return path == root .. "/WenKai.ttf" and "霞鹜文楷" or nil
     end
@@ -46,7 +40,14 @@ package.preload["json"] = function()
     local Json = require("support.json_stub")
     return { decode = Json.decode, encode = Json.encode }
 end
-package.preload["util"] = function() return { findFiles = function() end } end
+package.preload["util"] = function()
+    return { findFiles = function(dir, cb)
+        for _idx, file in ipairs({ "WenKai.ttf", "Plain.otf", "KaiCN.ttf", "UserWeb.woff",
+            "sub/Bare-Font.ttf", "sub/Plain.otf", "sub/sub.woff", "sub/Bare-Bold.ttf", "sub/Bare-Italic.ttf" }) do
+            cb(dir .. "/" .. file, file:match("[^/]+$"), {})
+        end
+    end }
+end
 package.preload["libs/libkoreader-lfs"] = function()
     return {
         attributes = function(path, key)
