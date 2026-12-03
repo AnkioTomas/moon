@@ -78,12 +78,23 @@ BookPlugin.handleEvent = Guard.wrap("handleEvent", BookPlugin.handleEvent)
 -- ── 插件生命周期 ─────────────────
 
 --- 有网时让有脏行的源推脏行：混合模式是全部启用源，否则只有当前源；没脏行的源不建实例，加载失败的源跳过。
+local PUSH_STAGGER_SECONDS = 4
+
 local function pushDirty()
     if not require("ui/network/manager"):isConnected() then return end
     local SourceBase = require("source.base")
+    local slot = 0
     for _idx, meta in ipairs(SourceRegistry.syncScope()) do
         local source = SourceBase.hasDirty(meta.id) and SourceRegistry.resolve(meta.id)
-        if source and source:configured() then source:pushDirty() end
+        if source and source:configured() then
+            -- 多个源同时起请求会压垮低内存设备：第一个立刻推，其余每个错开几秒
+            if slot == 0 then
+                source:pushDirty()
+            else
+                require("ui/uimanager"):scheduleIn(slot * PUSH_STAGGER_SECONDS, function() Guard.call("source.pushDirty", source.pushDirty, source) end)
+            end
+            slot = slot + 1
+        end
     end
     require("moon_sync").kick()
 end
