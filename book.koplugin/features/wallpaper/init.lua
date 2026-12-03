@@ -349,7 +349,7 @@ end
 ---@param opacity number
 ---@param dim boolean|nil
 ---@return table|nil
-local function decodeSurface(path, w, h, bpp, contain, opacity, dim)
+local function decodeSurface(path, w, h, bpp, contain, opacity, dim, keepColors)
     ---@type BlitBuffer|nil
     local bb
     local ok, err = pcall(function()
@@ -367,7 +367,8 @@ local function decodeSurface(path, w, h, bpp, contain, opacity, dim)
             scale_factor = (contain and math.min or math.max)(w / iw, h / ih),
             alpha = true,
             -- 夜间反色由本模块决定。这里再反一次，白底会原样铺回屏幕。
-            original_in_nightmode = false,
+            -- 阅读页壁纸交给 crengine 原样显示，夜间不会再被反色，图本身不能先反，否则成了底片。
+            original_in_nightmode = keepColors == true,
         }
         bb = Blitbuffer.new(w, h, bufferType(bpp, dim)) --[[@as BlitBuffer]]
         bb:fill(dim and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE)
@@ -375,7 +376,11 @@ local function decodeSurface(path, w, h, bpp, contain, opacity, dim)
         image:free()
         if not dim and opacity < 100 then bb:lightenRect(0, 0, w, h, 1 - opacity / 100) end
         -- 夜间透明度同样生效：压向黑色，满不透明保留一半亮度；开方式曲线，低透明度不至于全黑
-        if dim then bb:darkenRect(0, 0, w, h, 1 - 0.5 * (math.min(opacity, 100) / 100) ^ 0.35) end
+        -- 阅读页的图垫在夜间正文下面，压得更暗，浅色字才读得清。
+        if dim then
+            local keep = (keepColors and 0.25 or 0.5) * (math.min(opacity, 100) / 100) ^ 0.35
+            bb:darkenRect(0, 0, w, h, 1 - keep)
+        end
     end)
     if not ok then
         if bb and bb.free then bb:free() end
@@ -718,7 +723,7 @@ function M.onReaderReady(plugin)
     local contain, opacity = M.contain("reader"), M.opacity("reader")
     local dim = Night.on()
     local key = table.concat({
-        path, w, h, contain and "contain" or "cover", opacity, dim and "night" or "day",
+        path, w, h, contain and "contain" or "cover", opacity, dim and "night3" or "day",
     }, "|")
     Paths.ensureCacheRoot()
     local file = Paths.cacheDir() .. "/wallpaper_reader.png"
@@ -738,7 +743,7 @@ function M.onReaderReady(plugin)
         if (Night.on()) ~= dim then return end
         local screen_bb = Screen.bb
         local bpp = screen_bb and screen_bb.getType and screen_bb:getType() or nil
-        local img = decodeSurface(path, w, h, bpp, contain, opacity, dim)
+        local img = decodeSurface(path, w, h, bpp, contain, opacity, dim, true)
         if not img then return end
         img:writePNG(file)
         img:free()
