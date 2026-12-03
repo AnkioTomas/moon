@@ -51,6 +51,6 @@ return {
         -- 彩屏主题色补饱和：low / standard / high / max，见 Theme.SATURATION。
         color_saturation = "standard",
     },
-    -- ui_theme 为 nil = 默认主题，见 ui.themes；theme_preset 为 nil = 默认色板（v0.2.46–48 写过的 theme_color 单色仍认，见 ui.themes.palettes）。
-    keys = { "ui_theme", "theme_preset", "theme_color" },
+    -- ui_theme 为 nil = 默认主题，见 ui.themes；theme_preset 为 nil = 默认色板（主题色只能从色板选，白天夜间成对，见 ui.themes.palettes）。
+    keys = { "ui_theme", "theme_preset" },
 }

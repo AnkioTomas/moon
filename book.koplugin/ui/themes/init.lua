@@ -9,7 +9,7 @@
 三套主题的键集合完全一致（tests/ui/themes 校验），组件只读键、不判断主题 id。
 当前主题读 ui.ui_theme，未设或写错回落 paper。
 彩色渲染开启时，导航、图标、标题、书名和统计共用一个主题色（色板见
-ui/themes/palettes.lua，含墨黑）；正文保持黑白。没选过色板时用旧 theme_color。
+ui/themes/palettes.lua，含墨黑）；正文保持黑白。每个色板白天夜间各一个主题色，不支持自定义。
 彩色令牌按主题缓存，不改原始灰度令牌。彩屏（Kindle Color / Kaleido）会把颜色
 冲淡，主题色在收口处经 Theme.vivid 按 ui.color_saturation（低 / 标准 / 高 / 极致）
 补饱和后再派生，存量配置不迁移；缺省「标准」= 原先的 1.7 倍。
@@ -211,10 +211,11 @@ function Theme.currentDay()
     local base = Theme.get(Theme.id())
     if not Theme.colorful() then return base end
     local conf = MoonSettings.get("ui")
-    local signature = tostring(conf.theme_preset) .. ":" .. tostring(conf.theme_color)
-        .. ":" .. tostring(conf.color_saturation)
+    local signature = tostring(conf.theme_preset) .. ":" .. tostring(conf.color_saturation)
     if not colored[base.id] or colored[base.id].signature ~= signature then
-        local accent = Theme.vivid(require("ui.themes.palettes").color(conf.theme_preset, conf.theme_color))
+        local palettes = require("ui.themes.palettes")
+        local accent = Theme.vivid(palettes.color(conf.theme_preset))
+        local night_accent = Theme.vivid(palettes.night(conf.theme_preset))
         local t = {}
         for key, value in pairs(base) do t[key] = value end
         t.color = {}
@@ -239,6 +240,36 @@ function Theme.currentDay()
         t.progress = {}
         for key, value in pairs(base.progress) do t.progress[key] = value end
         t.progress.fill, t.progress.border_color = accent, accent
+        -- 夜间主题色：覆盖到主题自己的 night 表上。主按钮在亮色底上字改深，其余沿用夜间令牌的翻转。
+        local night = {}
+        local function merge(into, from)
+            for key, value in pairs(from or {}) do
+                if type(value) == "table" then
+                    into[key] = type(into[key]) == "table" and into[key] or {}
+                    merge(into[key], value)
+                else
+                    into[key] = value
+                end
+            end
+        end
+        merge(night, base.night)
+        local nsel = {}
+        if base.selected.bg == base.color.ink then nsel.bg = night_accent end
+        if base.selected.ink == base.color.ink then nsel.ink = night_accent end
+        merge(night, {
+            color = { accent = night_accent },
+            button = {
+                normal = { ink = night_accent, border_color = night_accent },
+                primary = { bg = night_accent, ink = 0, border_color = night_accent },
+                ghost = { ink = night_accent },
+            },
+            selected = nsel,
+            card = { border_color = night_accent },
+            raised = { border_color = night_accent },
+            dialog = { border_color = night_accent },
+            progress = { fill = night_accent, border_color = night_accent },
+        })
+        t.night = night
         colored[base.id] = { signature = signature, tokens = t }
     end
     return colored[base.id].tokens

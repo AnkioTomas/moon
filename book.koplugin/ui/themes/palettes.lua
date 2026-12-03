@@ -15,20 +15,21 @@ mooncolor 是 12 套主题 × 多角色分色；月读实测分角色和全场�
 ---@class BookPalette
 ---@field id string
 ---@field name string
----@field rgb number 0xRRGGBB
+---@field rgb number 0xRRGGBB 白天主题色
+---@field night number 0xRRGGBB 夜间主题色（深底上够亮，不支持自定义）
 
 local Palettes = {}
 
 Palettes.list = {
-    { id = "ink", name = "墨黑", rgb = 0x000000 },
-    { id = "ocean", name = "深海蓝", rgb = 0x205CA8 },
-    { id = "pine", name = "松石绿", rgb = 0x16685C },
-    { id = "clay", name = "赤陶红", rgb = 0xA34434 },
-    { id = "garden", name = "花园", rgb = 0x246648 },
-    { id = "nord", name = "北境", rgb = 0x285D88 },
-    { id = "sakura", name = "樱花", rgb = 0xA34454 },
-    { id = "lavender", name = "薰衣草", rgb = 0x66509A },
-    { id = "amber", name = "琥珀", rgb = 0x865E20 },
+    { id = "ink", name = "墨黑", rgb = 0x000000, night = 0xE8E8E8 },
+    { id = "ocean", name = "深海蓝", rgb = 0x205CA8, night = 0x6FA3E8 },
+    { id = "pine", name = "松石绿", rgb = 0x16685C, night = 0x4FC4B0 },
+    { id = "clay", name = "赤陶红", rgb = 0xA34434, night = 0xE8806E },
+    { id = "garden", name = "花园", rgb = 0x246648, night = 0x5FC48A },
+    { id = "nord", name = "北境", rgb = 0x285D88, night = 0x6FB0E0 },
+    { id = "sakura", name = "樱花", rgb = 0xA34454, night = 0xEE8DA0 },
+    { id = "lavender", name = "薰衣草", rgb = 0x66509A, night = 0xB39DEB },
+    { id = "amber", name = "琥珀", rgb = 0x865E20, night = 0xE0A94F },
 }
 
 local by_id = {}
@@ -40,15 +41,26 @@ function Palettes.find(id)
     return id and by_id[id] or nil
 end
 
---- 当前生效的主题色：给了色板用色板；没给用旧 theme_color（v0.2.46–48 的单色选色器写过这个键，
---- 之后版本只读不写），老用户升级后画面不变，选过色板才换色。
+--- 没选过色板时的默认主题色。
+Palettes.DEFAULT = { id = "default", name = "默认", rgb = 0x0756AD, night = 0x6FA8F0 }
+
+--- 当前生效的色板；没选或 id 不认识用默认。主题色只能从色板里选，白天夜间成对，不支持自定义。
 ---@param id string|nil
----@param legacy number|nil 旧单色主题色 0xRRGGBB
----@return number 0xRRGGBB（未补饱和）
-function Palettes.color(id, legacy)
-    local palette = Palettes.find(id)
-    if palette then return palette.rgb end
-    return legacy or 0x0756AD
+---@return BookPalette
+function Palettes.current(id)
+    return Palettes.find(id) or Palettes.DEFAULT
+end
+
+---@param id string|nil
+---@return number 0xRRGGBB 白天主题色（未补饱和）
+function Palettes.color(id)
+    return Palettes.current(id).rgb
+end
+
+---@param id string|nil
+---@return number 0xRRGGBB 夜间主题色（未补饱和）
+function Palettes.night(id)
+    return Palettes.current(id).night
 end
 
 return Palettes

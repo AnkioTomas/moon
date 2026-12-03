@@ -142,9 +142,9 @@ local function themeColorRow(desktop)
     return function(iw)
         local conf = MoonSettings.get("ui")
         local palette = Palettes.find(conf.theme_preset)
-        -- 没选过色板时仍在用旧单色：状态显示色值，选过后显示色板名。
+        -- 没选过色板时用默认色，状态显示它的色值。
         local label = palette and _(palette.name)
-            or string.format("#%06X", conf.theme_color or 0x0756AD)
+            or string.format("#%06X", Palettes.DEFAULT.rgb)
         return Row.widget({
             width = iw,
             kind = "nav", icon = "palette", title = _("主题色"),
