@@ -135,50 +135,8 @@ local function withSpace(cmap, groups, glyph)
     return table.concat(out)
 end
 
-local function repair(src, out)
-    local size = assert(src:seek("end"))
-    local header = read(src, 0, 12)
-    if header:sub(1, 4) ~= "\0\1\0\0" then return false end
-    local count = uint(header, 5, 2)
-    local directory = read(src, 12, count * 16)
-    local entries, tables = {}, {}
-    for i = 0, count - 1 do
-        local p = i * 16 + 1
-        local e = { tag = directory:sub(p, p + 3), sum = uint(directory, p + 4, 4),
-            offset = uint(directory, p + 8, 4), len = uint(directory, p + 12, 4) }
-        assert(e.offset + e.len <= size, "sfnt table out of bounds")
-        entries[#entries + 1], tables[e.tag] = e, e
-    end
-    local function tableData(tag)
-        local e = assert(tables[tag], "missing sfnt table " .. tag)
-        return read(src, e.offset, e.len)
-    end
-    local cmap = tableData("cmap")
-    local groups, has_space = mappings(cmap)
-    if has_space then return false end
-    local head, maxp, hhea = tableData("head"), tableData("maxp"), tableData("hhea")
-    local loca, hmtx = tableData("loca"), tableData("hmtx")
-    local glyphs, metrics = uint(maxp, 5, 2), uint(hhea, 35, 2)
-    assert(glyphs < 65535 and metrics > 0 and metrics <= glyphs, "invalid sfnt glyph metrics")
-    assert(not tables.gvar, "cannot append a glyph to a variable TrueType font")
-    assert(#hmtx >= metrics * 4 + (glyphs - metrics) * 2, "truncated horizontal metrics")
-    local loc_size = uint(head, 51, 2) == 0 and 2 or 4
-    assert(#loca >= (glyphs + 1) * loc_size and tables.glyf, "invalid TrueType outlines")
-    -- 空字形的 loca 起止相同；无需复制/扩充几十 MB 的 glyf 表。
-    tables.loca.data = loca:sub(1, (glyphs + 1) * loc_size)
-        .. loca:sub(glyphs * loc_size + 1, (glyphs + 1) * loc_size)
-    tables.maxp.data = replace(maxp, 5, be(glyphs + 1, 2))
-    tables.head.data = replace(head, 9, be(0, 4))
-    tables.hhea.data = replace(hhea, 35, be(glyphs + 1, 2))
-    local widths = { hmtx:sub(1, metrics * 4) }
-    for i = metrics, glyphs - 1 do
-        widths[#widths + 1] = hmtx:sub(metrics * 4 - 3, metrics * 4 - 2)
-            .. be(uint(hmtx, metrics * 4 + (i - metrics) * 2 + 1, 2), 2)
-    end
-    widths[#widths + 1] = be(math.floor(uint(head, 19, 2) / 4), 2) .. be(0, 2)
-    tables.hmtx.data = table.concat(widths)
-    tables.cmap.data = withSpace(cmap, groups, glyphs)
-    local offset, records = 12 + count * 16, { header }
+local function emit(src, out, header, entries, tables)
+    local offset, records = 12 + #entries * 16, { header }
     for _idx, e in ipairs(entries) do
         if e.data then e.len, e.sum = #e.data, checksum(e.data) end
         records[#records + 1] = e.tag .. be(e.sum, 4) .. be(offset, 4) .. be(e.len, 4)
@@ -208,18 +166,109 @@ local function repair(src, out)
     return true
 end
 
---- 仅修复缺少空格的 TrueType；其它格式/已有空格返回 false，IO/格式错误返回 nil, err。
----@param path string 插件拥有的字体文件
----@return boolean|nil changed
----@return string|nil err
-function Sfnt.ensureSpace(path)
+--- 读表目录；magic 不在 allowed 里（如 TrueType Collection）返回 nil。
+local function directory(src, allowed)
+    local size = assert(src:seek("end"))
+    local header = read(src, 0, 12)
+    if not allowed[header:sub(1, 4)] then return nil end
+    local count = uint(header, 5, 2)
+    local raw = read(src, 12, count * 16)
+    local entries, tables = {}, {}
+    for i = 0, count - 1 do
+        local p = i * 16 + 1
+        local e = { tag = raw:sub(p, p + 3), sum = uint(raw, p + 4, 4),
+            offset = uint(raw, p + 8, 4), len = uint(raw, p + 12, 4) }
+        assert(e.offset + e.len <= size, "sfnt table out of bounds")
+        entries[#entries + 1], tables[e.tag] = e, e
+    end
+    return header, entries, tables
+end
+
+local function nameRecords(data, family)
+    assert(#data >= 6 and uint(data, 1, 2) == 0, "unsupported name table")
+    local count, base = uint(data, 3, 2), uint(data, 5, 2)
+    local utf16 = family:gsub(".", "\0%0")
+    local records, english = {}, {}
+    for i = 0, count - 1 do
+        local p = 7 + i * 12
+        local r = { platform = uint(data, p, 2), enc = uint(data, p + 2, 2), lang = uint(data, p + 4, 2),
+            id = uint(data, p + 6, 2), len = uint(data, p + 8, 2), off = uint(data, p + 10, 2) }
+        records[#records + 1] = r
+        if r.id == 1 or r.id == 16 then
+            local is_en = r.platform == 3 and r.lang == 0x409 or r.platform == 1 and r.lang == 0
+            english[r.id] = english[r.id] or is_en
+        end
+    end
+    local head, strings = { be(0, 2), be(count, 2), be(6 + count * 12, 2) }, {}
+    local pos = 0
+    for _idx, r in ipairs(records) do
+        local value = data:sub(base + r.off + 1, base + r.off + r.len)
+        local is_en = r.platform == 3 and r.lang == 0x409 or r.platform == 1 and r.lang == 0
+        if (r.id == 1 or r.id == 16) and (is_en or not english[r.id]) then
+            if r.platform == 1 then value = family
+            elseif r.platform == 0 or r.platform == 3 then value = utf16 end
+        end
+        head[#head + 1] = be(r.platform, 2) .. be(r.enc, 2) .. be(r.lang, 2) .. be(r.id, 2)
+            .. be(#value, 2) .. be(pos, 2)
+        strings[#strings + 1] = value
+        pos = pos + #value
+    end
+    assert(pos < 65536, "name table too large")
+    return table.concat(head) .. table.concat(strings)
+end
+
+local function rename(src, out, family)
+    local header, entries, tables = directory(src, { ["\0\1\0\0"] = true, OTTO = true, ["true"] = true })
+    if not header then return false end
+    local name, head = assert(tables.name, "missing name table"), assert(tables.head, "missing head table")
+    tables.name.data = nameRecords(read(src, name.offset, name.len), family)
+    tables.head.data = replace(read(src, head.offset, head.len), 9, be(0, 4))
+    return emit(src, out, header, entries, tables)
+end
+
+local function repair(src, out)
+    local header, entries, tables = directory(src, { ["\0\1\0\0"] = true })
+    if not header then return false end
+    local function tableData(tag)
+        local e = assert(tables[tag], "missing sfnt table " .. tag)
+        return read(src, e.offset, e.len)
+    end
+    local cmap = tableData("cmap")
+    local groups, has_space = mappings(cmap)
+    if has_space then return false end
+    local head, maxp, hhea = tableData("head"), tableData("maxp"), tableData("hhea")
+    local loca, hmtx = tableData("loca"), tableData("hmtx")
+    local glyphs, metrics = uint(maxp, 5, 2), uint(hhea, 35, 2)
+    assert(glyphs < 65535 and metrics > 0 and metrics <= glyphs, "invalid sfnt glyph metrics")
+    assert(not tables.gvar, "cannot append a glyph to a variable TrueType font")
+    assert(#hmtx >= metrics * 4 + (glyphs - metrics) * 2, "truncated horizontal metrics")
+    local loc_size = uint(head, 51, 2) == 0 and 2 or 4
+    assert(#loca >= (glyphs + 1) * loc_size and tables.glyf, "invalid TrueType outlines")
+    -- 空字形的 loca 起止相同；无需复制/扩充几十 MB 的 glyf 表。
+    tables.loca.data = loca:sub(1, (glyphs + 1) * loc_size)
+        .. loca:sub(glyphs * loc_size + 1, (glyphs + 1) * loc_size)
+    tables.maxp.data = replace(maxp, 5, be(glyphs + 1, 2))
+    tables.head.data = replace(head, 9, be(0, 4))
+    tables.hhea.data = replace(hhea, 35, be(glyphs + 1, 2))
+    local widths = { hmtx:sub(1, metrics * 4) }
+    for i = metrics, glyphs - 1 do
+        widths[#widths + 1] = hmtx:sub(metrics * 4 - 3, metrics * 4 - 2)
+            .. be(uint(hmtx, metrics * 4 + (i - metrics) * 2 + 1, 2), 2)
+    end
+    widths[#widths + 1] = be(math.floor(uint(head, 19, 2) / 4), 2) .. be(0, 2)
+    tables.hmtx.data = table.concat(widths)
+    tables.cmap.data = withSpace(cmap, groups, glyphs)
+    return emit(src, out, header, entries, tables)
+end
+
+local function rewrite(path, suffix, fn, arg)
     local src, err = io.open(path, "rb")
     if not src then return nil, err end
-    local part = path .. ".space.part"
+    local part = path .. suffix
     local out
     out, err = io.open(part, "wb")
     if not out then src:close(); return nil, err end
-    local ok, changed = pcall(repair, src, out)
+    local ok, changed = pcall(fn, src, out, arg)
     src:close()
     local closed, close_err = out:close()
     if not ok or not closed then
@@ -236,6 +285,24 @@ function Sfnt.ensureSpace(path)
         return nil, rename_err
     end
     return true
+end
+
+--- 把字体族名（name ID 1 / 16）改成 family，其余记录（含中文显示名）不动；原子替换。
+--- family 须为 ASCII。TrueType Collection 等不支持的格式返回 false；IO/格式错误返回 nil, err。
+---@param path string 插件拥有的字体文件
+---@param family string
+---@return boolean|nil changed
+---@return string|nil err
+function Sfnt.setFamily(path, family)
+    return rewrite(path, ".family.part", rename, family)
+end
+
+--- 仅修复缺少空格的 TrueType；其它格式/已有空格返回 false，IO/格式错误返回 nil, err。
+---@param path string 插件拥有的字体文件
+---@return boolean|nil changed
+---@return string|nil err
+function Sfnt.ensureSpace(path)
+    return rewrite(path, ".space.part", repair)
 end
 
 return Sfnt

@@ -28,6 +28,7 @@ local Paths = require("utils.paths")
 local MoonSettings = require("utils.settings")
 local Text = require("utils.text")
 local Woff = require("ui.fonts.woff")
+local Sfnt = require("ui.fonts.sfnt")
 local _ = require("gettext")
 
 local Fonts = {}
@@ -310,6 +311,54 @@ local function ensureFontInfo(path)
     return FontList.fontinfo[path]
 end
 
+--- CRE 按「族名 + 字重」认字体，同族名的第二个文件注册时被丢弃，选了也显示成别的字体
+--- （Kindle 黑体 / 黑体粗都叫 STHeiti，且与系统字库同名）。用户字库里与别的文件撞族名的，
+--- 把族名改成「原名-文件名校验」；系统字库不动。必须在 CRE engineInit 注册字库之前跑才对本次进程生效。
+---@return integer renamed
+function Fonts.separateFamilies()
+    FontList:getFontList()
+    local user_dirs = { [FontList.fontdir or ""] = true, [Fonts.settingsFontsDir() or ""] = true }
+    local groups = {}
+    for path, info in pairs(FontList.fontinfo) do
+        local name = type(info) == "table" and info[1] and info[1].name
+        if name then
+            local file = Text.basename(path)
+            local g = groups[name] or { files = {} }
+            groups[name] = g
+            if user_dirs[path:match("^(.*)/[^/]+$") or ""] and Fonts.isFile(path) then
+                g.files[file] = path
+            else
+                g.system = true
+            end
+        end
+    end
+    local renamed = 0
+    for name, g in pairs(groups) do
+        local files = {}
+        for file in pairs(g.files) do files[#files + 1] = file end
+        table.sort(files)
+        -- 有系统同名字体时用户字体全部改名；否则留文件名最小的一个保持原族名。
+        for i = g.system and 1 or 2, #files do
+            local sum = 0
+            for _idx, byte in ipairs({ files[i]:byte(1, -1) }) do sum = (sum * 31 + byte) % 65536 end
+            local ascii = name:gsub("[^%w%-_ ]", "")
+            local family = (ascii ~= "" and ascii or "Font") .. string.format("-%04x", sum)
+            local changed, err = Sfnt.setFamily(g.files[files[i]], family)
+            if changed then
+                renamed = renamed + 1
+                logger.info("book.font family renamed", files[i], name, "->", family)
+                for path in pairs(FontList.fontinfo) do
+                    if Text.basename(path) == files[i] then FontList.fontinfo[path] = nil end
+                end
+                ensureFontInfo(g.files[files[i]])
+            elseif err then
+                logger.warn("book.font family rename failed", files[i], err)
+            end
+        end
+    end
+    return renamed
+end
+
 --- 字体 id → 字体文件路径，并登记进 FontList。
 --- 优先在 $DATA/fonts 与 FontList 精确查找；无扩展名的旧版 id（如微信读书 "syst"）自动尝试补 `.ttf`，
 --- 最后兜底查旧 .moon/fonts，确保已有书籍 .sdr 与旧设置升级后无缝命中。
@@ -342,6 +391,7 @@ Fonts.pathForId = resolvePath
 function Fonts.faceNameForId(id)
     local path, err = resolvePath(id)
     if not path then return nil, err end
+    Fonts.separateFamilies()
     local info = ensureFontInfo(path)
     if not info or not info[1] or not info[1].name then
         local f = io.open(path, "rb")
@@ -741,6 +791,7 @@ end
 --- 插件 init：先执行一次性旧字体迁移，再应用 UI fontmap 与阅读字体组合。
 function Fonts.onCreate(ui)
     Fonts.migrateLegacy()
+    Fonts.separateFamilies()
     if not _defaults then Fonts.applyCurrent() end
     if ui and ui.document then require("ui.fonts.mixed").install(ui.document) end
 end

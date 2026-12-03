@@ -178,3 +178,47 @@ io.open = open
 Assert.is_nil(written)
 Assert.matches(write_err, "disk full")
 Assert.eq(read(path), font(12), "failed write preserves original")
+
+-- setFamily：只改英文族名（ID 1 / 16），中文显示名与其余表不变，整字体校验和仍合法。
+local function utf16(s) return (s:gsub(".", "\0%0")) end
+
+local function withName()
+    local data, tables = font(12, false, false, true)
+    local strings = { utf16("STHeiti"), be(0x9ed1, 2) .. be(0x4f53, 2), "STHeiti" }
+    local recs = {
+        be(3, 2) .. be(1, 2) .. be(0x409, 2) .. be(1, 2) .. be(#strings[1], 2) .. be(0, 2),
+        be(3, 2) .. be(1, 2) .. be(0x804, 2) .. be(1, 2) .. be(#strings[2], 2) .. be(#strings[1], 2),
+        be(1, 2) .. be(0, 2) .. be(0, 2) .. be(1, 2) .. be(#strings[3], 2) .. be(#strings[1] + #strings[2], 2),
+    }
+    tables.name = be(0, 2) .. be(3, 2) .. be(6 + 36, 2) .. table.concat(recs) .. table.concat(strings)
+    local names = { "cmap", "glyf", "head", "hhea", "hmtx", "loca", "maxp", "name" }
+    local header = { be(0x00010000, 4), be(#names, 2), be(128, 2), be(3, 2), be(0, 2) }
+    local body, offset = {}, 12 + #names * 16
+    for _idx, tag in ipairs(names) do
+        local s = tables[tag]
+        header[#header + 1] = tag .. be(sum(s), 4) .. be(offset, 4) .. be(#s, 4)
+        body[#body + 1] = s .. ("\0"):rep(-#s % 4)
+        offset = offset + #s + -#s % 4
+    end
+    return table.concat(header) .. table.concat(body), tables
+end
+
+local named, before_tables = withName()
+path = write(named)
+Assert.is_true(Sfnt.setFamily(path, "STHeiti-0a1b"))
+local renamed = read(path)
+Assert.eq(sum(renamed), 0xB1B0AFBA, "whole-font checksum")
+local after_tables = tablesOf(renamed)
+Assert.eq(after_tables.glyf, before_tables.glyf)
+local name = after_tables.name
+local count, base = uint(name, 3, 2), uint(name, 5, 2)
+local seen = {}
+for i = 0, count - 1 do
+    local p = 7 + i * 12
+    local len, off = uint(name, p + 8, 2), uint(name, p + 10, 2)
+    seen[uint(name, p + 4, 2)] = name:sub(base + off + 1, base + off + len)
+end
+Assert.eq(seen[0x409], utf16("STHeiti-0a1b"))
+Assert.eq(seen[0x804], be(0x9ed1, 2) .. be(0x4f53, 2), "localized name untouched")
+Assert.eq(seen[0], "STHeiti-0a1b")
+Assert.is_nil(read(path .. ".family.part"))
