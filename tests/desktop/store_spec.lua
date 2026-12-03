@@ -336,6 +336,47 @@ Assert.len(opds.trail, 0)
 opds:fetch()
 Assert.is_nil(opds_requests[3].feed)
 
+-- 工具栏翻页与手势共用游标。末页不满时先补齐；切换搜索后忽略迟到的回调。
+local pending, calls, cancelled = nil, 0, false
+local backend = require("store.opds")
+local old_list = backend.listStoreAsync
+backend.listStoreAsync = function(_, opts, cb)
+    calls = calls + 1
+    if opts.continuation then
+        pending = cb
+    else
+        cb({ data = { { title = "1" }, { title = "2" }, { title = "3" } }, continuation = {} })
+    end
+    return { cancel = function() cancelled = true end }
+end
+opds:fetch()
+opds:updateView()
+Assert.is_true(build_opts.has_more)
+store_settings.pager_cycle = true
+opds:onEvent("swipe", { direction = "east" })
+Assert.eq(opds.page, 1)
+Assert.eq(calls, 1)
+build_opts.on_page(2)
+opds:onEvent("swipe", { direction = "west" })
+opds:onEvent("swipe", { direction = "west" })
+Assert.eq(calls, 2)
+pending({ data = { { title = "4" }, { title = "5" } } })
+Assert.eq(opds.state.books[2].title, "4")
+opds:onEvent("swipe", { direction = "west" })
+Assert.eq(opds.state.books[1].title, "5")
+opds:updateView()
+Assert.is_false(build_opts.has_more)
+opds:onEvent("swipe", { direction = "west" })
+Assert.eq(opds.page, 1)
+store_settings.pager_cycle = false
+opds:fetch()
+opds:gotoPage(3)
+opds:applySearch("new")
+Assert.is_true(cancelled)
+pending({ data = { { title = "stale" } } })
+Assert.is_nil(opds.books)
+backend.listStoreAsync = old_list
+
 -- 搜索回到目录根；换源复位清空 trail。
 opds.trail = { { title = "x", feed = "http://nas/x" } }
 opds:applySearch("lua")

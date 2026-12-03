@@ -79,6 +79,64 @@ list({ page_size = 2 })
 Assert.len(result.data, 2)
 Assert.len(requested, 1)
 
+-- 864 本、每页 60 本：跨越第 4 页中间和第 10 页，后端每个 URL 只取一次。
+for page = 1, 15 do
+    local entries = {}
+    for n = (page - 1) * 60 + 1, math.min(864, page * 60) do
+        entries[#entries + 1] = bookEntry(n)
+    end
+    responses[ROOT .. "?p=" .. page] = atom{
+        entries = entries, next = page < 15 and "/opds?p=" .. (page + 1) or nil,
+    }
+end
+list({ feed = ROOT .. "?p=1" })
+Assert.len(requested, 4)
+Assert.len(result.data, 200)
+local seen, total_requests = 0, #requested
+while true do
+    for _, entry in ipairs(result.data) do
+        seen = seen + 1
+        Assert.eq(entry.title, "B" .. seen)
+    end
+    if not result.continuation then break end
+    list({ continuation = result.continuation })
+    total_requests = total_requests + #requested
+end
+Assert.eq(seen, 864)
+Assert.eq(total_requests, 15)
+
+-- 中途请求失败后重试：保留第四页未消费条目，不跳过下一页。
+list({ feed = ROOT .. "?p=1" })
+local retry = result.continuation
+local page_five = responses[ROOT .. "?p=5"]
+responses[ROOT .. "?p=5"] = { code = 500 }
+list({ continuation = retry })
+Assert.is_nil(result)
+Assert.eq(err, "HTTP 500")
+responses[ROOT .. "?p=5"] = page_five
+list({ continuation = retry })
+Assert.len(result.data, 200)
+for i, entry in ipairs(result.data) do Assert.eq(entry.title, "B" .. (i + 200)) end
+
+-- 单批达到 10 次请求上限时，继续加载仍可取完短页，不重复、不遗漏。
+for page = 1, 12 do
+    responses[ROOT .. "?short=" .. page] = atom{
+        entries = { bookEntry(page) },
+        next = page < 12 and "/opds?short=" .. (page + 1) or nil,
+    }
+end
+list({ feed = ROOT .. "?short=1", page_size = 200 })
+Assert.len(requested, 10)
+Assert.len(result.data, 10)
+Assert.not_nil(result.continuation)
+for i, entry in ipairs(result.data) do Assert.eq(entry.title, "B" .. i) end
+list({ continuation = result.continuation, page_size = 200 })
+Assert.len(requested, 2)
+Assert.len(result.data, 2)
+Assert.eq(result.data[1].title, "B11")
+Assert.eq(result.data[2].title, "B12")
+Assert.is_nil(result.continuation)
+
 -- 下钻：传入 feed 即请求该地址。
 responses["http://nas/opds/new"] = atom{ entries = { bookEntry(9) } }
 list({ feed = "http://nas/opds/new" })

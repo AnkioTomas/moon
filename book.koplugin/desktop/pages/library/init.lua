@@ -767,7 +767,8 @@ function Library:build(ctx, state, opts)
     if opts.on_search then
         left[#left + 1] = Button:new{ icon = "search", variant = "ghost", size = "small", callback = opts.on_search }
     end
-    local total = Text.line("caption", T(_("共%1"), opts.total or 0), { color = t.color.muted })
+    local count_label = opts.loading_more and _("加载中…") or opts.has_more and _("已加载%1，仍有更多") or _("共%1")
+    local total = Text.line("caption", T(count_label, opts.total or 0), { color = t.color.muted })
     local books = state.books
     local body
     if books and #books > 0 then
@@ -781,6 +782,7 @@ function Library:build(ctx, state, opts)
     return frame(w, h, head, body, m.grid_h, {
         page = opts.page or 1,
         pages = opts.pages or 1,
+        cycle = not opts.has_more,
         keys = false,
         on_page = opts.on_page,
     })
