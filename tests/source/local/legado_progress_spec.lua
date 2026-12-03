@@ -15,7 +15,10 @@ Assert.eq(legado.progress_filename("Hello World", "Foo"), "Hello World_Foo.json"
 Assert.eq(legado.progress_filename("A/B", "C:D"), "A_B_C_D.json", "斜杠和冒号先换成下划线")
 Assert.eq(legado.progress_filename("100%", ""), "100%_.json", "空作者仍留下划线")
 Assert.eq(legado.progress_filename("书名", "作者"), "书名_作者.json")
-Assert.eq(legado.progress_filename("甲\n乙： 丙", "丁"), "甲\n乙： 丙_丁.json", "换行原样保留，和阅读一致")
+Assert.eq(legado.progress_filename("甲\r\n乙： 丙", "丁"), "甲乙： 丙_丁.json", "文件名删掉 \\t\\n\\r\\f，和阅读的 OkHttp 解析 URL 一致")
+Assert.eq(legado.progress_filename("a?b|c", "d\te"), "a_b_c_de.json", "先替换保留字符，再删控制字符")
+Assert.eq(Json.decode(legado.encode_progress({ updated_at = 1, chapter_idx = 1, fraction = 0 }, "甲\r\n乙", "丁")).name, "甲\r\n乙",
+    "JSON 里的 name 保留原值")
 
 local raw = legado.encode_progress({
     updated_at = 1700000200, chapter_idx = 4, fraction = 0.2, chapter_title = "第四章",
@@ -71,3 +74,24 @@ Assert.is_nil(legado:decode("{"))
 Assert.eq(legado:decode('{"durChapterIndex":0,"durChapterPos":3,"durChapterTime":5}').chapter_idx, 1)
 Assert.eq(Layout.get(nil).id, "moon")
 Assert.eq(Layout.get("nope").id, "moon")
+
+-- 书库没有作者时回退 OPF 的 dc:creator；进度文件名按 OPF 书名 + 作者
+do
+    local opf = '<dc:title>1987我的年代</dc:title><dc:creator opf:role="aut">三月麻竹</dc:creator>'
+    package.loaded["ffi/archiver"] = { Reader = { new = function()
+        return {
+            open = function() return true end,
+            iterate = function() return function() return nil end end,
+            extractToMemory = function(_self, name)
+                if name == "META-INF/container.xml" then return '<rootfile full-path="content.opf"/>' end
+                if name == "content.opf" then return opf end
+            end,
+            close = function() end,
+        }
+    end } }
+    package.loaded["book.books_db"] = { get = function() return { path = "/books/a.epub", authors = "" } end }
+    local client = { cfg = {} }
+    Assert.eq(legado:progress_file(client, "a.epub"), "1987我的年代_三月麻竹.json")
+    package.loaded["book.books_db"] = { get = function() return { path = "/books/b.epub", authors = "库作者" } end }
+    Assert.eq(legado:progress_file(client, "b.epub"), "1987我的年代_库作者.json", "书库有作者就不读 OPF 的")
+end
