@@ -27,6 +27,8 @@ end
 package.preload["menu"] = function()
     return { openOnStart = function() return false end }
 end
+local Menu = { getMenuText = function(item) return item.text_func and item.text_func() or item.text end }
+package.preload["ui/widget/menu"] = function() return Menu end
 package.preload["ui/widget/touchmenu"] = function()
     return { updateItems = function() end }
 end
@@ -78,6 +80,11 @@ end
 local Native = require("features.panel.native")
 Native.onCreate()
 menu:setUpdateItemTable()
+
+-- 标题来自数组下标或第三方 text_func 的数字，渲染前统一成字符串（Menu 会对它 gsub）。
+Assert.eq(Menu.getMenuText({ text = 3 }), "3")
+Assert.eq(Menu.getMenuText({ text_func = function() return 42 end }), "42")
+Assert.eq(Menu.getMenuText({ text = "书" }), "书")
 
 local panel = menu.tab_item_table[1]
 local drawer = menu.tab_item_table[2]

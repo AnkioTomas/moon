@@ -13,6 +13,7 @@ package.preload["features.panel.reader"] = function() return { actions = functio
 local TouchMenu = {}
 function TouchMenu:updateItems() end
 function TouchMenu:switchMenuTab(_tab_num) end
+package.preload["ui/widget/menu"] = function() return { getMenuText = function(item) return item.text end } end
 package.preload["ui/widget/touchmenu"] = function() return TouchMenu end
 
 local ReaderMenu = {}

@@ -10,6 +10,7 @@ package.preload["ui/uimanager"] = function() return { show = function() end, set
 package.preload["features.panel.native_settings"] = function() return { inject = function() end } end
 package.preload["features.panel.desktop"] = function() return { menuActions = function() return {} end } end
 package.preload["features.panel.reader"] = function() return { actions = function() return {} end } end
+package.preload["ui/widget/menu"] = function() return { getMenuText = function(item) return item.text end } end
 package.preload["ui/widget/touchmenu"] = function()
     return { updateItems = function() end, switchMenuTab = function() end }
 end

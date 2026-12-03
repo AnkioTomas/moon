@@ -35,6 +35,7 @@ local TouchMenu = { dimen = { h = 0 } }
 function TouchMenu:updateItems()
     native_update_calls = native_update_calls + 1
 end
+package.preload["ui/widget/menu"] = function() return { getMenuText = function(item) return item.text end } end
 package.preload["ui/widget/touchmenu"] = function() return TouchMenu end
 
 local executed, refreshed = {}, 0

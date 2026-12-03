@@ -396,6 +396,19 @@ local function nightFrame(menu)
     return nil
 end
 
+--- 旧式 Menu 的标题来自 tab_item_table 的键（数组下标是数字）或第三方 text_func，渲染时要对它 gsub。
+--- 逐个堵源头（Tab 不挂 callback、排序前改 text）都漏过，这里在渲染入口把数字统一转成字符串。
+local function patchMenuText()
+    local Menu = require("ui/widget/menu")
+    if Menu._book_text_patched then return end
+    Menu._book_text_patched = true
+    local original = Menu.getMenuText
+    Menu.getMenuText = function(item)
+        local text = original(item)
+        return type(text) == "number" and tostring(text) or text
+    end
+end
+
 --- 一次性 patch TouchMenu：触屏设备命中面板 Tab 时改走自绘渲染；
 --- 菜单下方铺主题网点遮罩，点遮罩由原生 TapCloseAllMenus 关菜单。
 local function patchTouchMenu()
@@ -746,6 +759,7 @@ end
 function Native.onCreate(host_ui, opts)
     opts = opts or {}
     patchTouchMenu()
+    patchMenuText()
     if opts.reader then
         installReaderMenu()
         if host_ui and host_ui.menu then

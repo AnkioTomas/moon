@@ -10,6 +10,7 @@ package.preload["device"] = function()
 end
 package.preload["ui/uimanager"] = function() return { show = function() end } end
 
+package.preload["ui/widget/menu"] = function() return { getMenuText = function(item) return item.text end } end
 package.preload["ui/widget/touchmenu"] = function()
     return { updateItems = function() end, switchMenuTab = function() end }
 end

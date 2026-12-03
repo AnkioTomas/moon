@@ -172,6 +172,7 @@ function TouchMenu:paintTo() native_painted = true end
 local switch_calls = 0
 local native_switch = function() switch_calls = switch_calls + 1 end
 TouchMenu.switchMenuTab = native_switch
+package.preload["ui/widget/menu"] = function() return { getMenuText = function(item) return item.text end } end
 package.preload["ui/widget/touchmenu"] = function() return TouchMenu end
 
 package.preload["apps/filemanager/filemanagermenu"] = function()

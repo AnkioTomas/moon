@@ -31,6 +31,7 @@ local native_updates, native_closes = 0, 0
 local TouchMenu = { dimen = { h = 0 } }
 function TouchMenu:updateItems() native_updates = native_updates + 1 end
 function TouchMenu:onCloseWidget() native_closes = native_closes + 1 end
+package.preload["ui/widget/menu"] = function() return { getMenuText = function(item) return item.text end } end
 package.preload["ui/widget/touchmenu"] = function() return TouchMenu end
 
 local executed, action_ui, refreshed = {}, nil, 0
