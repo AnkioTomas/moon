@@ -1,7 +1,7 @@
 --[[--
-网页 / 订阅正文转 UTF-8。声明编码取 BOM > HTTP 头 > XML 声明 / meta，非 UTF-8 的交系统 iconv。
+网页 / 订阅正文转 UTF-8。声明编码取 BOM > HTTP 头 > XML 声明 / meta。
 
-设备上的 iconv 由 libc 提供，缺哪个编码就如实报错，不把乱码当正文往下传。
+设备 libc 的 iconv 缺编码就报错。UTF-16 与缺 GBK 模块时走纯 Lua，不把乱码当正文。
 
 @module koplugin.book.utils.charset
 --]]
@@ -22,6 +22,17 @@ local lib
 local function utf8Char(cp)
     if cp < 0x800 then return string.char(0xC0 + math.floor(cp / 64), 0x80 + cp % 64) end
     return string.char(0xE0 + math.floor(cp / 4096), 0x80 + math.floor(cp / 64) % 64, 0x80 + cp % 64)
+end
+
+--- 码位 → UTF-8。含 ASCII 与增补平面（emoji 等 4 字节）。
+local function utf8FromCp(cp)
+    if cp < 0x80 then return string.char(cp) end
+    if cp < 0x10000 then return utf8Char(cp) end
+    return string.char(
+        0xF0 + math.floor(cp / 262144),
+        0x80 + math.floor(cp / 4096) % 64,
+        0x80 + math.floor(cp / 64) % 64,
+        0x80 + cp % 64)
 end
 --- glibc / bionic 在 libc 里；macOS 的在 libiconv。
 local function iconvLib()
@@ -129,6 +140,63 @@ function Charset.gbkToUtf8(body)
     return table.concat(out)
 end
 
+--- UTF-16 → UTF-8。有 BOM 以 BOM 定端序；没有 BOM 时只接受显式的 utf-16le / utf-16be。
+--- 不走 iconv：设备 libc 经常没有这个模块，而 convert 遇错跳 1 字节会把双字节流错位。
+--- NUL、孤立代理、半个码元丢掉。
+---@param body string
+---@param name string|nil detect 得到的编码名
+---@return string|nil
+function Charset.utf16ToUtf8(body, name)
+    local b1, b2 = body:byte(1, 2)
+    local le, i
+    if b1 == 0xFF and b2 == 0xFE then
+        le, i = true, 3
+    elseif b1 == 0xFE and b2 == 0xFF then
+        le, i = false, 3
+    elseif name == "utf-16le" then
+        le, i = true, 1
+    elseif name == "utf-16be" then
+        le, i = false, 1
+    else
+        return nil
+    end
+    local out, n, chunks, cn, len = {}, 0, {}, 0, #body
+    local function emit(s)
+        n = n + 1
+        out[n] = s
+        if n < 4096 then return end
+        cn = cn + 1
+        chunks[cn] = table.concat(out)
+        out, n = {}, 0
+    end
+    local function unit(pos)
+        local x, y = body:byte(pos, pos + 1)
+        if not y then return nil end
+        if le then return x + y * 256 end
+        return y + x * 256
+    end
+    while i + 1 <= len do
+        local u = unit(i)
+        i = i + 2
+        local cp
+        if u < 0xD800 or u > 0xDFFF then
+            cp = u
+        elseif u <= 0xDBFF then
+            local low = unit(i)
+            if low and low >= 0xDC00 and low <= 0xDFFF then
+                cp = 0x10000 + (u - 0xD800) * 0x400 + (low - 0xDC00)
+                i = i + 2
+            end
+        end
+        if cp and cp > 0 and cp <= 0x10FFFF then emit(utf8FromCp(cp)) end
+    end
+    if n > 0 then
+        cn = cn + 1
+        chunks[cn] = table.concat(out)
+    end
+    return table.concat(chunks)
+end
+
 --- 转成 UTF-8（去 BOM）。UTF-8 / ASCII / 没声明的原样返回；转不了返回 nil 与编码名。
 ---@param body string
 ---@param content_type string|nil HTTP Content-Type
@@ -138,6 +206,11 @@ function Charset.toUtf8(body, content_type)
     local name = Charset.detect(body, content_type)
     if not name or name == "utf-8" or name == "utf8" or name == "us-ascii" or name == "ascii" then
         return (body:gsub("^\239\187\191", ""))
+    end
+    if name == "utf-16" or name == "utf-16le" or name == "utf-16be" then
+        local text = Charset.utf16ToUtf8(body, name)
+        if text and text ~= "" then return text end
+        return nil, name
     end
     local iconv_name = ALIAS[name] or name
     local text = convert(body, iconv_name)
