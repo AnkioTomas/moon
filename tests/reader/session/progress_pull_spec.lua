@@ -18,6 +18,7 @@ local live_xpointer -- 测试桩会话的 rolling.xpointer（页级源无进度�
 local precise_document
 local goto_calls = {}
 local live_snapshot = {}
+local live_chapter = { toc = { {}, {}, {}, {}, {} } }
 local current_identity = {
     source_id = "wechat",
     stable_id = "b1",
@@ -60,7 +61,7 @@ package.preload["reader.session"] = function()
                 document = precise_document or { getPageCount = function() return 10 end },
                 handleEvent = function() end, rolling = live_xpointer and { xpointer = live_xpointer },
             }
-            live_snapshot.chapter = { toc = { {}, {}, {}, {}, {} } }
+            live_snapshot.chapter = live_chapter
             live_snapshot.doc_fraction = 0
             return live_snapshot
         end,
@@ -813,6 +814,69 @@ do
     pending_row = { fraction = 0.405, sync_status = 1 }
     Progress.applyLocalPending(snapshot)
     Assert.eq(jumped_to, 81, "百分数变了就按事先算好的百分比跳")
+end
+
+-- 整本书 + 阅读进度：fraction 固定是 0，位置在章号和章内字符。不能每次开书都提示跳到 0.0%。
+do
+    local saved_identity = current_identity
+    local saved_chapter = live_chapter
+    current_identity = {
+        source_id = "local", stable_id = "webdav://b1.epub", source = source,
+    }
+    live_chapter = nil
+    local anchored = {
+        fraction = 0, chapter_idx = 13, chapter_title = "第十一章",
+        extra = { offset = 2075, volume = 0, at_fraction = 0, chapter_idx = 13 },
+    }
+    local function bookSnap()
+        return {
+            identity = current_identity,
+            ui = { document = { getPageCount = function() return 493 end }, handleEvent = function() end,
+                rolling = { xpointer = "/body/DocFragment[30]/body/p[22]/text().0" } },
+            doc_fraction = 0.1947,
+        }
+    end
+    source.getProgressAsync = function(_, _, cb)
+        cb(anchored)
+        return { cancel = function() end }
+    end
+    Progress.clearConflicts()
+    shown, synced, adopted = {}, {}, {}
+    pending_row = {
+        fraction = 0, chapter_idx = 13, chapter_title = "第十一章",
+        extra = { offset = 2075, volume = 0, at_fraction = 0, chapter_idx = 13 },
+        sync_status = 1,
+        synced = { fraction = 0, chapter_idx = 13 },
+    }
+    Progress.pull(bookSnap())
+    Stubs.flush()
+    Assert.eq(#shown, 0, "同一章同一偏移不是冲突，不能提示跳到 0.0%")
+    Assert.eq(#adopted, 0, "占位 0% 不能当成云端新位置采纳")
+
+    -- 章变了仍要问。synced 里没有偏移时，同章不能被当成云端动过。
+    Progress.clearConflicts()
+    shown, adopted = {}, {}
+    source.getProgressAsync = function(_, _, cb)
+        cb({
+            fraction = 0, chapter_idx = 20, chapter_title = "第十八章",
+            extra = { offset = 10, at_fraction = 0, chapter_idx = 20 },
+        })
+        return { cancel = function() end }
+    end
+    pending_row.sync_status = 0
+    pending_row.synced = {
+        fraction = 0, chapter_idx = 13,
+        extra = { offset = 2075, at_fraction = 0, chapter_idx = 13 },
+    }
+    Progress.pull(bookSnap())
+    Stubs.flush()
+    Assert.len(shown, 1, "换章仍要问从哪边继续")
+    Assert.is_nil(shown[1].text:find("0.0%", 1, true), "占位百分比不能显示成 0.0%")
+    Assert.matches(shown[1].text, "第十一章")
+    Assert.matches(shown[1].text, "第十八章")
+
+    current_identity = saved_identity
+    live_chapter = saved_chapter
 end
 
 for _, name in ipairs({

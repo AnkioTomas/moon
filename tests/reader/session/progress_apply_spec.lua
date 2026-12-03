@@ -195,6 +195,24 @@ do
     Assert.eq(log.from_proportion, 0, "有精确坐标就不按百分比跳")
 end
 
+-- ── 整本书：页首 xpointer 和边车字符 xpointer 在同一页，不跳 ─
+do
+    local book_identity = { source_id = "moon", stable_id = "b9" }
+    local log, ui = rollingUI({ ["xp:page"] = true, ["xp:current"] = true })
+    ui.document.getPageFromXPointer = function(_, xp)
+        if xp == "xp:page" or xp == "xp:current" then return 80 end
+        return 1
+    end
+    pending_row = {
+        fraction = 0, chapter_idx = 13, locator = "xp:page",
+        extra = { offset = 2075, at_fraction = 0 },
+    }
+    Progress.applyLocalPending({ identity = book_identity, ui = ui, doc_fraction = 0.19 })
+
+    Assert.len(log.goto_xpointer, 0, "同一页不因为坐标串不同就跳到 0%")
+    Assert.eq(log.flushed, 0)
+end
+
 -- ── 整本书：XPointer 相同就是同一处，比例漂移也不跳 ─────────
 do
     local book_identity = { source_id = "moon", stable_id = "b9" }

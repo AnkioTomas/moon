@@ -32,16 +32,18 @@ local function stubDbDeps()
     end
     -- extra 列要真的编解码，全局 json stub 的 encode 是会抛错的空壳
     package.preload["json"] = function()
+        local function encode(value)
+            local kind = type(value)
+            if kind == "string" then return '"' .. value .. '"' end
+            if kind ~= "table" then return tostring(value) end
+            local parts = {}
+            for k, v in pairs(value) do
+                parts[#parts + 1] = string.format('"%s":%s', k, encode(v))
+            end
+            return "{" .. table.concat(parts, ",") .. "}"
+        end
         return {
-            encode = function(t)
-                local parts = {}
-                for k, v in pairs(t) do
-                    parts[#parts + 1] = string.format(
-                        '"%s":%s', k, type(v) == "string" and '"' .. v .. '"' or tostring(v)
-                    )
-                end
-                return "{" .. table.concat(parts, ",") .. "}"
-            end,
+            encode = encode,
             decode = require("support.json_stub").decode,
         }
     end
@@ -384,11 +386,20 @@ do
     Assert.eq(synced.fraction, 0.5)
     Assert.eq(synced.chapter_idx, 2)
     Assert.is_nil(synced.page, "基准只存冲突判断用得到的坐标")
+    Assert.is_nil(synced.extra, "没有章内字符就不写占位偏移")
     Assert.is_nil(q.args[2], "没有源坐标就写成 NULL，不能留着旧偏移")
     Assert.eq(q.args[3], "moon")
     Assert.eq(q.args[4], "a'); DROP TABLE pending_progress;--")
     Assert.eq(q.args[5], 1234)
     Assert.is_false(q.sql:find("DROP TABLE", 1, true) ~= nil)
+
+    Assert.is_true(ProgressDB.markSynced("moon", "legado.epub", 9, {
+        fraction = 0, chapter_idx = 13,
+        extra = { offset = 2075, at_fraction = 0, chapter_idx = 13 },
+    }))
+    local legado = require("json").decode(calls[#calls - 1].args[1])
+    Assert.eq(legado.extra.offset, 2075, "占位 0% 的章内字符要记进同步基线")
+    Assert.eq(legado.chapter_idx, 13)
 
     local before = #calls
     Assert.eq(#calls, before)

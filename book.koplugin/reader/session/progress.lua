@@ -38,6 +38,16 @@ end
 local function saveDocSettings(ui, pct)
     local settings = ui.doc_settings
     if not settings then return end
+    -- 阅读进度的 fraction 可能是占位 0。跳转已经落到真实页后，边车记文档自己的比例。
+    local document = ui.document
+    if document and type(document.getXPointer) == "function"
+        and type(document.getProportionFromXPointer) == "function" then
+        local ok, value = pcall(function()
+            return document:getProportionFromXPointer(document:getXPointer())
+        end)
+        value = ok and tonumber(value) or nil
+        if value and value > 0 then pct = value end
+    end
     settings:saveSetting("percent_finished", pct)
     if ui.rolling and ui.rolling.xpointer then
         settings:saveSetting("last_xpointer", ui.rolling.xpointer)
@@ -153,6 +163,8 @@ local function percentTenth(fraction)
     return math.floor(Progress.clampFraction(fraction) * 1000 + 0.5)
 end
 
+local displayOffset = Progress.offsetOnly
+
 --- 边车恢复出来的位置和交给进度的位置不是同一处。
 --- 有精确坐标就只比坐标。没有坐标时，比事先算好的百分数，显示值变了才算不同。
 ---@param snapshot ReaderSessionSnapshot
@@ -162,7 +174,19 @@ local function documentMissesPending(snapshot, row)
     local locator = row.locator
     if type(locator) == "string" and locator ~= "" then
         if not snapshot.ui.rolling then return true end
-        return snapshot.ui.rolling.xpointer ~= locator
+        local here = snapshot.ui.rolling.xpointer
+        if here == locator then return false end
+        -- 阅读把章内字符细化成页首 xpointer。和边车里的字符 xpointer 不是同一串，
+        -- 但在同一页就是同一个位置，不能每次开书都跳一次。
+        local doc = snapshot.ui.document
+        if type(here) == "string" and here ~= "" and doc and type(doc.getPageFromXPointer) == "function" then
+            local ok_here, page_here = pcall(doc.getPageFromXPointer, doc, here)
+            local ok_there, page_there = pcall(doc.getPageFromXPointer, doc, locator)
+            if ok_here and ok_there and tonumber(page_here) and tonumber(page_here) == tonumber(page_there) then
+                return false
+            end
+        end
+        return true
     end
     local saved_page = tonumber(row.page)
     local saved_total = tonumber(row.total_pages)
@@ -344,6 +368,15 @@ local function conflictLabel(pos, id, snapshot)
     local total = tonumber(pos.total_pages)
     if page and total and total > 0 then
         return T(_("第 %1 / %2 页"), math.floor(page), math.floor(total))
+    end
+    -- 百分比是占位 0 时不能显示成「0.0%」：阅读的位置在章号和章内字符上。
+    local idx = tonumber(pos.chapter_idx)
+    local titled = type(pos.chapter_title) == "string" and Text.trim(pos.chapter_title) or ""
+    if idx and idx > 0 and (tonumber(pos.fraction) or 0) == 0 and (titled ~= "" or displayOffset(pos)) then
+        if titled ~= "" then
+            return T(_("第 %1 章 · %2"), idx, titled)
+        end
+        return T(_("第 %1 章"), idx)
     end
     return T(_("%1%"), string.format("%.1f", (tonumber(pos.fraction) or 0) * 100))
 end
@@ -536,6 +569,19 @@ local function progressDiffers(local_pos, remote_pos, id, snapshot, page_level)
                 return false
             end
             return percentTenth(local_pos.chapter_fraction) ~= percentTenth(remote_within)
+        end
+    end
+    -- 整本书：阅读 / 静读天下只记章号和章内字符，fraction 固定是 0。
+    -- 细化出来的页 xpointer 每次都和边车字符坐标不同，拿 0% 去比就会每次开书提示跳到 0.0%。
+    local remote_off = displayOffset(remote_pos)
+    local local_off = displayOffset(local_pos)
+    if remote_off or local_off then
+        local local_idx = tonumber(local_pos and local_pos.chapter_idx)
+        local remote_idx = tonumber(remote_pos.chapter_idx)
+        if local_idx and remote_idx then
+            if local_idx ~= remote_idx then return true end
+            if local_off and remote_off then return local_off ~= remote_off end
+            return false
         end
     end
     local remote_locator = remote_pos.locator

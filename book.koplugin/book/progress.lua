@@ -81,6 +81,20 @@ function Progress.clamp01(raw)
     return n
 end
 
+--- 阅读 / 静读天下的位置是章号 + 章内字符。文件里没有真实百分比时 fraction 和
+--- at_fraction 都写成 0，这个 0 不是「在书的开头」。章首且偏移为 0 才是真的开头。
+---@param pos ProgressPosition|nil
+---@return number|nil
+function Progress.offsetOnly(pos)
+    if type(pos) ~= "table" or type(pos.extra) ~= "table" then return nil end
+    local offset = tonumber(pos.extra.offset)
+    if not offset or offset < 0 then return nil end
+    if (tonumber(pos.fraction) or 0) > 0 then return nil end
+    if (tonumber(pos.extra.at_fraction) or 0) > 0 then return nil end
+    if offset == 0 and (tonumber(pos.chapter_idx) or 1) <= 1 then return nil end
+    return offset
+end
+
 --- fraction 钳制到 0..1；源给的 (1, 100] 当百分数。略大于 1 的浮点误差仍是比例，不能当成 1%。
 ---@return number
 function Progress.clampFraction(raw)

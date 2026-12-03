@@ -116,14 +116,18 @@ local function decodeJson(payload)
 end
 
 --- 冲突判断只用得到的坐标，存进 synced 列。
+--- 章内字符是占位 0 百分比下唯一的位置，必须一起记下，否则每次拉回来都像云端动过。
 ---@param pos ProgressPosition
 ---@return string
 local function encodeSynced(pos)
+    -- book.progress 顶层 require 本模块，只能在这里延迟加载。
+    local offset = require("book.progress").offsetOnly(pos)
     return JSON.encode({
         fraction = tonumber(pos.fraction),
         chapter_idx = pos.chapter_idx,
         chapter_fraction = pos.chapter_fraction,
         locator = pos.locator,
+        extra = offset and { offset = offset, chapter_idx = pos.chapter_idx } or nil,
     })
 end
 

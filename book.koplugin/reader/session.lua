@@ -290,9 +290,12 @@ function Session.onReaderReady(plugin)
         Snapshot.refresh(Session._snapshot)
         -- 边车缺失，或仍停在同步前的旧位置：用本地进度回落。
         -- 精确坐标由属主源先算好；算不出的，行里的百分比就是落点。
+        -- 边车已经恢复了 xpointer 就别再细化：阅读的章内字符会变成页首坐标，
+        -- 和边车不是同一串，fraction 又是占位 0，每次开书都跳到 0.0%。
         local ready_id = Session._snapshot.identity
         local ready = require("book.progress_db").get(ready_id.source_id, ready_id.stable_id)
-        if ready then ready = Session.resolvePosition(ready_id, ready, ui) end
+        local restored = ui.rolling and type(ui.rolling.xpointer) == "string" and ui.rolling.xpointer ~= ""
+        if ready and not restored then ready = Session.resolvePosition(ready_id, ready, ui) end
         require("reader.session.progress").applyLocalPending(Session._snapshot, ready)
         Snapshot.refresh(Session._snapshot)
         require("reader.session.auto_toc").start(Session._snapshot)
