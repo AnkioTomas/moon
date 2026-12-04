@@ -14,6 +14,7 @@ for _, name in ipairs({
     package.preload[name] = emptyModule
 end
 package.preload["desktop.tab_icons"] = function() return { file = function() end, menu = function() end } end
+package.preload["desktop.tab_order"] = function() return { sort = function(tabs) return tabs end } end
 package.preload["ui.themes"] = function()
     return { current = function() return { color = {}, space = { sm = 1, md = 1 } } end, px = function(n) return n or 0 end }
 end

@@ -1,5 +1,5 @@
 --[[--
-底栏页签自定义图标：长按页签（内置与拓展），从文件里选一张图片代替字体图标。
+底栏页签自定义图标：长按页签（内置与拓展），从文件里选一张图片代替字体图标，或左右移动页签。
 
 选中的图片缩成 SIZE 像素内的 PNG，落到 `$DATA/.moon/tab_icons/<页签>-<时间>.png`，
 设置 `desktop.tab_icons[页签]` 记路径；文件名带时间，换图不会命中 KOReader 按文件名的位图缓存。
@@ -84,7 +84,7 @@ local function pick(desktop, id)
     }:show()
 end
 
---- 长按页签弹出：选图片 / 恢复默认。
+--- 长按页签弹出：选图片 / 恢复默认 / 左移 / 右移（顺序见 desktop/tab_order.lua）。
 ---@param desktop BookDesktop
 ---@param tab table 页签（id / text）
 function TabIcons.menu(desktop, tab)
@@ -95,6 +95,14 @@ function TabIcons.menu(desktop, tab)
             callback = function()
                 assign(tab.id, nil)
                 desktop:updateView()
+            end,
+        }
+    end
+    for _idx, move in ipairs({ { _("左移"), -1 }, { _("右移"), 1 } }) do
+        items[#items + 1] = {
+            text = move[1],
+            callback = function()
+                if require("desktop.tab_order").move(desktop._tabs, tab, move[2]) then desktop:updateView() end
             end,
         }
     end

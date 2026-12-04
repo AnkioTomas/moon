@@ -15,6 +15,8 @@ return {
         insight_enabled = true,
         -- 底栏内置页签的自定义图标：页签 id → 图片路径（desktop/tab_icons.lua）。
         tab_icons = {},
+        -- 底栏页签顺序：页签 key 列表（desktop/tab_order.lua），空 = 内置顺序。
+        tab_order = {},
         -- 有键设备上用物理翻页键（侧键 / 音量键）翻桌面当前页签；关掉后按键交给文件管理器。
         page_keys = true,
         library_sort = "recent_added",

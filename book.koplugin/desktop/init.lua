@@ -31,6 +31,7 @@ local InputContainer = require("ui/widget/container/inputcontainer")
 local Gesture = require("desktop.gesture")
 local Sync = require("desktop.sync")
 local TabIcons = require("desktop.tab_icons")
+local TabOrder = require("desktop.tab_order")
 local Guard = require("ui.guard")
 local Input = require("ui.input")
 local Focus = require("ui.focus")
@@ -173,6 +174,7 @@ local function desktopTabs()
         end
     end
     tabs[#tabs + 1] = { id = "settings", text = _("设置"), icon = "settings" }
+    tabs = TabOrder.sort(tabs)
     for _idx, tab in ipairs(tabs) do
         tab.icon_file = TabIcons.file(tab.id)
     end
