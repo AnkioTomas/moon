@@ -542,3 +542,20 @@ do -- 图书馆封面是 BB8。标志已是 1 时直接 invertRect，for 上界�
     src:free()
     screen:free()
 end
+
+do -- Kindle 4：屏幕白天就是 inverse=1 且没有 C 贴图，字形蒙版标志不能被改（否则字形反相）
+    local BB = require("ffi/blitbuffer")
+    NightMode.alignColorBlits()
+    local was = BB:getUseCBB()
+    BB:setUseCBB(false)
+    local mask = BB.new(1, 1, BB.TYPE_BB8)
+    mask:getPixelP(0, 0)[0].a = 255
+    local screen = BB.new(1, 1, BB.TYPE_BB8)
+    screen:setInverse(1)
+    screen:colorblitFrom(mask, 0, 0, 0, 0, 1, 1, BB.COLOR_BLACK)
+    Assert.eq(mask:getInverse(), 0, "没有 C 贴图时不动蒙版标志")
+    Assert.eq(screen:getPixel(0, 0):getColor8().a, 0, "白天黑字")
+    BB:setUseCBB(was)
+    mask:free()
+    screen:free()
+end
