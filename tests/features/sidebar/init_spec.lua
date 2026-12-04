@@ -131,7 +131,7 @@ package.preload["reader.session"] = function()
     return { current = function() return state.snapshot end }
 end
 package.preload["features.sidebar.info"] = function()
-    return { build = function(_, w, h, _, on_exit)
+    return { book = function() return {} end, build = function(_, w, h, _, on_exit)
         state.on_exit = on_exit
         return { info = true, w = w, h = h }
     end }
@@ -175,8 +175,8 @@ package.preload["desktop.reader_exit"] = function()
     return { closeToDesktop = function(ui) state.exited = ui end }
 end
 --- 票根：出图回调由测试手动触发，模拟封面异步落定。
-package.preload["features.sidebar.ticket"] = function()
-    return { new = function(snapshot, on_ready)
+package.preload["features.lockscreen.ticket"] = function()
+    return { new = function(snapshot, _book, on_ready)
         local ticket = { snapshot = snapshot, ready = false, on_ready = on_ready }
         function ticket:widget(w, h) return { ticket = self, ready = self.ready, w = w, h = h } end
         function ticket:cancel() self.cancelled = true end
@@ -206,6 +206,10 @@ package.preload["features.xray.ui"] = function()
 end
 
 local Sidebar = require("features.sidebar")
+-- 目录 / 字体 / 票根由各自功能经挂点登记；X-Ray 页由真实 features.xray 登记
+require("features.panel.side_pages")
+require("features.lockscreen.side_page")
+require("features.xray")
 
 local ui = {}
 function ui:registerTouchZones(zones) self.zones = zones end
@@ -348,7 +352,7 @@ bar:goTab(6)
 Assert.len(state.tickets, 1)
 local ticket = state.tickets[1]
 Assert.eq(ticket.snapshot, state.snapshot)
-local ticket_body = bar[1][1][1][1][1]
+local ticket_body = bar[1][1][1][1]
 Assert.is_false(ticket_body.ready)
 Assert.eq(ticket_body.w, 510)
 Assert.eq(ticket_body.h, 800 - 40 - 1)
@@ -357,7 +361,7 @@ dirty = state.dirty
 ticket.on_ready()
 Assert.eq(state.dirty, dirty, "回调里不直接重绘（可能在 render 内同步回调）")
 flush()
-Assert.is_true(bar[1][1][1][1][1].ready)
+Assert.is_true(bar[1][1][1][1].ready)
 Assert.eq(state.dirty, dirty + 1)
 -- 切走再回来复用同一张；切走后才出图的回调不重绘别的页。
 bar:goTab(5)
@@ -402,19 +406,19 @@ Assert.eq(table.concat(fonted.tabs, ","), "info,toc,font,bookmarks,notes,xray,ti
 Assert.len(state.font_jobs, 0, "没进字体页不拉列表")
 fonted:goTab(3)
 Assert.len(state.font_jobs, 1)
-local font_body = fonted[1][1][1]
+local font_body = fonted[1][1][1][1]
 Assert.eq(font_body[1].strip.active, "chinese")
 Assert.eq(font_body[1].strip.tabs[1].text, "中文字体")
 Assert.eq(font_body[1].strip.tabs[2].text, "西文字体")
-local loading = font_body[2][1]
+local loading = font_body[2]
 Assert.eq(loading[1].muted, "正在加载字体列表…")
 -- 列表回来：借选择器菜单进侧栏，推迟一 tick 重画；选择器参数来自阅读字体快捷动作。
 local shown_before = #state.shown
 state.font_jobs[1].cb({ { id = "a" } })
 Assert.len(state.shown, shown_before, "选择器菜单被截下，不上屏")
 flush()
-font_body = fonted[1][1][1]
-local font_menu = font_body[2][1]
+font_body = fonted[1][1][1][1]
+local font_menu = font_body[2]
 Assert.eq(font_menu.title, "中文字体")
 Assert.eq(font_menu.w, 510)
 Assert.eq(font_menu.h, 800 - 41 * 2, "扣除字体类型切换栏和侧栏底栏，不挤出屏幕")
@@ -425,8 +429,8 @@ Assert.is_nil(ThemeList.width, "List 缺省宽高已还原")
 font_menu.picker_opts.on_select()
 Assert.eq(state.font_selected, "chinese")
 font_body[1].strip.on_tab("western")
-font_body = fonted[1][1][1]
-font_menu = font_body[2][1]
+font_body = fonted[1][1][1][1]
+font_menu = font_body[2]
 Assert.eq(font_body[1].strip.active, "western")
 Assert.eq(font_menu.title, "西文字体")
 Assert.eq(font_menu.picker_opts.ui, font_ui)
@@ -434,7 +438,7 @@ font_menu.picker_opts.on_select()
 Assert.eq(state.font_selected, "western")
 Assert.len(state.font_jobs, 1)
 font_body[1].strip.on_tab("chinese")
-font_menu = fonted[1][1][1][2][1]
+font_menu = fonted[1][1][1][1][2]
 Assert.eq(font_menu.title, "中文字体")
 Assert.len(state.font_jobs, 1)
 -- 选中字体后 List 自关：关侧栏，补跑选择器原 close_callback。
@@ -447,14 +451,14 @@ local failing = Sidebar:new{ ui = font_ui, snapshot = state.snapshot }
 failing:goTab(3)
 state.font_jobs[2].cb(nil)
 flush()
-Assert.eq(failing[1][1][1][2][1][1].muted, "字体列表加载失败")
+Assert.eq(failing[1][1][1][1][2][1].muted, "字体列表加载失败")
 local pending = Sidebar:new{ ui = font_ui, snapshot = state.snapshot }
 pending:goTab(3)
-pending[1][1][1][1].strip.on_tab("western")
+pending[1][1][1][1][1].strip.on_tab("western")
 Assert.len(state.font_jobs, 3, "加载中切换类型不启动重复任务")
 state.font_jobs[3].cb({ { id = "a" } })
 flush()
-Assert.eq(pending[1][1][1][2][1].title, "西文字体", "异步返回后显示最后选择的类型")
+Assert.eq(pending[1][1][1][1][2].title, "西文字体", "异步返回后显示最后选择的类型")
 pending:onClose()
 Assert.is_nil(pending.font_job)
 local cancelled = Sidebar:new{ ui = font_ui, snapshot = state.snapshot }
@@ -471,7 +475,7 @@ flush()
 local unified_menu = unified[1][1][1][1]
 Assert.eq(unified_menu.title, "阅读字体")
 Assert.eq(unified_menu.h, 800 - 41, "关闭分开时列表使用完整侧栏内容高度")
-Assert.eq(unified_menu, unified.menus.font, "没有中西文切换栏，直接嵌入列表")
+Assert.eq(unified_menu, unified.menus.font_chinese, "没有中西文切换栏，直接嵌入列表")
 unified_menu.picker_opts.on_select()
 Assert.eq(state.font_selected, "chinese", "普通字体选择仍可用")
 unified:onClose()

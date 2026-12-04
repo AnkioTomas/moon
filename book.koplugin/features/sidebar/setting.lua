@@ -26,34 +26,45 @@ local Setting = {}
 
 --- 侧栏页面，顺序即底栏顺序；note 说明按条件出现的页。
 Setting.TABS = {
-    { id = "info", text = _("书籍"), icon = "info" },
-    { id = "toc", text = _("目录"), icon = "menu_book" },
-    { id = "font", text = _("阅读字体"), icon = "text_fields", note = _("文档支持时显示") },
-    { id = "bookmarks", text = _("书签"), icon = "bookmark" },
-    { id = "notes", text = _("书摘"), icon = "format_ink_highlighter" },
-    { id = "xray", text = _("X-Ray"), icon = "person_search", note = _("开启 X-Ray 后显示") },
-    { id = "ticket", text = _("阅读票根"), icon = "confirmation_number" },
-    { id = "stats", text = _("统计"), icon = "insights", note = _("订阅文章不显示") },
-    { id = "settings", text = _("阅读设置"), icon = "settings" },
+    { id = "info", order = 10, text = _("书籍"), icon = "info" },
+    { id = "bookmarks", order = 40, text = _("书签"), icon = "bookmark" },
+    { id = "notes", order = 50, text = _("书摘"), icon = "format_ink_highlighter" },
+    { id = "stats", order = 80, text = _("统计"), icon = "insights", note = _("订阅文章不显示") },
+    { id = "settings", order = 90, text = _("阅读设置"), icon = "settings" },
 }
 
--- sidebar_gesture 取 GESTURES 的 value；sidebar_hidden_tabs 记隐藏的页 id（新加的页缺省显示）；
+--- 全部页定义：核心页加上 `reader.side_pages` 挂点登记的页（目录、字体、X-Ray、票根等由各自功能登记），按 order 排。
+---@return table[]
+function Setting.tabs()
+    local tabs = {}
+    for _idx, tab in ipairs(Setting.TABS) do tabs[#tabs + 1] = tab end
+    for _idx, page in ipairs(require("utils.extension").list("reader.side_pages")) do tabs[#tabs + 1] = page end
+    local rank = {}
+    for idx, tab in ipairs(tabs) do rank[tab] = idx end
+    table.sort(tabs, function(a, b)
+        if a.order ~= b.order then return a.order < b.order end
+        return rank[a] < rank[b]
+    end)
+    return tabs
+end
+
+-- sidebar_gesture 取 GESTURES 的 value；sidebar_hidden_tabs 记隐藏的页 id（缺省只隐藏书签页，新加的页缺省显示）；
 -- sidebar_tab_order 记用户排的页 id 顺序（空 = 按 TABS，TABS 里新加的页追加在末尾）。
-Setting.defaults = { sidebar_gesture = "edge", sidebar_hidden_tabs = {}, sidebar_tab_order = {} }
+Setting.defaults = { sidebar_gesture = "edge", sidebar_hidden_tabs = { "bookmarks" }, sidebar_tab_order = {} }
 
 --- 按用户顺序排好的页定义（含隐藏页）。
 ---@param settings table
 ---@return table[]
 function Setting.orderedTabs(settings)
     local by_id, ordered = {}, {}
-    for _idx, tab in ipairs(Setting.TABS) do by_id[tab.id] = tab end
+    for _idx, tab in ipairs(Setting.tabs()) do by_id[tab.id] = tab end
     for _idx, id in ipairs(settings.sidebar_tab_order) do
         if by_id[id] then
             ordered[#ordered + 1] = by_id[id]
             by_id[id] = nil
         end
     end
-    for _idx, tab in ipairs(Setting.TABS) do
+    for _idx, tab in ipairs(Setting.tabs()) do
         if by_id[tab.id] then ordered[#ordered + 1] = tab end
     end
     return ordered
@@ -72,10 +83,11 @@ end
 local function tabsStatus(settings)
     local hidden = Setting.hiddenTabs(settings)
     local shown = 0
-    for _idx, tab in ipairs(Setting.TABS) do
+    local tabs = Setting.tabs()
+    for _idx, tab in ipairs(tabs) do
         if not hidden[tab.id] then shown = shown + 1 end
     end
-    return T(_("%1 / %2"), shown, #Setting.TABS)
+    return T(_("%1 / %2"), shown, #tabs)
 end
 
 --- 勾选侧栏页面；每次勾选即落盘，最后一页不让取消。

@@ -199,4 +199,6 @@ function M.onNetworkConnected()
     M.refresh(nil, false, "network_connected")
 end
 
+require("features.lockscreen.side_page")
+
 return M

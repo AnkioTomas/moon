@@ -1,10 +1,10 @@
 --[[--
-侧栏票根页：锁屏「阅读票根」主体画成整屏 PNG，侧栏缩放展示，同一张图经远程管理分享。
+阅读侧栏票根页：锁屏「阅读票根」主体画成整屏 PNG，侧栏缩放展示，同一张图经远程管理分享。
 
 书跟阅读身份走（Current.snapshot），不取锁屏的「当前源最近在读」。
 文件名也跟身份走。所有书共用一张 ticket.png 时，分享链接不变，手机按 URL 缓存会一直打开第一本的图。
 
-@module koplugin.book.features.sidebar.ticket
+@module koplugin.book.features.lockscreen.ticket
 --]]
 
 require("l10n").apply()
@@ -42,14 +42,14 @@ end
 
 --- 按当前阅读会话生成票根；封面落定后写 PNG 并回调 on_ready（可能同步回调）。
 ---@param snapshot ReaderSessionSnapshot
+---@param book table 展示用书籍行（侧栏上下文的 book()）
 ---@param on_ready fun()
 ---@return BookSidebarTicket
-function Ticket.new(snapshot, on_ready)
+function Ticket.new(snapshot, book, on_ready)
     local Current = require("features.lockscreen.components.current")
     local Layout = require("features.lockscreen.layout")
     local Receipt = require("features.lockscreen.components.receipt")
     local Session = require("reader.session")
-    local book = require("features.sidebar.info").book(snapshot)
     -- 身份进文件名：分享 URL 的 path 跟着变，换书不会命中手机上第一本的缓存。
     local identity = book.source_id .. "\0" .. book.stable_id
     local self = setmetatable({

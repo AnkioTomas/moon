@@ -9,6 +9,13 @@ local Assert = require("support.assert")
 
 package.preload["gettext"] = function() return function(text) return text end end
 
+package.preload["l10n"] = function() return { apply = function() end } end
+
+-- 页面清单 = 核心页 + 各功能经 reader.side_pages 登记的页
+require("features.panel.side_pages")
+require("features.lockscreen.side_page")
+require("utils.extension").add("reader.side_pages", { id = "xray", order = 60, text = "X-Ray", icon = "person_search" })
+
 local sidebar = { sidebar_gesture = "edge", sidebar_hidden_tabs = {}, sidebar_tab_order = {} }
 local saved
 package.preload["utils.settings"] = function()
@@ -102,3 +109,10 @@ local ordered = Setting.orderedTabs(sidebar)
 Assert.eq(#ordered, 9)
 Assert.eq(ordered[1].id, "stats")
 Assert.eq(ordered[2].id, "info")
+
+-- 挂点登记的页插在「阅读设置」之前，并参与排序
+require("utils.extension").add("reader.side_pages", { id = "demo_page", order = 85, text = "演示", icon = "info" })
+local all = Setting.tabs()
+Assert.eq(all[#all].id, "settings")
+Assert.eq(all[#all - 1].id, "demo_page")
+Assert.eq(#Setting.orderedTabs(sidebar), 10)

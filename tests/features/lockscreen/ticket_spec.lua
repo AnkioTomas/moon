@@ -1,7 +1,7 @@
 --[[--
 侧栏票根：PNG 路径跟书籍身份走，换书不会写成同一个 ticket.png。
 
-@module tests.features.sidebar.ticket_spec
+@module tests.features.lockscreen.ticket_spec
 --]]
 
 local Assert = require("support.assert")
@@ -33,9 +33,6 @@ package.preload["ffi/sha2"] = function()
         end,
     }
 end
-package.preload["features.sidebar.info"] = function()
-    return { book = function(snapshot) return snapshot.book end }
-end
 package.preload["features.lockscreen.components.current"] = function()
     return { snapshot = function(fields) return fields end }
 end
@@ -62,10 +59,10 @@ package.preload["features.lockscreen.render"] = function()
     return { write = function() return true end }
 end
 
-local Ticket = require("features.sidebar.ticket")
+local Ticket = require("features.lockscreen.ticket")
 
 local function open(book)
-    return Ticket.new({ book = book }, function() end)
+    return Ticket.new({}, book, function() end)
 end
 
 local first = open({ source_id = "local", stable_id = "book-a", title = "第一本" })

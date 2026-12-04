@@ -1,10 +1,10 @@
 --[[--
-阅读页左侧栏：书籍 / 目录 / 阅读字体 / 书签 / 书摘 / X-Ray / 阅读票根 / 统计，右侧网状遮罩压暗正文。
-阅读字体仅在文档支持换字体时出现，复用字体选择器菜单。
-页面清单在 setting.lua 的 TABS，用户顺序 sidebar_tab_order（Setting.orderedTabs）；用户隐藏的页记在 sidebar_hidden_tabs。
-书籍页右上角关闭按钮退出本书；票根页复用锁屏票根并可分享。
+阅读页左侧栏，右侧网状遮罩压暗正文。核心页：书籍 / 书签 / 书摘 / 统计；
+目录、阅读字体、排版、X-Ray、阅读票根等由各自功能经 `reader.side_pages` 挂点登记（形状见 utils/extension.lua），侧栏不认识它们。
+页面清单 Setting.tabs()（setting.lua 的核心 TABS + 挂点页，按 order 排），用户顺序 sidebar_tab_order（Setting.orderedTabs）；用户隐藏的页记在 sidebar_hidden_tabs。
+书籍页右上角关闭按钮退出本书。
 
-目录、书签、书摘、X-Ray、字体不自己画：借用各自原有入口弹出的全屏列表（KOReader 原生目录的折叠/搜索、
+列表页（目录、书签、书摘、X-Ray、字体）不自己画：借用各自原有入口弹出的全屏列表（KOReader 原生目录的折叠/搜索、
 原生书签列表按类型过滤——书签页只看页书签、书摘页只看划线/笔记；X-Ray 分栏、字体选择器用主题 List），
 把尺寸压进侧栏、改挂到侧栏窗口上。
 
@@ -32,7 +32,6 @@ local Box = require("ui.themes.widgets.box")
 local Modal = require("ui.themes.widgets.modal")
 local Guard = require("ui.guard")
 local Tabbar = require("ui.themes.widgets.tabbar")
-local Text = require("ui.themes.widgets.text")
 local Theme = require("ui.themes")
 local MoonSettings = require("utils.settings")
 local Setting = require("features.sidebar.setting")
@@ -52,19 +51,14 @@ local PANEL_RATIO = 0.85
 ---@field menus table<string, table|false> 借来的 Menu；false = 入口没弹 Menu
 ---@field native_closes fun()[] 借来菜单的原 close_callback，侧栏关闭时各调一次做原生清理
 ---@field panel_w integer
----@field ticket BookSidebarTicket|nil 首次进入票根页时生成，关侧栏取消
----@field font_job table|nil 字体列表拉取中（{ cancel }），关侧栏取消
----@field font_items table[]|nil 两类字体共用的字体目录
----@field font_kind string 当前选择中文 chinese 或西文 western
----@field mixed_fonts boolean 开启时显示中西文字体切换
+---@field ext_pages table<string, table> `reader.side_pages` 挂点登记的页，按 id
+---@field ext_state table<string, table> 各挂点页的私有状态
 ---@field closed boolean|nil 已关闭：迟到的异步回调不再重画
 --- 用 Modal 的整屏遮罩，面板贴左缘盖住左侧部分（见 render 末尾）。
 local Sidebar = Modal:extend{}
 
---- 按条件出现的页：字体页要文档能换字体，X-Ray 页要功能开着。
+--- 核心页按条件出现：统计页要当前书有可统计身份。
 local AVAILABLE = {
-    font = function(ui) return require("ui.fonts.reader").supports(ui) end,
-    xray = function() return require("features.xray").available() end,
     stats = function() return require("features.sidebar.stats").available() end,
 }
 
@@ -76,12 +70,10 @@ local function openBookmarks(ui, filter)
     ui.bookmark:onShowBookmark()
 end
 
---- 各列表页的原有入口（与快捷面板同一条路径，整书 / 连续章节的分流都在入口内部）。
+--- 核心列表页的入口；挂点页用自己的 open（与快捷面板同一条路径，整书 / 连续章节的分流都在入口内部）。
 local OPENERS = {
-    toc = function(ui) require("features.panel.actions.reader.toc").run({ ui = ui }) end,
     bookmarks = function(ui) openBookmarks(ui, { bookmark = true }) end,
     notes = function(ui) openBookmarks(ui, { highlight = true, note = true }) end,
-    xray = function(ui) require("features.xray.ui").openMain(ui) end,
 }
 
 --- 关掉侧栏后打开设置「阅读」分组（与快捷面板同一条路径）。
@@ -162,9 +154,10 @@ function Sidebar:init()
     self.panel_w = math.floor(self.dimen.w * PANEL_RATIO)
     local settings = MoonSettings.get("features.sidebar")
     local hidden = Setting.hiddenTabs(settings)
-    self.tabs, self.bar_tabs = {}, {}
+    self.tabs, self.bar_tabs, self.ext_pages = {}, {}, {}
+    for _idx, page in ipairs(require("utils.extension").list("reader.side_pages")) do self.ext_pages[page.id] = page end
     for _idx, tab in ipairs(Setting.orderedTabs(settings)) do
-        local available = AVAILABLE[tab.id]
+        local available = AVAILABLE[tab.id] or tab.available
         if not hidden[tab.id] and (not available or available(self.ui)) then
             -- 阅读设置只占底栏一格：点开叠层，不进内容页（避免滑过去空白 / 只剩它时无页可显）。
             self.bar_tabs[#self.bar_tabs + 1] = tab
@@ -185,8 +178,7 @@ function Sidebar:init()
     end
     self.tab = 1
     self.menus = {}
-    self.font_kind = "chinese"
-    self.mixed_fonts = MoonSettings.get("reader").mixed_fonts == true
+    self.ext_state = {}
     self.native_closes = {}
     self.ges_events.SwipeSidebar = { GestureRange:new{ ges = "swipe", range = self.dimen } }
     self:render()
@@ -199,7 +191,8 @@ end
 ---@return table|nil
 function Sidebar:menuFor(id, width, height)
     if self.menus[id] == nil then
-        self:adopt(id, borrowMenu(function() OPENERS[id](self.ui) end, width, height))
+        local open = OPENERS[id] or self.ext_pages[id].open
+        self:adopt(id, borrowMenu(function() open(self.ui) end, width, height))
     end
     return self.menus[id] or nil
 end
@@ -219,54 +212,6 @@ function Sidebar:adopt(id, menu)
         end
     end
     self.menus[id] = menu or false
-end
-
---- 字体页：共用一次目录加载，按中文 / 西文借用各自的字体选择器。
----@param width integer
----@param height integer
----@return table|nil
-function Sidebar:fontMenu(width, height)
-    if self.menus.font == nil and self.font_items then
-        local opts = self.font_kind == "western"
-            and require("ui.fonts.reader").westernPickerOpts(self.ui)
-            or require("features.panel.actions.reader.font").pickerOpts(self.ui)
-        self:adopt("font", borrowMenu(function()
-            require("ui.widgets.fontpicker").show(opts, self.font_items)
-        end, width, height))
-    end
-    if self.menus.font == nil and not self.font_job then
-        local job = require("ui.fonts.catalog").listAsync(function(items)
-            self.font_job = nil
-            self.font_items = items
-            if not items then self.menus.font = false end
-            -- 可能同步回调（缓存命中），推迟到下一 tick 再重画
-            UIManager:nextTick(require("ui.guard").wrap("sidebar font", function()
-                if self.closed or self.tabs[self.tab] ~= "font" then return end
-                self:render()
-                UIManager:setDirty(self, "ui")
-            end))
-        end)
-        if not self.font_items and self.menus.font == nil then self.font_job = job end
-    end
-    return self.menus.font or nil
-end
-
---- 票根首次进入时生成（每次打开侧栏重画一张，进度和今日统计跟着变）；出图后刷新本页。
----@return BookSidebarTicket
-function Sidebar:ticketFor()
-    if not self.ticket then
-        local ticket
-        ticket = require("features.sidebar.ticket").new(self.snapshot, function()
-            -- 可能在 new 里同步回调，推迟到下一 tick，别在 render 里嵌套 render
-            UIManager:nextTick(require("ui.guard").wrap("sidebar ticket", function()
-                if self.ticket ~= ticket or self.tabs[self.tab] ~= "ticket" then return end
-                self:render()
-                UIManager:setDirty(self, "ui")
-            end))
-        end)
-        self.ticket = ticket
-    end
-    return self.ticket
 end
 
 --- 书籍页关闭按钮：先关侧栏，再关书回月读桌面。
@@ -306,58 +251,15 @@ function Sidebar:render()
                 require("features.sidebar.stats").build(self.panel_w - pad * 2),
             },
         }
-    elseif id == "ticket" then
-        body = Box:new{
-            style = surface,
-            width = self.panel_w,
-            height = body_h,
-            OverlapGroup:new{
-                dimen = Geom:new{ w = self.panel_w, h = body_h },
-                self:ticketFor():widget(self.panel_w, body_h),
-            },
-        }
+    elseif self.ext_pages[id] and self.ext_pages[id].widget then
+        local ctx = self:pageContext(id, body_h)
+        body = Box:new{ style = surface, width = self.panel_w, height = body_h, self.ext_pages[id].widget(ctx) }
     else
-        local menu, status
-        local menu_h = body_h
-        if id == "font" then
-            if self.mixed_fonts then menu_h = body_h - Tabbar.height() end
-            menu = self:fontMenu(self.panel_w, menu_h)
-            status = self.font_job and _("正在加载字体列表…") or _("字体列表加载失败")
-        else
-            menu = self:menuFor(id, self.panel_w, body_h)
-        end
+        local menu = self:menuFor(id, self.panel_w, body_h)
         body = OverlapGroup:new{
-            dimen = Geom:new{ w = self.panel_w, h = menu_h },
-            menu or Box:new{
-                style = surface,
-                width = self.panel_w,
-                height = menu_h,
-                status and Text.line("body", status, {
-                    width = self.panel_w - Theme.px(t.space.lg) * 2,
-                    color = t.color.muted,
-                }) or nil,
-            },
+            dimen = Geom:new{ w = self.panel_w, h = body_h },
+            menu or Box:new{ style = surface, width = self.panel_w, height = body_h },
         }
-        if id == "font" and self.mixed_fonts then
-            body = VerticalGroup:new{
-                align = "left",
-                Tabbar.widget({
-                    width = self.panel_w,
-                    active = self.font_kind,
-                    tabs = {
-                        { id = "chinese", text = _("中文字体"), icon = "text_fields" },
-                        { id = "western", text = _("西文字体"), icon = "font_download" },
-                    },
-                    on_tab = function(kind)
-                        self.font_kind = kind
-                        self.menus.font = nil
-                        self:render()
-                        UIManager:setDirty(self, "ui")
-                    end,
-                }),
-                body,
-            }
-        end
     end
     local panel = VerticalGroup:new{
         align = "left",
@@ -393,6 +295,33 @@ function Sidebar:render()
         },
     })
     self.panel_x, self.panel_y = 0, 0
+end
+
+--- 挂点登记页的运行环境；state 每个页一份，随侧栏存活。
+---@param id string
+---@param body_h integer
+---@return table
+function Sidebar:pageContext(id, body_h)
+    self.ext_state[id] = self.ext_state[id] or {}
+    return {
+        ui = self.ui, snapshot = self.snapshot,
+        width = self.panel_w, height = body_h, state = self.ext_state[id],
+        range = Geom:new{ x = 0, y = 0, w = self.panel_w, h = body_h },
+        book = function() return require("features.sidebar.info").book(self.snapshot) end,
+        active = function() return not self.closed and self.tabs[self.tab] == id end,
+        -- 借一个列表（open 里弹出的第一个 Menu / List）改挂到侧栏；按 key 缓存，没弹出列表返回 nil
+        borrow = function(key, open, height)
+            if self.menus[key] == nil then
+                self:adopt(key, borrowMenu(open, self.panel_w, height or body_h))
+            end
+            return self.menus[key] or nil
+        end,
+        redraw = function(ok)
+            if ok == false or self.closed then return end
+            self:render()
+            UIManager:setDirty(self, "ui")
+        end,
+    }
 end
 
 --- 旋转后由 Modal:relayout 调用：列表页按旧宽度借来的，丢掉重借。
@@ -437,16 +366,11 @@ function Sidebar:onCloseWidget()
     self.native_closes = {}
     for _idx, close in ipairs(closes) do close() end
     self.closed = true
+    for id, page in pairs(self.ext_pages) do
+        if page.on_close then page.on_close(self:pageContext(id, 0)) end
+    end
     -- 书签 / 书摘页写入的类型过滤只属于侧栏；清掉免得快捷面板「高亮与笔记」被卡住。
     if self.ui.bookmark then self.ui.bookmark.match_table = nil end
-    if self.font_job then
-        self.font_job.cancel()
-        self.font_job = nil
-    end
-    if self.ticket then
-        self.ticket:cancel()
-        self.ticket = nil
-    end
     Modal.onCloseWidget(self)
 end
 

@@ -48,6 +48,12 @@ local function onPageUpdated(plugin)
 end
 require("utils.extension").add("reader.page_updated", onPageUpdated)
 
+require("utils.extension").add("reader.side_pages", {
+    id = "xray", order = 60, text = _("X-Ray"), icon = "person_search", note = _("开启 X-Ray 后显示"),
+    available = Xray.available,
+    open = function(ui) require("features.xray.ui").openMain(ui) end,
+})
+
 require("utils.extension").add("sync.book_data", {
     id = "xray",
     books = function() return require("features.xray.db").books() end,
