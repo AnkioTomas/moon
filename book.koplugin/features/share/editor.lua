@@ -154,7 +154,7 @@ function Editor.showFullscreen(path, size)
         if self.dimen then self.dimen.x, self.dimen.y = x, y end
         img:paintTo(bb, x + math.floor((w - size.w) / 2), y - self.offset)
     end
-    function stage:onSwipePreview(_, ges)
+    function stage:onSwipePreview(_args, ges)
         local dist = (ges and (ges.distance or math.abs((ges.relative and ges.relative.y) or 0))) or Theme.px(48)
         if ges and ges.direction == "north" then
             self.offset = math.min(self.max_offset, self.offset + dist)

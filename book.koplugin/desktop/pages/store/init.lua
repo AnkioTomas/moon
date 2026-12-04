@@ -423,7 +423,7 @@ function Store:fetch(continuation)
         BookStore.rememberMany(books)
         if continuation then
             local first_new = #self.books + 1
-            for _, book in ipairs(books) do self.books[#self.books + 1] = book end
+            for _idx, book in ipairs(books) do self.books[#self.books + 1] = book end
             if #books > 0 then self.page = math.ceil(first_new / self.page_size) end
         else
             self.books = books

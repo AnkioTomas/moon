@@ -36,7 +36,7 @@ local function buildHuff(bits, values)
         if count > 0 then
             min_code[len] = code
             valptr[len] = k
-            for _ = 1, count do
+            for _n = 1, count do
                 local sym = values[k]
                 if sym == nil then return nil end
                 encode[sym] = { code = code, len = len }
@@ -656,7 +656,7 @@ function Band.extract(data, y, h)
                 local dc_table = info.dc[comp.td]
                 local ac_table = info.ac[comp.ta]
                 local blocks = comp.h * comp.v
-                for _ = 1, blocks do
+                for _n = 1, blocks do
                     local pred = encodeBlock(writer, dc_table, ac_table, mcu[block_i], enc_preds[c])
                     if pred == nil then return nil end
                     enc_preds[c] = pred

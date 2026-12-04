@@ -350,7 +350,7 @@ local function getFirstVisibleCharacterLeft(plugin, line)
     -- a data-derived safety bound without imposing any indent-length guess.
     local maximum_steps = type(text_range.text) == "string"
         and math.max(1, #text_range.text + 1) or 1
-    for _ = 1, maximum_steps do
+    for _step = 1, maximum_steps do
         if not current or current == text_range.pos1 then break end
         local ok_next, next_position = pcall(document.getNextVisibleChar,
             document, current)
@@ -638,7 +638,7 @@ local function drawDottedLine(bb, left, right, line_y, line_width,
         + (point_count - 1) * dot_gap
     local point_x = left + math.floor((available_width - pattern_width) / 2)
     local radius = math.floor(math.min(dot_width, dot_height) / 2)
-    for _ = 1, point_count do
+    for _point = 1, point_count do
         local paint = Blitbuffer.isColor8(line_color) and bb.paintRoundedRect or bb.paintRoundedRectRGB32
         paint(bb, point_x, line_y, dot_width, dot_height, line_color, radius)
         point_x = point_x + dot_width + dot_gap
