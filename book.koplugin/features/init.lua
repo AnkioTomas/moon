@@ -101,6 +101,7 @@ Features.list = {
     "panel",
     "azw3",
     "fontmap",
+    "typeset",
     "bars",
     "sidebar",
     "xray",

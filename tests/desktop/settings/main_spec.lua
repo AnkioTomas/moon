@@ -44,6 +44,10 @@ package.preload["ui.themes.widgets.row"] = function()
             built_rows[#built_rows + 1] = opts
             return opts
         end,
+        choice = function(opts)
+            built_rows[#built_rows + 1] = opts
+            return opts
+        end,
     }
 end
 package.preload["utils.settings"] = function()
