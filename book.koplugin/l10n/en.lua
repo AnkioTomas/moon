@@ -89,6 +89,8 @@ return {
     ["薰衣草"] = "Lavender",
     ["琥珀"] = "Amber",
     ["底部导航名称"] = "Navigation labels",
+    ["左移"] = "Move left",
+    ["右移"] = "Move right",
     ["关闭后仅显示图标"] = "Show icons only when disabled",
     ["书签"] = "Bookmark",
     ["书内字体映射"] = "Book font mapping",
