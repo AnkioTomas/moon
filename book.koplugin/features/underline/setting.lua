@@ -18,6 +18,7 @@ Setting.defaults = {
     line_position = 0,
     line_width_level = 1,
     line_darkness = 0,
+    line_color = "off",
     include_headings = false,
 }
 

@@ -2,6 +2,7 @@
 ---@diagnostic disable: missing-fields
 
 local Assert = require("support.assert")
+package.preload["device"] = package.preload["device"] or function() return { screen = { isColorEnabled = function() return false end } } end
 local Stubs = require("support.stubs")
 require("utils.extension").add("reader.paragraph_lender", { id = "wechat", label = "微信读书" })
 Stubs.install()

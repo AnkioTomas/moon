@@ -1,6 +1,7 @@
 --[[-- 段评设置：各账号的显示开关写该源的 show_paragraph_reviews，下划线样式落盘到 features.reviews。 --]]
 
 local Assert = require("support.assert")
+package.preload["device"] = package.preload["device"] or function() return { screen = { isColorEnabled = function() return false end } } end
 
 package.preload["ui.themes.widgets.row"] = function()
     return {

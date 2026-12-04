@@ -1,6 +1,7 @@
 --[[-- X-Ray / 翻译设置：往「查词」页追加分节，开关落盘到各自 feature 分区。 --]]
 
 local Assert = require("support.assert")
+package.preload["device"] = package.preload["device"] or function() return { screen = { isColorEnabled = function() return false end } } end
 
 package.preload["gettext"] = function() return function(text) return text end end
 package.preload["ffi/util"] = function()
@@ -102,6 +103,7 @@ marks = xray[1].page.sections()[2]
 marks.rows[1](600).callback()
 Assert.eq(invalidated, 2, "X-Ray 关闭时画线开关不响应")
 
+package.loaded["ui.themes"] = { colorful = function() return false end }
 package.loaded["features.translate.setting"] = nil
 local translate = require("features.translate.setting").entries(desktop)
 Assert.eq(translate[1].group, "reader")
@@ -114,44 +116,22 @@ Assert.is_true(conf.translate.edge_translation_enabled)
 Assert.eq(saved[#saved], "features.translate")
 Assert.len(translate[1].page.sections()[1].rows, 2)
 
--- 双语样式是一张表单：只有颜色和字号。对照方式在翻译时选，不写进设置。
-local forms = {}
-package.preload["ui.themes.widgets.settings"] = function()
-    return {
-        new = function(_self, opts)
-            forms[#forms + 1] = opts
-            return { show = function() end }
-        end,
-    }
-end
+-- 对照翻译是独立分组，颜色和字号直接是页内的单选行，不再开二级弹窗；对照方式在翻译时选，不写进设置。
+package.loaded["ui.themes"] = { colorful = function() return false end }
 local bilingual = translate[1].page.sections()[2]
-Assert.eq(bilingual.title, "双语对照")
-Assert.len(bilingual.rows, 1)
-Assert.eq(bilingual.rows[1](600).status, "跟随原文 · 跟随原文")
-bilingual.rows[1](600).callback()
-Assert.len(forms, 1)
-local items = forms[1].items()
-Assert.eq(items[1].title, "双语译文颜色")
-Assert.eq(items[2].title, "双语译文字号")
-Assert.eq(items[1].current, "")
-Assert.eq(items[2].current, 0)
-local saved_before = #saved
+Assert.eq(bilingual.title, "对照翻译")
+Assert.len(bilingual.rows, 2)
+local color_row, scale_row = bilingual.rows[1](600), bilingual.rows[2](600)
+Assert.eq(color_row.title, "译文颜色")
+Assert.eq(scale_row.title, "译文字号")
+Assert.len(color_row.items, 4, "灰度屏没有主题色")
 local updates_before = updates
-local page = { closed = false, close = function(self) self.closed = true end }
-items[1].on_select("#555555")
-forms[1].buttons(page)[1].callback()
-Assert.is_true(page.closed)
-Assert.eq(#saved, saved_before, "取消不落盘")
-Assert.is_nil(conf.translate.bilingual_color)
-bilingual.rows[1](600).callback()
-items = forms[2].items()
-items[1].on_select("#555555")
-items[2].on_select(90)
-page = { closed = false, close = function(self) self.closed = true end }
-forms[2].buttons(page)[2].callback()
-Assert.is_true(page.closed)
+color_row.on_select("#555555")
+scale_row.on_select(90)
 Assert.eq(conf.translate.bilingual_color, "#555555")
 Assert.eq(conf.translate.bilingual_scale, 90)
 Assert.is_nil(conf.translate.bilingual_unit, "对照方式不进设置")
 Assert.eq(saved[#saved], "features.translate")
-Assert.eq(updates, updates_before + 1)
+Assert.eq(updates, updates_before + 2)
+package.loaded["ui.themes"] = { colorful = function() return true end }
+Assert.len(translate[1].page.sections()[2].rows[1](600).items, 5)

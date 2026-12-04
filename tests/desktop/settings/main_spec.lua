@@ -3,6 +3,7 @@
 --[[-- 设置根页：搜索 + 分组目录；点分组进叠层列条目。智能直接挂在根上，右侧带条目数。 --]]
 
 local Assert = require("support.assert")
+package.preload["device"] = package.preload["device"] or function() return { screen = { isColorEnabled = function() return false end } } end
 
 local built_rows = {}
 local opened

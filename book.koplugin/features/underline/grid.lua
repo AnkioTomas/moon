@@ -10,6 +10,7 @@
 
 local Blitbuffer = require("ffi/blitbuffer")
 local Screen = require("device").screen
+local MarkStyle = require("reader.mark_style")
 local logger = require("logger")
 
 local PageGrid = {}
@@ -83,7 +84,19 @@ local function safeNumber(value, fallback)
     return type(value) == "number" and value or fallback
 end
 
-local function resolveLineColor(line_darkness)
+-- 彩色线要走 RGB32 绘制，普通 paintRect 会把颜色压成灰度。
+local function paintRect(bb, x, y, w, h, color)
+    if Blitbuffer.isColor8(color) then
+        bb:paintRect(x, y, w, h, color)
+    else
+        bb:paintRectRGB32(x, y, w, h, color)
+    end
+end
+
+local function resolveLineColor(line_darkness, rgb)
+    if rgb then
+        return Blitbuffer.ColorRGB32(math.floor(rgb / 0x10000) % 256, math.floor(rgb / 0x100) % 256, rgb % 256, 0xFF)
+    end
     line_darkness = math.floor(clamp(safeNumber(line_darkness, 0), -10, 0))
     if line_darkness == 0 then
         -- Level 0 remains the exact legacy pure black object.
@@ -585,8 +598,7 @@ local function getLineGeometry(plugin)
 end
 
 local function drawSolidLine(bb, left, right, line_y, line_width, line_color)
-    bb:paintRect(left, line_y, right - left, line_width,
-        line_color)
+    paintRect(bb, left, line_y, right - left, line_width, line_color)
 end
 
 local function drawDashedLine(bb, left, right, line_y, line_width,
@@ -595,8 +607,7 @@ local function drawDashedLine(bb, left, right, line_y, line_width,
     local segment_count = 0
     while segment_x < right do
         local width = math.min(dash_length, right - segment_x)
-        bb:paintRect(segment_x, line_y, width, line_width,
-            line_color)
+        paintRect(bb, segment_x, line_y, width, line_width, line_color)
         segment_count = segment_count + 1
         segment_x = segment_x + dash_length + gap_length
     end
@@ -628,8 +639,8 @@ local function drawDottedLine(bb, left, right, line_y, line_width,
     local point_x = left + math.floor((available_width - pattern_width) / 2)
     local radius = math.floor(math.min(dot_width, dot_height) / 2)
     for _ = 1, point_count do
-        bb:paintRoundedRect(point_x, line_y, dot_width, dot_height,
-            line_color, radius)
+        local paint = Blitbuffer.isColor8(line_color) and bb.paintRoundedRect or bb.paintRoundedRectRGB32
+        paint(bb, point_x, line_y, dot_width, dot_height, line_color, radius)
         point_x = point_x + dot_width + dot_gap
     end
     return point_count
@@ -661,7 +672,7 @@ local function drawWavyLine(bb, left, right, line_y, line_width,
         if run_offset == nil then
             run_offset = offset
         elseif offset ~= run_offset then
-            bb:paintRect(run_start, vertical_origin + run_offset,
+            paintRect(bb, run_start, vertical_origin + run_offset,
                 x - run_start, line_width, line_color)
             segment_count = segment_count + 1
             if line_width == 1 then
@@ -669,7 +680,7 @@ local function drawWavyLine(bb, left, right, line_y, line_width,
                 -- This keeps the 1px path continuous without antialiasing.
                 local connector_top = math.min(run_offset, offset)
                 local connector_height = math.abs(offset - run_offset) + 1
-                bb:paintRect(x, vertical_origin + connector_top, 1,
+                paintRect(bb, x, vertical_origin + connector_top, 1,
                     connector_height, line_color)
                 segment_count = segment_count + 1
             end
@@ -677,7 +688,7 @@ local function drawWavyLine(bb, left, right, line_y, line_width,
             run_offset = offset
         end
     end
-    bb:paintRect(run_start, vertical_origin + run_offset,
+    paintRect(bb, run_start, vertical_origin + run_offset,
         right - run_start, line_width, line_color)
     return segment_count + 1
 end
@@ -724,7 +735,8 @@ local function drawLines(plugin, bb, paint_x, paint_y)
     local wave_amplitude = WAVE_AMPLITUDE
     local wave_period = WAVE_PERIOD
     local double_line_gap = math.max(1, Screen:scaleBySize(1))
-    local line_color = resolveLineColor(plugin.settings.line_darkness)
+    local line_color = resolveLineColor(plugin.settings.line_darkness,
+        MarkStyle.color(plugin.settings, { color = "line_color" }))
     local line_count, segment_count = 0, 0
 
     for _i11, area in ipairs(areas) do

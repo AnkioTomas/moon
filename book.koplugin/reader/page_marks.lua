@@ -21,6 +21,7 @@ local Guard = require("ui.guard")
 ---@field thick integer|nil 粗细档位（笔画厚度 = 档位 × 主题线宽，缺省 1）
 ---@field length integer|nil 线两端各伸缩的像素（负数缩短，缺省 0）
 ---@field gray integer|nil 线色灰度 0（黑）–255（白），缺省深灰 0x44
+---@field color integer|nil 线色 0xRRGGBB（彩色显示下），有则盖过 gray
 ---@field offset integer|nil 下划线上下微调（像素，负数靠近文字），缺省 0
 ---@field alpha integer|nil 不透明度 0–255，缺省 255。下划线是线的透明度；带 badge 时是气泡的透明度
 ---@field badge string|nil 有则不画下划线，在末行文字右侧画带这行字的气泡（只用最后一个框），点按气泡
@@ -372,7 +373,11 @@ local function underline(bb, rect, mark, delta, thick)
     local alpha = mark.alpha or 0xFF
     local stroke_h = thick * (mark.thick or 1)
     local function stroke(x, y, w, h)
-        if alpha >= 0xFF then
+        if mark.color then
+            local rgb = Blitbuffer.ColorRGB32(math.floor(mark.color / 0x10000) % 256,
+                math.floor(mark.color / 0x100) % 256, mark.color % 256, alpha)
+            if alpha >= 0xFF then bb:paintRectRGB32(x, y, w, h, rgb) else bb:blendRectRGB32(x, y, w, h, rgb) end
+        elseif alpha >= 0xFF then
             bb:paintRect(x, y, w, h, Blitbuffer.Color8(gray))
         else
             bb:blendRectRGB32(x, y, w, h, Blitbuffer.ColorRGB32(gray, gray, gray, alpha))

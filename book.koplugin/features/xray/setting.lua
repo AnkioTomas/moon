@@ -14,7 +14,7 @@ local Setting = {}
 Setting.KEYS = {
     style = "book_xray_mark_style", gray = "book_xray_mark_gray",
     opacity = "book_xray_mark_opacity", offset = "book_xray_mark_offset",
-    thick = "book_xray_mark_thick", length = "book_xray_mark_length",
+    thick = "book_xray_mark_thick", length = "book_xray_mark_length", color = "book_xray_mark_color",
 }
 Setting.defaults = {
     book_xray_enabled = true,
@@ -24,6 +24,7 @@ Setting.defaults = {
     book_xray_quality = "standard",
     book_xray_mark_style = "dashed",
     book_xray_mark_gray = 73,
+    book_xray_mark_color = "off",
     book_xray_mark_opacity = 100,
     book_xray_mark_offset = 0,
     book_xray_mark_thick = 1,
@@ -151,6 +152,7 @@ function Setting.entries(desktop)
                         position = _("X-Ray 下划线位置"),
                         position_title = _("X-Ray 下划线位置（负数靠近文字）"),
                         gray = _("X-Ray 下划线灰度"),
+                        color = _("X-Ray 下划线颜色"),
                         opacity = _("X-Ray 下划线透明度"),
                         thick = _("X-Ray 下划线粗细"),
                         length = _("X-Ray 下划线长度微调（负数缩短）"),

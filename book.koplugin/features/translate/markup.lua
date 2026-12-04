@@ -71,12 +71,17 @@ function Markup.blocks(html)
     return blocks
 end
 
---- 译文样式：颜色（`#RRGGBB`，空 = 跟随原文）与字号百分比（0 = 跟随原文）。
+--- 译文样式：颜色（`#RRGGBB`；空 = 跟随原文；`theme` = 当前主题色，只在彩色显示下生效）与字号百分比（0 = 跟随原文）。
 ---@param translate { bilingual_color: string, bilingual_scale: integer }
 ---@return string|nil
 function Markup.style(translate)
     local css = {}
-    if translate.bilingual_color ~= "" then css[#css + 1] = "color:" .. translate.bilingual_color end
+    local color = translate.bilingual_color
+    if color == "theme" then
+        local Theme = require("ui.themes")
+        color = Theme.colorful() and string.format("#%06X", Theme.current().color.accent) or ""
+    end
+    if color ~= "" then css[#css + 1] = "color:" .. color end
     if translate.bilingual_scale > 0 then css[#css + 1] = "font-size:" .. translate.bilingual_scale .. "%" end
     return #css > 0 and table.concat(css, ";") or nil
 end

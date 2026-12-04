@@ -63,70 +63,37 @@ function Setting.entries(desktop)
                             })
                         end
                     end
-                    local colors = { [""] = _("跟随原文"), ["#333333"] = _("深灰"), ["#555555"] = _("灰"), ["#777777"] = _("浅灰") }
-                    local function colorText(v) return colors[v or ""] or colors[""] end
-                    local function scaleText(v)
-                        v = v or 0
-                        return v == 0 and _("跟随原文") or v .. "%"
+                    local function colorOptions()
+                        local options = {
+                            { value = "", text = _("跟随原文") },
+                            { value = "#333333", text = _("深灰") },
+                            { value = "#555555", text = _("灰") },
+                            { value = "#777777", text = _("浅灰") },
+                        }
+                        if require("ui.themes").colorful() then
+                            options[#options + 1] = { value = "theme", text = _("主题色") }
+                        end
+                        return options
                     end
-                    local bilingual = {
-                        function(iw)
-                            return Row.widget({
-                                width = iw, chevron = true,
-                                kind = "nav", icon = "palette", title = _("双语对照"),
-                                status = colorText(translate.bilingual_color) .. " · " .. scaleText(translate.bilingual_scale),
-                                callback = function()
-                                    local draft = {
-                                        color = translate.bilingual_color or "",
-                                        scale = translate.bilingual_scale or 0,
-                                    }
-                                    require("ui.themes.widgets.settings"):new{
-                                        title = _("双语对照"),
-                                        items = function()
-                                            return {
-                                                {
-                                                    title = _("双语译文颜色"),
-                                                    items = {
-                                                        { value = "", text = colors[""] },
-                                                        { value = "#333333", text = colors["#333333"] },
-                                                        { value = "#555555", text = colors["#555555"] },
-                                                        { value = "#777777", text = colors["#777777"] },
-                                                    },
-                                                    current = draft.color,
-                                                    on_select = function(value) draft.color = value end,
-                                                },
-                                                {
-                                                    title = _("双语译文字号"),
-                                                    items = {
-                                                        { value = 0, text = scaleText(0) },
-                                                        { value = 80, text = "80%" },
-                                                        { value = 90, text = "90%" },
-                                                        { value = 100, text = "100%" },
-                                                        { value = 110, text = "110%" },
-                                                    },
-                                                    current = draft.scale,
-                                                    on_select = function(value) draft.scale = value end,
-                                                },
-                                            }
-                                        end,
-                                        buttons = function(page)
-                                            return {
-                                                { text = _("取消"), callback = function() page:close() end },
-                                                { text = _("确定"), variant = "primary", callback = function()
-                                                    translate.bilingual_color = draft.color
-                                                    translate.bilingual_scale = draft.scale
-                                                    MoonSettings.save("features.translate", translate)
-                                                    page:close()
-                                                    desktop:updateView()
-                                                end },
-                                            }
-                                        end,
-                                    }:show()
+                    local scales = { { value = 0, text = _("跟随原文") } }
+                    for _idx, pct in ipairs({ 80, 90, 100, 110 }) do scales[#scales + 1] = { value = pct, text = pct .. "%" } end
+                    local function choice(icon, title, key, items)
+                        return function(iw)
+                            return Row.choice({
+                                width = iw, icon = icon, title = title, items = items, current = translate[key],
+                                on_select = function(value)
+                                    translate[key] = value
+                                    MoonSettings.save("features.translate", translate)
+                                    desktop:updateView()
                                 end,
                             })
-                        end,
+                        end
+                    end
+                    local bilingual = {
+                        choice("palette", _("译文颜色"), "bilingual_color", colorOptions()),
+                        choice("format_size", _("译文字号"), "bilingual_scale", scales),
                     }
-                    return { { title = _("翻译"), rows = rows }, { title = _("双语对照"), rows = bilingual } }
+                    return { { title = _("翻译"), rows = rows }, { title = _("对照翻译"), rows = bilingual } }
                 end,
             },
         },

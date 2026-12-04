@@ -57,9 +57,9 @@ function Page.sections(desktop)
     if not settings.enabled then return { { title = _("正文横线"), rows = rows } } end
     -- 线型 / 位置 / 粗细 / 长度与 X-Ray、段评共用同一组设置行
     local shared = MarkStyle.rows(settings, {
-        style = "style", offset = "line_position", thick = "line_width_level", length = "line_length_adjust",
+        style = "style", offset = "line_position", thick = "line_width_level", length = "line_length_adjust", color = "line_color",
     }, {
-        style = _("线型"), position = _("位置"), position_title = _("位置（负数上移）"),
+        style = _("线型"), color = _("颜色"), position = _("位置"), position_title = _("位置（负数上移）"),
         thick = _("粗细"), length = _("长度微调（负数缩短）"),
     }, repaint)
     for _idx, row in ipairs(shared) do rows[#rows + 1] = row end

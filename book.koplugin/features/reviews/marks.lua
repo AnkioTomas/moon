@@ -424,7 +424,7 @@ function ReviewMarks:marks()
     self:updateView()
     local conf = require("utils.settings").get("features.reviews")
     local keys = require("features.reviews.setting").KEYS
-    local style, gray, alpha, offset = MarkStyle.resolve(conf, keys)
+    local style, gray, alpha, offset, color = MarkStyle.resolve(conf, keys)
     local thick, length = MarkStyle.extras(conf, keys)
     local bubble = math.floor(conf.bubble_opacity * 255 / 100 + 0.5)
     for i = #self.current, 1, -1 do
@@ -432,7 +432,7 @@ function ReviewMarks:marks()
         if mark.spot.total == 0 and not mark.heading then
             table.remove(self.current, i)
         else
-            mark.style, mark.gray, mark.offset = style, gray, offset
+            mark.style, mark.gray, mark.offset, mark.color = style, gray, offset, color
             mark.thick, mark.length = thick, length
             mark.alpha = mark.badge and bubble or alpha
         end

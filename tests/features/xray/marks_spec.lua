@@ -1,6 +1,7 @@
 --[[-- features.xray.marks：只扫描当前可见页并映射到屏幕框。 --]]
 
 local Assert = require("support.assert")
+package.preload["device"] = package.preload["device"] or function() return { screen = { isColorEnabled = function() return false end } } end
 local Stubs = require("support.stubs")
 Stubs.install()
 package.preload["l10n"] = function() return { apply = function() end } end

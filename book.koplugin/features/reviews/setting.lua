@@ -15,7 +15,7 @@ local Setting = {}
 local FONT_MIN, FONT_MAX = 80, 200
 
 Setting.KEYS = { style = "book_reviews_mark_style", gray = "mark_gray", opacity = "mark_opacity", offset = "mark_offset",
-    thick = "mark_thick", length = "mark_length" }
+    thick = "mark_thick", length = "mark_length", color = "mark_color" }
 
 --- 已启用、且能力清单里有「他人段评」的源。
 --- 段评方法在源实例上，require 到的是门面，不能拿来判断。
@@ -45,6 +45,7 @@ end
 Setting.defaults = {
     book_reviews_mark_style = "dashed",
     mark_gray = 73,
+    mark_color = "off",
     mark_opacity = 100,
     bubble_opacity = 100,
     mark_offset = 0,
@@ -107,6 +108,7 @@ function Setting.entries(desktop)
                         position = _("段评下划线位置"),
                         position_title = _("段评下划线位置（负数靠近文字）"),
                         gray = _("段评下划线灰度"),
+                        color = _("段评下划线颜色"),
                         opacity = _("段评下划线透明度"),
                         thick = _("段评下划线粗细"),
                         length = _("段评下划线长度微调（负数缩短）"),
