@@ -102,7 +102,7 @@ conf.heading, conf.dropcap = "left", "three"
 Assert.is_nil(Typeset.currentPreset())
 Assert.eq(Typeset.nextPreset(), "紧凑")
 Assert.eq(Typeset.currentPreset().id, "compact")
-Assert.eq(conf.indent, "one")
+Assert.eq(conf.indent, "two")
 Assert.eq(conf.dropcap, "off")
 Assert.eq(Typeset.nextPreset(), "书页")
 Assert.eq(conf.dropcap, "two")

@@ -15,7 +15,7 @@ local _ = require("gettext")
 return {
     {
         id = "compact", name = _("紧凑"),
-        values = { indent = "one", flush = "on", spacing = "none", leading = "tight", align = "justify",
+        values = { indent = "two", flush = "on", spacing = "none", leading = "tight", align = "justify",
                    heading = "left", quote = "indent", detail = "tidy" },
     },
     {
@@ -25,7 +25,7 @@ return {
     },
     {
         id = "loose", name = _("宽松"),
-        values = { indent = "none", spacing = "half", leading = "wide", align = "left",
+        values = { indent = "two", spacing = "half", leading = "wide", align = "left",
                    heading = "left", quote = "bar", detail = "tidy" },
     },
 }
