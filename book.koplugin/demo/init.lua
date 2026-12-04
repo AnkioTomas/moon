@@ -197,7 +197,7 @@ local function rows(page, t, width)
         },
         Pager.widget({ width = width, page = page.at, pages = 12,
             keys = false, on_page = function(target) page.at = target; page:refresh() end }),
-        Tabbar.widget({
+        Tabbar.plain({
             width = width,
             active = page.tab,
             tabs = {

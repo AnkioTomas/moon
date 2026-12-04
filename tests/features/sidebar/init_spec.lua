@@ -120,8 +120,8 @@ package.preload["ui.themes.widgets.mask"] = function()
 end
 package.preload["ui.themes.widgets.tabbar"] = function()
     return {
-        height = function() return 41 end,
-        widget = function(o) return { strip = o } end,
+        plainHeight = function() return 41 end,
+        plain = function(o) return { strip = o } end,
     }
 end
 package.preload["utils.settings"] = function()

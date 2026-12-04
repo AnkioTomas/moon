@@ -224,7 +224,7 @@ function Sidebar:render()
     local h = self.dimen.h
     local id = self.tabs[self.tab]
     local t = Theme.current()
-    local body_h = h - Tabbar.height()
+    local body_h = h - Tabbar.plainHeight()
     local surface = { bg = t.color.page }
     local body
     if id == "info" then
@@ -268,8 +268,8 @@ function Sidebar:render()
         Box:new{
             style = surface,
             width = self.panel_w,
-            height = Tabbar.height(),
-            Tabbar.widget({
+            height = Tabbar.plainHeight(),
+            Tabbar.plain({
                 width = self.panel_w,
                 active = id,
                 tabs = self.bar_tabs,

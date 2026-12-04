@@ -847,9 +847,9 @@ function Lookup:rebuild()
     -- Tab 高度按图标 + 间距 + 标签实测，再加分隔线和选中标记，标签不再被截。
     local label = Icon.label{ name = "close", text = "词典", direction = "column", size = t.control.icon,
         face = "cfont", font_size = t.font.caption + 2, gap = Theme.px(t.space.xs) }
-    local tab_h = math.max(Tabbar.height(), label:getSize().h + Theme.px(t.space.sm) * 2
+    local tab_h = math.max(Tabbar.plainHeight(), label:getSize().h + Theme.px(t.space.sm) * 2
         + math.max(1, Theme.px(t.row.divider)) + Theme.px(t.selected.mark))
-    self.tabbar = Tabbar.widget({ width = w, height = tab_h, tabs = self:tabs(), active = self.active,
+    self.tabbar = Tabbar.plain({ width = w, height = tab_h, tabs = self:tabs(), active = self.active,
         on_tab = function(id) self:select(id) end })
     kids[#kids + 1] = self.tabbar
     -- 圆角主题底部留出圆角高度，Tab 栏不压边框；内边距 = 边框宽，边框四周完整。

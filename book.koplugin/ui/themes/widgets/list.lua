@@ -118,7 +118,7 @@ end
 function List:tabChrome()
     if not self.tabs then return 0 end
     if self.tabs.place == "top" then return self:tabBar():getSize().h end
-    return Tabbar.height()
+    return Tabbar.plainHeight()
 end
 
 --- 标题下的文字页签。一行排得下就原样返回；排不下按整词分页，左右按钮翻页。
@@ -211,7 +211,7 @@ function List:tabBar()
     if not self.tabs then return nil end
     local function on_tab(id) self:switchTab(id) end
     if self.tabs.place == "top" then return topTabs(self, on_tab) end
-    return Tabbar.widget({
+    return Tabbar.plain({
         width = self.row_w,
         tabs = self.tabs.tabs,
         active = self.tabs.active,

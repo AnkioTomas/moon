@@ -41,7 +41,7 @@ Ext.add("reader.side_pages", {
         local state = ctx.state
         state.kind = state.kind or "chinese"
         local mixed = require("utils.settings").get("reader").mixed_fonts == true
-        local menu_h = mixed and ctx.height - Tabbar.height() or ctx.height
+        local menu_h = mixed and ctx.height - Tabbar.plainHeight() or ctx.height
         if not state.items and not state.job and not state.failed then load(ctx) end
         local menu
         if state.items then
@@ -62,7 +62,7 @@ Ext.add("reader.side_pages", {
         if not mixed then return body end
         return VerticalGroup:new{
             align = "left",
-            Tabbar.widget({
+            Tabbar.plain({
                 width = ctx.width,
                 active = state.kind,
                 tabs = {

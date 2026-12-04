@@ -13,6 +13,7 @@
 
 opts.translucent：壁纸透底时用，选中格浅色底按 50% 叠在壁纸上（深色或彩色选中底不处理，字会看不清）。
 opts.plain：壁纸透底时用，未选中格的图标文字用主文字色而不是 faint（选中格不变）。
+Tabbar.plain / Tabbar.plainHeight：不受扩展改写的版本，页内页签用。
 opts.show_labels：false 时只显示图标；高度与触摸区不变。
 
 未选中格：页面底色 + faint 文字；点当前格不回调，但照样吞掉点按（不漏给下层手势）。
@@ -37,19 +38,24 @@ local Tap = require("ui.themes.widgets.tap")
 ---@class BookThemeTabbar
 local Tabbar = {}
 
---- 缺省底栏高度（含顶部分割线），供全屏页扣减内容区。
----@return number 物理像素
-function Tabbar.height()
+local function plainHeight()
     local t = Theme.current()
     return Theme.px(t.control.height + t.space.lg)
 end
 
----@param opts table width/tabs/active/on_tab/height
+--- 缺省底栏高度（含顶部分割线），供全屏页扣减内容区。
+---@return number 物理像素
+function Tabbar.height()
+    return plainHeight()
+end
+
+---@param opts table
+---@param total_h number
 ---@return table
-function Tabbar.widget(opts)
+local function build(opts, total_h)
     local t = Theme.current()
     local rule = math.max(1, Theme.px(t.row.divider))
-    local cell_h = (opts.height or Tabbar.height()) - rule
+    local cell_h = total_h - rule
     local cell_w = math.floor(opts.width / #opts.tabs)
     local sel = t.selected
     local plain = opts.plain
@@ -111,6 +117,27 @@ function Tabbar.widget(opts)
         LineWidget:new{ background = Blitbuffer.Color8(t.color.rule), dimen = Geom:new{ w = opts.width, h = rule } },
         row,
     }
+end
+
+---@param opts table width/tabs/active/on_tab/height
+---@return table
+function Tabbar.widget(opts)
+    return build(opts, opts.height or Tabbar.height())
+end
+
+--- 原样底栏：不经 Tabbar.widget / Tabbar.height 上被扩展（如月华美化）换图标、重排、加屋檐的那一层。
+--- 只有桌面底栏用 Tabbar.widget（扩展的改写入口）；其余页内页签（侧栏、列表分页、字体页等）一律用它，
+--- 图标与文字才不会被桌面皮肤覆盖。
+---@param opts table 同 Tabbar.widget
+---@return table
+function Tabbar.plain(opts)
+    return build(opts, opts.height or plainHeight())
+end
+
+--- 与 Tabbar.plain 配套的高度。
+---@return number 物理像素
+function Tabbar.plainHeight()
+    return plainHeight()
 end
 
 return Tabbar

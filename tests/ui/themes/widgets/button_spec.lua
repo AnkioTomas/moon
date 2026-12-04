@@ -123,6 +123,15 @@ Assert.eq(Kit.find(bar, function(w) return w.text == "book" end)[1].fgcolor, 0x8
 local icon_bar = Tabbar.widget{ width = 200, tabs = tabs, active = "shelf", show_labels = false }
 Assert.eq(Kit.find(icon_bar, function(w) return w.text == "home" end)[1].fgcolor, 0x88)
 Assert.eq(Kit.find(icon_bar, function(w) return w.text == "book" end)[1].fgcolor, accent)
+-- 扩展改写 Tabbar.widget / height 后，页内页签用的 plain 版本不受影响
+do
+    local widget, height = Tabbar.widget, Tabbar.height
+    Tabbar.widget = function() return { patched = true } end
+    Tabbar.height = function() return 999 end
+    Assert.is_nil(Tabbar.plain({ width = 200, tabs = tabs, active = "home" }).patched)
+    Assert.eq(Tabbar.plainHeight(), height())
+    Tabbar.widget, Tabbar.height = widget, height
+end
 bar = Tabbar.widget({ width = 200, tabs = tabs, active = "home", plain = true })
 Assert.eq(Kit.find(bar, function(w) return w.text == "book" end)[1].fgcolor, 0, "壁纸透底时保留黑色未选中图标")
 pager = Pager.widget({ width = 300, page = 1, pages = 2, dots = true })
