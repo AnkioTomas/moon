@@ -127,6 +127,21 @@ Assert.eq(DerivedNote.originOf(derived), origin)
 Assert.is_nil(DerivedNote.originOf(root .. "/reflow/other.epub"))
 Assert.is_nil(DerivedNote.originOf(origin))
 
+-- 第三方多副本声明：editions 按 file 精确匹配
+do
+    local dir = root .. "/third"
+    assert(Paths.ensureDir(dir))
+    local m = assert(io.open(dir .. "/meta.json", "wb"))
+    m:write(JSON.encode({ editions = {
+        { origin = origin, file = dir .. "/a.epub" },
+        { origin = "/books/b.epub", file = dir .. "/b.epub" },
+    } }))
+    m:close()
+    Assert.eq(DerivedNote.originOf(dir .. "/a.epub"), origin)
+    Assert.eq(DerivedNote.originOf(dir .. "/b.epub"), "/books/b.epub")
+    Assert.is_nil(DerivedNote.originOf(dir .. "/c.epub"))
+end
+
 -- 读衍生版：原书新划线搜进来；原书删掉的跟着删；原书改过的盖过来；衍生版刚删、还没回原书的不复活
 do
     snapshot = {

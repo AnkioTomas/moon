@@ -8,6 +8,8 @@ notes 表只存原书坐标：远端同步只认原书。衍生版和原书结�
   再由注解快照照常落库、推远端。只有 CREngine 原书能搜出 xpointer，PDF/DjVu 原书不收。
 
 衍生版的约定：文件同目录有 `meta.json` = `{ origin, file }` 且 file 就是它自己。
+第三方工具（不在本插件里登记目录）一目录多个副本时用 `{ editions = { { origin, file }, ... } }`，
+按 file 精确匹配；这类副本只获得身份（会话、进度），不参与划线收敛。
 目录名由各功能经 `note.derived_dirs` 登记（相对书的工作目录），收线只读这些目录的 meta.json。
 
 同一条划线在两边共用 KOReader 的 `datetime`。衍生版 sidecar 的 `book_note_linked`
@@ -54,7 +56,14 @@ end
 ---@return string|nil
 function DerivedNote.originOf(file)
     local meta = DerivedNote.readMeta(file:match("^(.*)/[^/]+$") or ".")
-    return meta and meta.file == file and meta.origin or nil
+    if not meta then return nil end
+    if meta.file == file then return meta.origin end
+    if type(meta.editions) == "table" then
+        for _idx, edition in ipairs(meta.editions) do
+            if type(edition) == "table" and edition.file == file then return edition.origin end
+        end
+    end
+    return nil
 end
 
 --- 已登记的衍生版目录里、由 origin 生成且文件还在的路径。
