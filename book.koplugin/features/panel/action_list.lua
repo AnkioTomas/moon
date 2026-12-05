@@ -159,6 +159,8 @@ local function create(scope, settings_key, order_fn)
                     scope = scope,
                     title = action.title,
                     icon = action.icon,
+                    category = action.category,
+                    hint = action.hint,
                     enabled = enabled[action_id] ~= nil,
                     position = enabled[action_id],
                     available = Registry.available(action, SETTINGS_CTX),

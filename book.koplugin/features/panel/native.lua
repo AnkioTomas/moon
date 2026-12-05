@@ -159,12 +159,17 @@ local function buildPanel(menu, W)
             panel.setEnabled(id, true)
             menu:updateItems(1)
         end,
-        on_add_plugin = function()
-            require("features.panel.plugin_actions").choose(mode, { ui = tab._book_ui }, function(id)
-                panel.setEnabled(id, true)
-                menu:updateItems(1)
-            end)
-        end,
+        plugin = {
+            rows = function()
+                return require("features.panel.plugin_actions").rows({ ui = tab._book_ui })
+            end,
+            on_pick = function(entry)
+                require("features.panel.plugin_actions").pick(mode, entry, function(id)
+                    panel.setEnabled(id, true)
+                    menu:updateItems(1)
+                end)
+            end,
+        },
         addable = function()
             local out = {}
             for _idx, option in ipairs(panel.options()) do

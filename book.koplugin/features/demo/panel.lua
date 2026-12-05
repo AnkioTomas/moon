@@ -15,6 +15,9 @@ quick_panel_reader_actions 的 id 保持用户原来的启用和排序；不在�
 - 多语言：`title` 必须经 gettext（`_()`），源字符串即简体中文；新文案同时加进
   `l10n/en.lua` 与 `l10n/zh_TW.lua`（tests/l10n/dicts_spec.lua 双向校验）；模块顶部 `require("l10n").apply()`
 - 二选一：`run(ctx)` 自己执行；或 `event` 广播 KOReader 事件名
+- 可选 `category`：「添加动作」窗口里的分组页签文字（feature 经 `_()`，第三方直接写文字，插件自己的动作一起写同一个名字即归一组，如「游戏」）；
+  不写默认 feature「功能」、第三方「扩展」。原生插件入口固定在「其他」页，不混进各组
+- 可选 `hint`：该动作在「添加动作」窗口里的一行说明（经 `_()`）
 - 可选：`available(ctx)` 是否显示。设置页调用时 `ctx.ui` 为 nil，要能勾选就返回 true；
   `active(ctx)` 是否高亮；`active_icon` 高亮时的图标；`keep_open` 点完不关面板（随后刷新）；
   `refresh_delay` keep_open 时延迟几秒再刷新（状态要等设备回填，如 Wi-Fi）

@@ -40,40 +40,72 @@ local shield = overlay[2]
 Assert.is_true(shield:onPanelEditShieldSwipe(nil, { direction = "west" }))
 Assert.is_false(shield:onPanelEditShieldSwipe(nil, { direction = "northeast" }))
 
--- 仅一项时不可停用、不可移动：按钮灰显，点按不回调
-local lone_called = false
+-- 仅一项时仍可停用，不可移动
+local lone_moved, lone_disabled = false, false
 local lone = Edit.wrap({ id = "wifi" }, {
     id = "wifi", width = 80, height = 64, index = 1, count = 1,
 }, {
-    on_move = function() lone_called = true end,
-    on_disable = function() lone_called = true end,
+    on_move = function() lone_moved = true end,
+    on_disable = function() lone_disabled = true end,
 })
 for _, b in ipairs(Kit.buttons(lone[3])) do
-    Assert.is_true(b.enabled == false)
     b:onTapThemeButton()
 end
-Assert.is_true(lone_called == false)
+Assert.is_true(lone_moved == false)
+Assert.is_true(lone_disabled)
 
+-- 单分组 / 无分组：居中列表。
 local picked
 Edit.showAddDialog({ { id = "wifi", title = "WiFi" } }, function(id) picked = id end)
-local sheet = Themed.last("sheet")
-Assert.is_true(sheet.shown)
-Assert.eq(sheet.title, "添加动作")
-Assert.eq(sheet.items[1].text, "WiFi")
-sheet.items[1].callback()
+local list = Themed.last("list")
+Assert.is_true(list.shown)
+Assert.eq(list.title, "添加动作")
+Assert.is_true(list.centered)
+Assert.is_nil(list.tabs)
+Assert.eq(list.items[1].text, "WiFi")
+list.on_select(list.items[1].value)
 Assert.eq(picked, "wifi")
-Assert.eq(sheet.items[#sheet.items].text, "关闭")
 
 Edit.showAddDialog({}, function() end)
-sheet = Themed.last("sheet")
-Assert.eq(sheet.items[1].text, "没有可添加的动作")
-Assert.is_true(sheet.items[1].enabled == false)
+list = Themed.last("list")
+Assert.eq(list.items[1].text, "没有可添加的动作")
+Assert.is_true(list.items[1].enabled == false)
 
-local plugin_picked = false
-Edit.showAddDialog({}, function() end, function() plugin_picked = true end)
-sheet = Themed.last("sheet")
-Assert.eq(sheet.items[2].text, "添加插件入口")
-sheet.items[2].callback()
-Assert.is_true(plugin_picked)
+local plugin_picked
+local only_plugin = {
+    rows = function() return { { text = "第三方动作", value = "entry-1" } } end,
+    on_pick = function(entry) plugin_picked = entry end,
+}
+Edit.showAddDialog({}, function() end, only_plugin)
+list = Themed.last("list")
+Assert.eq(list.items[1].text, "第三方动作")
+list.on_select(list.items[1].value, list.items[1])
+Assert.eq(plugin_picked, "entry-1")
+
+-- 多个分组：带页签的列表；插件入口单开「其他」页，不混进各组。
+do
+    local got, plugin = nil, nil
+    Edit.showAddDialog({
+        { id = "wifi", title = "WiFi", category = "系统" },
+        { id = "xray", title = "X-Ray", category = "标注", hint = "查看人物" },
+    }, function(id) got = id end, {
+        rows = function() return { { text = "第三方动作", value = "entry-2" } } end,
+        on_pick = function(entry) plugin = entry end,
+    })
+    local list = Themed.last("list")
+    Assert.eq(#list.tabs.tabs, 4)
+    Assert.eq(list.tabs.tabs[1].id, "all")
+    Assert.len(list.items, 2)
+    local rows = list.tabs.on_tab("标注")
+    Assert.len(rows, 1)
+    Assert.eq(rows[1].subtitle, "查看人物")
+    list.on_select(rows[1].value)
+    Assert.eq(got, "xray")
+    local other = list.tabs.on_tab(list.tabs.tabs[4].id)
+    Assert.eq(other[1].text, "第三方动作")
+    list.on_select(other[1].value, other[1])
+    Assert.eq(plugin, "entry-2")
+    Assert.eq(got, "xray", "插件入口不走 on_pick")
+end
 
 return true

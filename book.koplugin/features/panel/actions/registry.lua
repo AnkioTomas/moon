@@ -7,6 +7,8 @@
 
 require("l10n").apply()
 
+local _ = require("gettext")
+
 ---@class BookQuickPanelRegistry
 ---@field get fun(id: string): BookQuickPanelAction|nil
 ---@field desktopOrder fun(): string[]
@@ -42,6 +44,8 @@ local loaded = false
 ---@field id string
 ---@field title string
 ---@field icon string
+---@field category string|nil 添加动作窗口里的分组页签文字；不写按来源归：内置「系统」、feature「功能」、第三方「扩展」
+---@field hint string|nil 「添加动作」窗口里的一行说明
 ---@field active_icon string|nil
 ---@field fixed boolean|nil
 ---@field scope "desktop"|"reader"
@@ -79,6 +83,7 @@ local function featureActions()
             if not action.run and not action.event then
                 error("feature " .. name .. " panel: action needs run or event")
             end
+            action.category = action.category or _("功能")
             out[#out + 1] = action
         end
     end
@@ -111,6 +116,7 @@ local function externalActions()
                 local action = {}
                 for key, value in pairs(raw) do action[key] = value end
                 action.id = id
+                action.category = action.category or _("扩展")
                 action.run = External.wrap(label, raw.run)
                 action.hold = External.wrap(label, raw.hold)
                 action.available = External.wrap(label, raw.available)
@@ -129,9 +135,11 @@ local function ensureLoaded()
     local builtin_map = {}
     for _idx, id in ipairs(DESKTOP_ORDER) do
         builtin_map[id] = require("features.panel.actions.desktop." .. id)
+        builtin_map[id].category = builtin_map[id].category or _("系统")
     end
     for _idx, id in ipairs(READER_ORDER) do
         builtin_map[id] = require("features.panel.actions.reader." .. id)
+        builtin_map[id].category = builtin_map[id].category or _("系统")
     end
     local extra_map, desk, read = {}, {}, {}
     for _idx, action in ipairs(featureActions()) do

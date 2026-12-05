@@ -20,7 +20,6 @@ local OverlapGroup = require("ui/widget/overlapgroup")
 local Box = require("ui.themes.widgets.box")
 local Button = require("ui.themes.widgets.button")
 local Mask = require("ui.themes.widgets.mask")
-local Sheet = require("ui.themes.widgets.sheet")
 local Theme = require("ui.themes")
 local _ = require("gettext")
 
@@ -38,10 +37,16 @@ local _ = require("gettext")
 ---@class BookQuickPanelEditAddOption
 ---@field id string 动作标识
 ---@field title string 展示标题
+---@field category string|nil 分组页签文字
+---@field hint string|nil 一行说明
+
+---@class BookQuickPanelEditPlugin 「其他」页签：原生插件入口
+---@field rows fun(): table[] 入口行（value = 入口）
+---@field on_pick fun(entry: table) 选中入口
 
 ---@class BookQuickPanelEditOverlay
 ---@field wrap fun(widget: table, meta: BookQuickPanelEditMeta, handlers: BookQuickPanelEditHandlers): table
----@field showAddDialog fun(options: BookQuickPanelEditAddOption[], on_pick: fun(id: string), on_plugin: (fun())|nil): nil
+---@field showAddDialog fun(options: BookQuickPanelEditAddOption[], on_pick: fun(id: string), plugin: BookQuickPanelEditPlugin|nil): nil
 local Edit = {}
 
 --- 在命中范围内吞掉点按 / 长按 / 滑动 / 拖动，不让底层动作收到。
@@ -91,7 +96,7 @@ function Edit.wrap(widget, meta, handlers)
             width = size, height = size, callback = on_tap,
         }
     end
-    add("delete", meta.count > 1, function() handlers.on_disable(meta.id) end)
+    add("delete", true, function() handlers.on_disable(meta.id) end)
     add("chevron_left", can_prev, function() handlers.on_move(meta.id, -1) end)
     add("chevron_right", can_next, function() handlers.on_move(meta.id, 1) end)
     local bar = Box:new{ style = t.raised, padding = pad, row }
@@ -128,25 +133,55 @@ function Edit.wrap(widget, meta, handlers)
     return overlay
 end
 
---- 从未启用动作里挑选要添加的项。
+local PLUGIN_TAB = "\0plugin"
+
+--- 从未启用动作里挑选要添加的项，同首页「添加组件」：按分组出页签；
+--- 原生插件入口不混进各组，直接展开在「其他」页签。只有一个页签时是居中列表。
 ---@param options BookQuickPanelEditAddOption[] 可添加的动作选项
 ---@param on_pick fun(id: string) 选中后的回调
----@param on_plugin fun()|nil
-function Edit.showAddDialog(options, on_pick, on_plugin)
-    local items = {}
+---@param plugin BookQuickPanelEditPlugin|nil
+function Edit.showAddDialog(options, on_pick, plugin)
+    local tabs, seen = {}, {}
     for _idx, option in ipairs(options) do
-        local id = option.id
-        items[#items + 1] = { text = option.title, callback = function() on_pick(id) end }
+        local cat = option.category
+        if cat and cat ~= "" and not seen[cat] then
+            seen[cat] = true
+            tabs[#tabs + 1] = { id = cat, text = cat }
+        end
     end
-    if #items == 0 then
-        items[1] = { text = _("没有可添加的动作"), enabled = false }
+    if plugin then tabs[#tabs + 1] = { id = PLUGIN_TAB, text = _("其他") } end
+    local function rowsFor(cat)
+        if cat == PLUGIN_TAB then
+            local rows = plugin.rows()
+            for _idx, row in ipairs(rows) do row.plugin = true end
+            if #rows == 0 then rows[1] = { text = _("没有可添加的插件入口"), enabled = false } end
+            return rows
+        end
+        local rows = {}
+        for _idx, option in ipairs(options) do
+            if cat == "all" or option.category == cat then
+                rows[#rows + 1] = { text = option.title, subtitle = option.hint, icon = option.icon, value = option.id }
+            end
+        end
+        return rows
     end
-    if on_plugin then
-        items[#items + 1] = { text = _("添加插件入口"), icon = "extension", callback = on_plugin }
+    local function on_select(value, item)
+        if plugin and item and item.plugin then plugin.on_pick(value) else on_pick(value) end
     end
-    items[#items + 1] = { separator = true }
-    items[#items + 1] = { text = _("关闭") }
-    Sheet:new{ title = _("添加动作"), items = items }:show()
+    local List = require("ui.themes.widgets.list")
+    if #tabs < 2 then
+        local items = rowsFor(tabs[1] and tabs[1].id or "all")
+        if #items == 0 then items[1] = { text = _("没有可添加的动作"), enabled = false } end
+        List:new{ title = _("添加动作"), centered = true, items = items, on_select = on_select }:show()
+        return
+    end
+    table.insert(tabs, 1, { id = "all", text = _("全部") })
+    List:new{
+        title = _("添加动作"),
+        items = rowsFor("all"),
+        tabs = { place = "top", tabs = tabs, active = "all", on_tab = rowsFor },
+        on_select = on_select,
+    }:show()
 end
 
 ---@type BookQuickPanelEditOverlay

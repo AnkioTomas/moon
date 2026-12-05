@@ -63,40 +63,54 @@ function Actions.order(scope)
     return out
 end
 
---- 选入口后再选图标；取消任一步都不改配置。
----@param scope "desktop"|"reader"
+--- 当前 UI 上可固定进面板的原生插件入口，行格式同主题 List。
 ---@param ctx BookQuickPanelContext|nil
----@param on_add fun(id: string)
-function Actions.choose(scope, ctx, on_add)
+---@return table[]
+function Actions.rows(ctx)
     local owner = plugin(ctx)
-    local items = {}
+    local rows = {}
     if owner then
         for _idx, entry in ipairs(Menu.entries(owner)) do
-            items[#items + 1] = {
-                text = entry.text, value = entry,
+            rows[#rows + 1] = {
+                text = entry.text, value = entry, icon = "extension",
                 enabled = entry.item.enabled ~= false and (not entry.item.enabled_func or entry.item.enabled_func()),
             }
         end
     end
+    return rows
+end
+
+--- 选定入口后再选图标；取消不改配置。
+---@param scope "desktop"|"reader"
+---@param entry BookExtensionEntry
+---@param on_add fun(id: string)
+function Actions.pick(scope, entry, on_add)
+    local id = "plugin:" .. scope .. ":" .. entry.id
+    local saved = Settings.get("features.panel").quick_panel_plugins or {}
+    require("ui.themes.widgets.icon_picker"):new{
+        title = entry.text, current = saved[id] and saved[id].icon or "extension",
+        on_select = function(icon)
+            local settings = Settings.get("features.panel")
+            settings.quick_panel_plugins = settings.quick_panel_plugins or {}
+            settings.quick_panel_plugins[id] = {
+                entry = entry.id, text = entry.text, icon = icon, scope = scope,
+            }
+            Settings.save("features.panel")
+            on_add(id)
+        end,
+    }:show()
+end
+
+--- 设置页用：列出入口再选图标。
+---@param scope "desktop"|"reader"
+---@param ctx BookQuickPanelContext|nil
+---@param on_add fun(id: string)
+function Actions.choose(scope, ctx, on_add)
+    local items = Actions.rows(ctx)
     if #items == 0 then items[1] = { text = _("没有可添加的插件入口"), enabled = false } end
     require("ui.themes.widgets.list"):new{
         title = _("添加插件入口"), centered = true, items = items,
-        on_select = function(entry)
-            local id = "plugin:" .. scope .. ":" .. entry.id
-            local saved = Settings.get("features.panel").quick_panel_plugins or {}
-            require("ui.themes.widgets.icon_picker"):new{
-                title = entry.text, current = saved[id] and saved[id].icon or "extension",
-                on_select = function(icon)
-                    local settings = Settings.get("features.panel")
-                    settings.quick_panel_plugins = settings.quick_panel_plugins or {}
-                    settings.quick_panel_plugins[id] = {
-                        entry = entry.id, text = entry.text, icon = icon, scope = scope,
-                    }
-                    Settings.save("features.panel")
-                    on_add(id)
-                end,
-            }:show()
-        end,
+        on_select = function(entry) Actions.pick(scope, entry, on_add) end,
     }:show()
 end
 

@@ -170,7 +170,7 @@ Assert.eq(swaps[2], "rotate>suspend")
 Body:new{
     width = 300, editing = true, actions = {},
     addable = function() return {} end,
-    on_add_plugin = function() end,
+    plugin = { rows = function() return {} end, on_pick = function() end },
 }
 Assert.eq(adds, 2, "内置动作都启用后仍能添加插件入口")
 
