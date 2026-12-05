@@ -9,8 +9,8 @@
 
 阅读页（reader，默认关）：crengine 把正文整屏铺满不透明，垫在下面看不见，所以改用它自带的
 平铺背景图接口：按屏幕尺寸渲染成 PNG 交给 `document:setBackgroundImage`，正文直接画在图上。
-夜间这张图按原样进排版引擎（灰度不走它的反色）。不透明白底会盖住已经反成浅色的正文，
-所以夜间先压暗再写 PNG。
+夜间按屏幕状态压暗后写 PNG；不保持图片原色时预先补偿整屏反色，
+避免白天壁纸盖住已经变成浅色的正文。
 只有 crengine 文档（EPUB / TXT / HTML 等）有这个接口，PDF / 漫画不生效；打开书时设置，开着书改设置会立即重铺。
 两件与刷新相关的事：
 1. `setBackgroundImage` 把整屏背景计入 drawn-images；KOReader 用 coverage≥7.5% 判「图片页」
@@ -23,7 +23,7 @@
 位图按「路径 + 尺寸 + 铺法 + 透明度」留最近两张。只留一张时，两个作用面来回切会把刚解好的
 扔掉再解一整屏，切页就卡一下。改设置经 invalidate 丢掉。
 白天跟画布走，彩屏保留颜色。夜间彩屏压成灰度：整屏 RGB32 再叠反色太贵，
-阅读页的灰度图排版引擎也不会再反一次。
+阅读页另按文档的图片反色设置补偿。
 背景不透明的图在夜间再压暗（大约留两成亮度），白底不再铺满屏幕；带透明通道的图保持原亮度。
 贴图只把缓存的 inverse 标成和画布一样，像素不再翻成底片，之后走 C。
 这张图已经在缓存里时，不再铺页面底色：紧接着就被整屏盖住，夜间那一屏是白画。
@@ -370,9 +370,8 @@ local function decodeSurface(path, w, h, bpp, contain, opacity, dim, keepColors)
             height = h,
             scale_factor = (contain and math.min or math.max)(w / iw, h / ih),
             alpha = true,
-            -- 夜间反色由本模块决定。这里再反一次，白底会原样铺回屏幕。
-            -- 阅读页壁纸交给 crengine 原样显示，夜间不会再被反色，图本身不能先反，否则成了底片。
-            original_in_nightmode = keepColors == true,
+            -- 离屏合成不跟随屏幕反色；夜间亮度在下面统一处理。
+            original_in_nightmode = false,
         }
         bb = Blitbuffer.new(w, h, bufferType(bpp, dim)) --[[@as BlitBuffer]]
         bb:fill(dim and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE)
@@ -708,7 +707,7 @@ function M.ignoreReaderBackgroundStats(document)
 end
 
 --- 阅读页壁纸：首帧后再解码写 PNG，交给 crengine 平铺（不挡开书）。
---- 同一张图 / 尺寸 / 铺法 / 透明度本进程只写一次。
+--- 同一张图 / 尺寸 / 铺法 / 透明度 / 昼夜与图片反色设置相同时复用。
 --- 这本书已经挂上同一张就不再 setBackgroundImage：那会清掉 crengine 的缩放缓存，下一页重画整屏。
 ---@param plugin BookPlugin
 function M.onReaderReady(plugin)
@@ -732,9 +731,11 @@ function M.onReaderReady(plugin)
         return
     end
     local contain, opacity = M.contain("reader"), M.opacity("reader")
-    local dim = Night.on()
+    local dim = Screen.night_mode == true
+    local invert = dim and document._nightmode_images == false
     local key = table.concat({
-        path, w, h, contain and "contain" or "cover", opacity, dim and "night3" or "day",
+        path, w, h, contain and "contain" or "cover", opacity,
+        dim and "night" or "day", tostring(invert),
     }, "|")
     Paths.ensureCacheRoot()
     local file = Paths.cacheDir() .. "/wallpaper_reader.png"
@@ -751,11 +752,13 @@ function M.onReaderReady(plugin)
     require("ui/uimanager"):nextTick(require("ui.guard").wrap("wallpaper.reader", function()
         if queued_rev ~= revision then return end
         if ui.document ~= document then return end
-        if (Night.on()) ~= dim then return end
+        if (Screen.night_mode == true) ~= dim then return end
         local screen_bb = Screen.bb
         local bpp = screen_bb and screen_bb.getType and screen_bb:getType() or nil
         local img = decodeSurface(path, w, h, bpp, contain, opacity, dim, true)
         if not img then return end
+        -- 不保留图片原色时，引擎不会替背景抵消整屏反色，写盘前先补偿一次。
+        if invert then img:invertRect(0, 0, w, h) end
         img:writePNG(file)
         img:free()
         reader_key = key
