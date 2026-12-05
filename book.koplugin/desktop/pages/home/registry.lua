@@ -26,7 +26,7 @@ local logger = require("utils.log")
 local M = {}
 
 local COMPONENT_MODULES = {
-    "clock", "weather", "clock_weather", "weather_forecast", "stats", "tiles", "heatmap", "hitokoto", "excerpt",
+    "clock", "weather", "clock_weather", "weather_forecast", "stats", "tiles", "heatmap", "calendar", "calendar_day", "hitokoto", "excerpt",
     "history", "news",
     "recent_hero", "recent_list", "recent_cards", "random", "shelf",
 }

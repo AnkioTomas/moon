@@ -44,6 +44,7 @@ function M.daily(ctx, start_ts, end_ts)
         if memo.scope_key ~= key then
             memo.scope_key = key
             memo.daily = nil
+            memo.day_books = nil
             memo.finished_year = nil
             memo.finished_year_for = nil
         end
@@ -65,6 +66,27 @@ function M.daily(ctx, start_ts, end_ts)
         end
     end
     return out, scope
+end
+
+--- 每天读过的书：ymd → 行数组（时长降序，行含 source_id / stable_id / seconds / max_page / max_total_pages）。
+---@param ctx table
+---@return table<string, table[]>
+function M.dayBooks(ctx)
+    local scope = M.scope(ctx)
+    if not scope then return {} end
+    local memo = ctx.stats_memo
+    if memo and memo.day_books and memo.scope_key == scopeKey(scope) then return memo.day_books end
+    local by_day = {}
+    for _idx, row in ipairs(StatsDB.dailyBooksBySource(scope)) do
+        local list = by_day[row.ymd]
+        if not list then list = {} by_day[row.ymd] = list end
+        list[#list + 1] = row
+    end
+    if memo then
+        memo.scope_key = scopeKey(scope)
+        memo.day_books = by_day
+    end
+    return by_day
 end
 
 --- 三卡汇总：复用同一份日表，禁止 summary + daily 双扫。

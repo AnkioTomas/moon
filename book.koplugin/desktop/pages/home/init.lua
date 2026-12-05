@@ -42,6 +42,7 @@ local _ = require("gettext")
 ---@field active boolean 首页 Tab 处于前台
 ---@field shelf_memo table 本轮组装共用的最近书架读取结果（Base.readShelf），shelf_changed 作废
 ---@field stats_memo table 本轮组装共用的阅读统计日表（stats_data），stats_changed 作废
+---@field calendar_pick { ym: string, ymd: string } 阅读月历选中的月份与日期，月历和「当日阅读」共用；跨整页重建保留
 ---@field focus string|nil 下次组装时优先显示含该组件的页，用完即清
 local Home = {}
 Home.__index = Home
@@ -56,6 +57,7 @@ function Home:new(opts)
     opts.active = false
     opts.shelf_memo = {}
     opts.stats_memo = {}
+    opts.calendar_pick = { ym = os.date("%Y-%m"), ymd = os.date("%Y-%m-%d") }
     return setmetatable(opts, self)
 end
 
@@ -507,7 +509,7 @@ function Home:onEvent(event, payload)
     -- 组件 ctx 仍引用同一张 memo：清字段再广播，同页多组件只重读一次。
     if event == "stats_changed" then
         local memo = self.stats_memo
-        memo.scope_key, memo.daily = nil, nil
+        memo.scope_key, memo.daily, memo.day_books = nil, nil, nil
         memo.finished_year, memo.finished_year_for = nil, nil
     end
     broadcast(self, "onEvent", event, payload)

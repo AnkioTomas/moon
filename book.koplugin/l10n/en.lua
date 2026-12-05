@@ -2929,4 +2929,11 @@ return {
     ["解散这个并排组合？"] = "Dissolve this group?",
     ["选择要并排的组件"] = "Choose components to place side by side",
     ["首页、图书馆、订阅、书城、统计"] = "Home, Library, Subscriptions, Store, Statistics",
+    ["上月"] = "Prev",
+    ["下月"] = "Next",
+    ["另有 %1 本"] = "%1 more",
+    ["当日阅读"] = "Day's reading",
+    ["按月看每天读了多久，点一天看读了哪些书"] = "Monthly calendar of reading time; tap a day for its books",
+    ["阅读月历"] = "Reading calendar",
+    ["阅读月历选中的那天读了哪些书"] = "Books read on the day picked in the reading calendar",
 }
