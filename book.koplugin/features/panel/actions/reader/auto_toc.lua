@@ -8,6 +8,7 @@ local _ = require("gettext")
 return {
     id = "auto_toc",
     title = _("自动补目录"),
+    hint = _("给没有目录的书自动生成目录"),
     icon = "list_alt_add",
     scope = "reader",
     --- 整书滚动文档且有自定义目录模块时显示；设置页（无 ui）总能勾选。

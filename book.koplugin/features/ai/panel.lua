@@ -21,6 +21,8 @@ function Panel.actions()
         {
             id = "ai_recap",
             title = _("回顾前文"),
+            category = _("AI"),
+            hint = _("AI 概括读到这里之前的剧情，隔久了接着读"),
             icon = "history",
             scope = "reader",
             available = configured,
@@ -34,6 +36,8 @@ function Panel.actions()
         {
             id = "ai_report",
             title = _("读书报告"),
+            category = _("AI"),
+            hint = _("AI 根据阅读与笔记，生成这本书的读书报告"),
             icon = "description",
             scope = "reader",
             available = configured,
@@ -45,6 +49,8 @@ function Panel.actions()
         {
             id = "ai_ask",
             title = _("问书"),
+            category = _("AI"),
+            hint = _("就这本书的内容向 AI 提问"),
             icon = "contact_support",
             scope = "reader",
             available = configured,

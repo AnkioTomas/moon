@@ -8,6 +8,7 @@ local _ = require("gettext")
 return {
     id = "highlights",
     title = _("高亮与笔记"),
+    hint = _("查看本书的高亮与笔记"),
     icon = "format_ink_highlighter",
     scope = "reader",
     --- 当前文档有书签/高亮面板入口时显示。

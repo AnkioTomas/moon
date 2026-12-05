@@ -27,6 +27,7 @@ end
 return {
     id = "toc",
     title = _("目录"),
+    hint = _("打开目录，跳转到指定章节"),
     icon = "menu_book",
     scope = "reader",
     --- Book 会话目录或 KOReader 原生目录存在时显示。

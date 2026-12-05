@@ -15,6 +15,7 @@ end
 return {
     id = "bookorbit",
     title = _("同步到 BookOrbit"),
+    hint = _("把阅读进度和笔记同步到 BookOrbit"),
     icon = "sync",
     scope = "reader",
     available = function(ctx)

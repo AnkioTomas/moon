@@ -22,6 +22,7 @@ local DELAY, TOAST = 3, 2
 return {
     id = "screenshot",
     title = _("截屏"),
+    hint = _("截取当前屏幕"),
     icon = "photo_camera",
     scope = "desktop",
     --- 面板已在 executeAction 里关闭；此处等重绘完成再截屏。

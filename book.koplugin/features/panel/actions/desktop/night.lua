@@ -8,6 +8,7 @@ local _ = require("gettext")
 return {
     id = "night",
     title = _("夜间模式"),
+    hint = _("切换夜间（反色）显示"),
     icon = "dark_mode",
     scope = "desktop",
     event = "ToggleNightMode",

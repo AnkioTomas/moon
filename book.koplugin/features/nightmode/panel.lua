@@ -18,6 +18,8 @@ function Panel.actions()
         {
             id = "autolight",
             title = _("自动亮度"),
+            category = _("显示"),
+            hint = _("根据时间或天气自动调整前光亮度"),
             icon = "brightness_auto",
             scope = "desktop",
             keep_open = true,

@@ -9,6 +9,7 @@ local _ = require("gettext")
 return {
     id = "frontlight",
     title = _("前光开关"),
+    hint = _("开关前光"),
     icon = "light_mode",
     scope = "desktop",
     event = "ToggleFrontlight",

@@ -8,6 +8,7 @@ local _ = require("gettext")
 return {
     id = "settings",
     title = _("阅读设置"),
+    hint = _("打开阅读设置：字体、版面、亮度等"),
     icon = "settings",
     scope = "reader",
     ---@param ctx BookQuickPanelContext|nil

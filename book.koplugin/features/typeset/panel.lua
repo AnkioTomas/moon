@@ -17,6 +17,8 @@ function Panel.actions()
         {
             id = "typeset",
             title = _("排版"),
+            category = _("排版"),
+            hint = _("混搭段落、行距、边距等样式，长按切换预设"),
             icon = "format_line_spacing",
             scope = "reader",
             keep_open = true,

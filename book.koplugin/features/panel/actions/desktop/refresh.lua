@@ -8,6 +8,7 @@ local _ = require("gettext")
 return {
     id = "refresh",
     title = _("全屏刷新"),
+    hint = _("整屏刷新，清除墨水屏残影"),
     icon = "autorenew",
     scope = "desktop",
     event = "FullRefresh",

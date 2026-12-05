@@ -12,6 +12,8 @@ function Panel.actions()
     return {{
         id = "bilingual",
         title = _("翻译"),
+        category = _("排版"),
+        hint = _("生成整本双语对照版，译文插在原文之后"),
         icon = "translate",
         scope = "reader",
         ---@param ctx BookQuickPanelContext|nil

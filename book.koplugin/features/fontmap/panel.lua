@@ -8,7 +8,7 @@ local Panel = {}
 
 function Panel.actions()
     return { {
-        id = "fontmap", title = _("书内字体映射"), icon = "font_download", scope = "reader",
+        id = "fontmap", title = _("书内字体映射"), category = _("排版"), hint = _("把书里指定的字体替换成本机已有的字体"), icon = "font_download", scope = "reader",
         available = function(ctx)
             local FontMap = require("features.fontmap")
             return require("utils.settings").get("features.fontmap").enabled and FontMap.supported()

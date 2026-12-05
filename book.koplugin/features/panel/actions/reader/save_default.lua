@@ -8,6 +8,7 @@ local _ = require("gettext")
 return {
     id = "save_default",
     title = _("保存为默认配置"),
+    hint = _("把当前排版设置存为新书的默认值"),
     icon = "save",
     scope = "reader",
     ---@param ctx BookQuickPanelContext|nil

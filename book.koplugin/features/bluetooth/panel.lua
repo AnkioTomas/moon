@@ -21,6 +21,8 @@ function Panel.actions()
         {
             id = "bluetooth",
             title = _("蓝牙"),
+            category = _("连接"),
+            hint = _("开关蓝牙，用于连接翻页器等设备"),
             icon = "bluetooth_disabled",
             active_icon = "bluetooth",
             scope = "desktop",
@@ -48,6 +50,8 @@ function Panel.actions()
         {
             id = "bluetooth_devices",
             title = _("蓝牙设备"),
+            category = _("连接"),
+            hint = _("扫描、配对并连接蓝牙设备"),
             icon = "settings_bluetooth",
             scope = "desktop",
             available = installed,

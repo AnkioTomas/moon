@@ -34,6 +34,7 @@ end
 return {
     id = "font",
     title = _("阅读字体"),
+    hint = _("切换阅读字体"),
     icon = "text_fields",
     scope = "reader",
     pickerOpts = pickerOpts,

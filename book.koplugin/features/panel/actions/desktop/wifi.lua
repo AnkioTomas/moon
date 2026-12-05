@@ -31,6 +31,7 @@ end
 return {
     id = "wifi",
     title = _("Wi-Fi"),
+    hint = _("开关 Wi-Fi"),
     icon = "wifi",
     scope = "desktop",
     event = "ToggleWifi",

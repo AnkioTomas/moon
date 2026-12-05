@@ -15,6 +15,7 @@ end
 return {
     id = "pull_progress",
     title = _("拉取进度"),
+    hint = _("从云端拉取阅读进度"),
     icon = "cloud_download",
     scope = "reader",
     --- 属主源能拉进度才可用；设置页（无 ui）总能勾选。

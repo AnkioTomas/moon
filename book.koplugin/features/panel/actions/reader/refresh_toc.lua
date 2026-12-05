@@ -8,6 +8,7 @@ local _ = require("gettext")
 return {
     id = "refresh_toc",
     title = _("刷新目录"),
+    hint = _("重新拉取这本书的目录"),
     icon = "autorenew",
     scope = "reader",
     --- 连续章节阅读才有；设置页（无 ui）总能勾选。

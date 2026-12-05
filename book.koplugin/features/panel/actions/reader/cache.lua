@@ -29,6 +29,7 @@ end
 return {
     id = "cache",
     title = _("缓存"),
+    hint = _("选择章节范围，缓存到本地离线读"),
     icon = "download",
     scope = "reader",
     --- 章节源支持缓存才可用；设置页（无 ui）总能勾选。

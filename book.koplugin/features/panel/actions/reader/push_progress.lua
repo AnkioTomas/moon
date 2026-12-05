@@ -15,6 +15,7 @@ end
 return {
     id = "push_progress",
     title = _("推送进度"),
+    hint = _("把本地阅读进度推到云端"),
     icon = "cloud_upload",
     scope = "reader",
     --- 属主源能上报进度才可用；设置页（无 ui）总能勾选。

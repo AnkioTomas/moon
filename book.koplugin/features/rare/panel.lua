@@ -43,6 +43,8 @@ function Panel.actions()
         {
             id = "rare_ruby",
             title = _("生僻字注音"),
+            category = _("标注"),
+            hint = _("在生僻字上方标注拼音，长按选标注范围"),
             icon = "translate",
             scope = "reader",
             keep_open = true,
@@ -59,6 +61,8 @@ function Panel.actions()
         {
             id = "rare_wordwise",
             title = _("WordWise 释义"),
+            category = _("标注"),
+            hint = _("在难词上方标注简短释义，长按选标注范围"),
             icon = "menu_book",
             scope = "reader",
             keep_open = true,

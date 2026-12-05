@@ -8,6 +8,7 @@ local _ = require("gettext")
 return {
     id = "reload_chapter",
     title = _("重新下载本章"),
+    hint = _("重新下载当前章节，修复缺字或乱码"),
     icon = "refresh",
     scope = "reader",
     --- 连续章节阅读才有；设置页（无 ui）总能勾选。

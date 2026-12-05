@@ -80,6 +80,7 @@ end
 return {
     id = "power",
     title = _("电源"),
+    hint = _("退出月读、退出或重启 KOReader、重启设备"),
     icon = "power",
     scope = "desktop",
     run = function(ctx) show(ctx) end,

@@ -10,6 +10,7 @@ local has_sensor = Device:hasGSensor()
 return {
     id = "rotate",
     title = _("旋转屏幕"),
+    hint = _("切换屏幕方向与自动旋转"),
     icon = "screen_rotation_alt",
     scope = "desktop",
     event = "IterateRotation",

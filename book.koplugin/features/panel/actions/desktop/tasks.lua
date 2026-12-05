@@ -8,6 +8,7 @@ local _ = require("gettext")
 return {
     id = "tasks",
     title = _("后台任务"),
+    hint = _("查看缓存、下载等后台任务进度"),
     icon = "download",
     scope = "desktop",
     --- 有未结束任务时高亮，点开前先有个信号。

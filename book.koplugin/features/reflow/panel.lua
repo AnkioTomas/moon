@@ -12,6 +12,8 @@ function Panel.actions()
     return {{
         id = "reflow",
         title = _("优化排版"),
+        category = _("排版"),
+        hint = _("把整本书转成 EPUB 重新排版，原书保留"),
         icon = "auto_fix_high",
         scope = "reader",
         ---@param ctx BookQuickPanelContext|nil

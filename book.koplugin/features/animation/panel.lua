@@ -16,6 +16,8 @@ function Panel.actions()
         {
             id = "page_turn",
             title = _("翻页动画"),
+            category = _("显示"),
+            hint = _("选择翻页时的过渡效果"),
             icon = "animation",
             scope = "reader",
             --- 阅读页只在翻页动画开启时显示；设置页（无 ui）始终可配置。

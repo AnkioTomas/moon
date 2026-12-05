@@ -22,6 +22,8 @@ function Panel.actions()
         {
             id = "xray",
             title = _("X-Ray"),
+            category = _("标注"),
+            hint = _("查看本书的人物与地点及其出场位置"),
             icon = "person_search",
             scope = "reader",
             available = enabled,
@@ -33,6 +35,8 @@ function Panel.actions()
         {
             id = "xray_marks",
             title = _("X-Ray 标记"),
+            category = _("标注"),
+            hint = _("在正文里标出人物与地点"),
             icon = "format_underlined",
             scope = "reader",
             available = enabled,
@@ -49,6 +53,8 @@ function Panel.actions()
         {
             id = "xray_refresh",
             title = _("刷新 X-Ray"),
+            category = _("标注"),
+            hint = _("重新分析本书的人物与地点"),
             icon = "sync",
             scope = "reader",
             available = enabled,

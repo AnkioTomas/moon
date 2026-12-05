@@ -10,6 +10,7 @@ local _ = require("gettext")
 return {
     id = "bookmark",
     title = _("书签"),
+    hint = _("查看和管理书签"),
     icon = "bookmark",
     active_icon = "bookmark_added",
     scope = "reader",

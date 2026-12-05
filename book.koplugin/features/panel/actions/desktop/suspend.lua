@@ -9,6 +9,7 @@ local _ = require("gettext")
 return {
     id = "suspend",
     title = _("休眠"),
+    hint = _("立即让设备休眠"),
     icon = "mode_standby",
     scope = "desktop",
     event = "RequestSuspend",

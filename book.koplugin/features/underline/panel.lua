@@ -16,6 +16,8 @@ function Panel.actions()
         {
             id = "underline",
             title = _("正文横线"),
+            category = _("显示"),
+            hint = _("在每行文字下画横线，辅助阅读"),
             icon = "format_underlined",
             scope = "reader",
             keep_open = true,
