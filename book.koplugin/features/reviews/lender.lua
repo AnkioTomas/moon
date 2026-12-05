@@ -1,6 +1,6 @@
 --[[--
 借段评的来源：本地书和不带段评的章会话书，借某个书源的段评。来源由外部书源经 `reader.paragraph_lender` 挂点登记，
-可以登记多个；没人登记就没有关联功能。关联记着借的是哪个来源（`source_id`），没记的旧关联按第一个登记者算。
+可以登记多个；没人登记就没有关联功能。关联记着借的是哪个来源（`source_id`），没记的旧关联（多来源之前只有一个来源）归登记时带 `legacy = true` 的那个，没人带则按第一个登记者算。
 
 @module koplugin.book.features.reviews.lender
 --]]
@@ -9,7 +9,7 @@ local Text = require("utils.text")
 
 local Lender = {}
 
----@return { id: string, label: string }[]
+---@return { id: string, label: string, legacy: boolean|nil }[]
 function Lender.list()
     return require("utils.extension").list("reader.paragraph_lender")
 end
@@ -45,6 +45,11 @@ end
 ---@return string|nil
 function Lender.idOf(link)
     if link and link.source_id then return link.source_id end
+    if link then
+        for _idx, item in ipairs(Lender.list()) do
+            if item.legacy then return item.id end
+        end
+    end
     local item = entry(nil)
     return item and item.id
 end
