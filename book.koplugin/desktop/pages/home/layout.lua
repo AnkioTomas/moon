@@ -8,6 +8,7 @@ local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan = require("ui/widget/horizontalspan")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
+local MoonSettings = require("utils.settings")
 local Registry = require("desktop.pages.home.registry")
 local Widgets = require("desktop.pages.home.placements")
 local Theme = require("ui.themes")
@@ -56,6 +57,70 @@ end
 local function marginVertical(placement)
     local top, _right, bottom = Widgets.marginBox(placement)
     return top + bottom
+end
+
+--- 并排组合：设置 home_rows 里每组 ≥2 个组件 id，同页挤一行、宽度均分。
+--- 一个组件只属于先出现的那组，冲突和不足两个的组直接忽略。
+---@param raw any 设置里存的值，未校验
+---@return string[][] groups
+function Layout.cleanGroups(raw)
+    local out, used = {}, {}
+    if type(raw) ~= "table" then return out end
+    for _idx, group in ipairs(raw) do
+        local ok = type(group) == "table" and #group >= 2
+        if ok then
+            for _j, id in ipairs(group) do
+                if type(id) ~= "string" or used[id] then ok = false break end
+            end
+        end
+        if ok then
+            out[#out + 1] = group
+            for _j, id in ipairs(group) do used[id] = true end
+        end
+    end
+    return out
+end
+
+---@return table<string, number> id → 组序号
+local function groupIndex()
+    local index = {}
+    for gi, group in ipairs(Layout.cleanGroups(MoonSettings.get("desktop.pages.home").home_rows)) do
+        for _idx, id in ipairs(group) do index[id] = gi end
+    end
+    return index
+end
+
+--- 把一页的 ranges 折成「行」：普通组件自成一行；同组且同页的成员合成一行，搭档不在本页就当普通组件。
+---@param ranges BookHomeHeightSpec[]
+---@return { raws: BookHomeHeightSpec[], height: number }[] units height 含上下边距
+local function unitsOf(ranges)
+    local index = groupIndex()
+    local out, seen = {}, {}
+    for _idx, raw in ipairs(ranges) do
+        local gi = index[raw.id]
+        if not gi then
+            out[#out + 1] = { raws = { raw }, height = Layout.packHeight(raw) }
+        elseif not seen[gi] then
+            seen[gi] = true
+            local members, h = {}, 0
+            for _j, other in ipairs(ranges) do
+                if index[other.id] == gi then
+                    members[#members + 1] = other
+                    h = math.max(h, Layout.packHeight(other))
+                end
+            end
+            out[#out + 1] = { raws = members, height = h }
+        end
+    end
+    return out
+end
+
+--- 单行内第 i 个成员的宽度份额（余数给最后一个，避免像素缝）。
+local function share(inner_w, n, gap, i)
+    local usable = math.max(1, inner_w - gap * (n - 1))
+    local base = math.floor(usable / n)
+    if i == n then return math.max(1, usable - base * (n - 1)) end
+    return math.max(1, base)
 end
 
 --- 切页用的高度：内容高与自定义像素高取小，再加上下边距。自定义更矮时按它算；
@@ -164,14 +229,13 @@ end
 ---@return table[] pages
 function Layout.paginate(ranges, available, gap)
     local pages, cur, used = {}, {}, 0
-    for _idx, raw in ipairs(ranges) do
-        local h = Layout.packHeight(raw)
-        if #cur > 0 and used + gap + h > available then
+    for _idx, unit in ipairs(unitsOf(ranges)) do
+        if #cur > 0 and used + gap + unit.height > available then
             pages[#pages + 1] = cur
             cur, used = {}, 0
         end
-        used = used + (#cur > 0 and gap or 0) + h
-        cur[#cur + 1] = raw
+        used = used + (#cur > 0 and gap or 0) + unit.height
+        for _j, raw in ipairs(unit.raws) do cur[#cur + 1] = raw end
     end
     pages[#pages + 1] = cur
     return pages
@@ -223,39 +287,65 @@ function Layout.build(ctx, components, page, opts)
     page = math.max(1, math.min(pages, page))
     local ranges = display[page]
 
-    local selected, heights, unused = Layout.allocate(ranges, inner_h, gap)
+    -- 单组件行原样交给 allocate；组合行喂一个伪 range：任一成员 fill 则整行 fill，任一成员可压缩则整行可压缩。
+    Layout.in_row = nil
+    local units = unitsOf(ranges)
+    local rows = {}
+    for i, unit in ipairs(units) do
+        if #unit.raws == 1 then
+            rows[i] = unit.raws[1]
+        else
+            local mode, shrink = "default", false
+            for _j, raw in ipairs(unit.raws) do
+                if raw.placement.height == "fill" then mode = "fill" end
+                shrink = shrink or raw.shrink == true
+            end
+            rows[i] = { height = unit.height, placement = { height = mode }, shrink = shrink, id = unit.raws[1].id }
+        end
+    end
+    local _selected, heights, unused = Layout.allocate(rows, inner_h, gap)
     local kids = { align = "left" }
     local visible = {}
-    for i, item in ipairs(selected) do
-        visible[item.id] = true
-        if i > 1 then kids[#kids + 1] = VerticalSpan:new{ width = gap } end
-        local top, right, bottom, left = Widgets.marginBox(item.placement)
+    for i, unit in ipairs(units) do
         local slot_h = heights[i]
-        -- 槽高 / 行宽不够吃边距时：先留 1px 内容，边距按比例压。
-        local mv = top + bottom
-        if mv > 0 and slot_h <= mv then
-            local scale = (slot_h - 1) / mv
-            top, bottom = math.max(0, math.floor(top * scale)), math.max(0, math.floor(bottom * scale))
+        if i > 1 then kids[#kids + 1] = VerticalSpan:new{ width = gap } end
+        local n = #unit.raws
+        local row = HorizontalGroup:new{ align = "top" }
+        for mi, raw in ipairs(unit.raws) do
+            local slot_w = n > 1 and share(inner_w, n, gap, mi) or inner_w
+            if mi > 1 then row[#row + 1] = HorizontalSpan:new{ width = gap } end
+            visible[raw.id] = true
+            local top, right, bottom, left = Widgets.marginBox(raw.placement)
+            -- 槽高 / 行宽不够吃边距时：先留 1px 内容，边距按比例压。
+            local mv = top + bottom
+            if mv > 0 and slot_h <= mv then
+                local scale = (slot_h - 1) / mv
+                top, bottom = math.max(0, math.floor(top * scale)), math.max(0, math.floor(bottom * scale))
+            end
+            local mh = left + right
+            if mh > 0 and slot_w <= mh then
+                local scale = (slot_w - 1) / mh
+                left, right = math.max(0, math.floor(left * scale)), math.max(0, math.floor(right * scale))
+            end
+            local content_h = math.max(1, slot_h - top - bottom)
+            local content_w = math.max(1, slot_w - left - right)
+            -- 组件按半宽排版时要知道自己在并排行里（月华的贴纸槽位据此减半）。
+            Layout.in_row = n > 1 and n or nil
+            local part = raw.comp:build(ctx, { width = content_w, height = content_h })
+            Layout.in_row = nil
+            part = Layout.pad(part, top, right, bottom, left)
+            if opts.wrap then
+                part = opts.wrap(part, {
+                    id = raw.id,
+                    height = slot_h,
+                    width = slot_w,
+                    placement = raw.placement,
+                    range = { height = specHeight(raw), fill = raw.placement.height == "fill", limit = inner_h },
+                })
+            end
+            row[#row + 1] = part
         end
-        local mh = left + right
-        if mh > 0 and inner_w <= mh then
-            local scale = (inner_w - 1) / mh
-            left, right = math.max(0, math.floor(left * scale)), math.max(0, math.floor(right * scale))
-        end
-        local content_h = math.max(1, slot_h - top - bottom)
-        local content_w = math.max(1, inner_w - left - right)
-        local part = item.comp:build(ctx, { width = content_w, height = content_h })
-        part = Layout.pad(part, top, right, bottom, left)
-        if opts.wrap then
-            part = opts.wrap(part, {
-                id = item.id,
-                height = slot_h,
-                width = inner_w,
-                placement = item.placement,
-                range = { height = item.height, fill = item.fill, limit = inner_h },
-            })
-        end
-        kids[#kids + 1] = part
+        kids[#kids + 1] = n > 1 and row or row[1]
     end
     if unused > 0 then kids[#kids + 1] = VerticalSpan:new{ width = unused } end
 
