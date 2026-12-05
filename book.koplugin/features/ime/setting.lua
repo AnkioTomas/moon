@@ -244,6 +244,65 @@ local function sections(desktop)
                 end,
     }
     if method.optional_labels then table.insert(rows, 3, keycaps_row) end
+    -- KOReader 只在设备有（或被系统当作有）实体 / 外接键盘时才看这个设置
+    local Device = require("device")
+    if Device:hasKeyboard() or Device:hasScreenKB() then
+        table.insert(rows, 3, function(iw)
+            local on = G_reader_settings:isTrue("virtual_keyboard_enabled")
+            return Row.widget({
+                width = iw,
+                chevron = false,
+                kind = "toggle",
+                icon = "keyboard",
+                title = _("始终显示虚拟键盘"),
+                subtitle = _("关闭时点输入框不弹自带键盘，需要时再唤出"),
+                status = on and _("开") or _("关"),
+                status_on = on,
+                callback = function()
+                    G_reader_settings:flipNilOrFalse("virtual_keyboard_enabled")
+                    desktop:updateView()
+                end,
+            })
+        end)
+    end
+    local AndroidIME = require("features.ime.android")
+    if AndroidIME.available() then
+        table.insert(rows, 3, function(iw)
+            local on = AndroidIME.enabled()
+            return Row.widget({
+                width = iw,
+                chevron = false,
+                kind = "toggle",
+                icon = "phone_android",
+                title = _("使用安卓输入法"),
+                subtitle = _("由 KOBoard 插件提供，开启时自动下载安装；重启后生效"),
+                status = on and _("开") or _("关"),
+                status_on = on,
+                callback = function()
+                    local Toast = require("ui.themes.widgets.toast")
+                    if not on and not AndroidIME.installed() then
+                        Toast:new{ text = _("正在下载 KOBoard…") }:show()
+                    end
+                    AndroidIME.setEnabled(not on, function(ok, err)
+                        if not ok then
+                            Toast:new{ text = T(_("无法启用安卓输入法：%1"), tostring(err)) }:show()
+                        else
+                            require("ui.themes.widgets.confirm"):new{
+                                title = _("月读"),
+                                text = _("设置已保存，重启 KOReader 后生效。现在重启？"),
+                                ok_text = _("重启"),
+                                cancel_text = _("稍后"),
+                                ok_callback = function()
+                                    require("ui/uimanager"):nextTick(require("utils.restart").now)
+                                end,
+                            }:show()
+                        end
+                        if not desktop.closed then desktop:updateView() end
+                    end)
+                end,
+            })
+        end)
+    end
     return { { title = _("输入法"), rows = rows } }
 end
 
