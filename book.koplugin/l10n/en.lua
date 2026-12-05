@@ -2892,7 +2892,6 @@ return {
     ["删除预设…"] = "Delete preset…",
     ["已保存预设：%1"] = "Saved preset: %1",
     ["删除预设"] = "Delete preset",
-    ["我的预设"] = "My presets",
     ["保存当前为预设…"] = "Save current as preset…",
     ["保存为预设"] = "Save as preset",
     ["仿生阅读"] = "Bionic Reading",

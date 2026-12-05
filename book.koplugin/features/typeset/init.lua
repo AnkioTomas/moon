@@ -136,6 +136,29 @@ function Typeset.apply()
     end
 end
 
+local function saveCurrent(mine)
+    local _ = require("gettext")
+    require("ui.themes.widgets.input"):new{
+        title = _("保存为预设"), fields = { { text = "", hint = _("预设名称") } }, ok_text = _("保存"),
+        callback = function(value)
+            local name = value:match("^%s*(.-)%s*$")
+            if name == "" then return end
+            local ReaderUI = package.loaded["apps/reader/readerui"]
+            mine.save(ReaderUI and ReaderUI.instance, name)
+            require("ui.themes.widgets.toast"):new{ text = T(_("已保存预设：%1"), name), timeout = 2 }:show()
+        end,
+    }:show()
+end
+
+local function deleteMine(mine)
+    local _ = require("gettext")
+    local rows = {}
+    for idx, preset in ipairs(mine.list()) do
+        rows[#rows + 1] = { text = preset.name, callback = function() mine.remove(idx) end }
+    end
+    require("ui.themes.widgets.sheet"):new{ title = _("删除预设"), items = rows }:show()
+end
+
 --- 排版选项列表（预设 + 各分组 + 说明），弹窗和侧栏共用；格式见 ui.themes.widgets.settings。
 ---@return table[]
 ---@param page table|nil 弹窗页（套用预设会重开文档，先关掉自己）
@@ -147,10 +170,14 @@ function Typeset.items(page)
     local current = Typeset.currentPreset()
     local mine = require("reader.presets")
     for idx, preset in ipairs(mine.list()) do presets[#presets + 1] = { value = "my:" .. idx, text = preset.name } end
+    presets[#presets + 1] = { value = "save", text = _("保存当前为预设…") }
+    if #mine.list() > 0 then presets[#presets + 1] = { value = "delete", text = _("删除预设…") } end
     local items = { {
         title = _("预设"), items = presets,
         current = current and current.id or (not Typeset.active() and "off" or nil),
         on_select = function(value)
+            if value == "save" then return saveCurrent(mine) end
+            if value == "delete" then return deleteMine(mine) end
             local mine_idx = tonumber(value:match("^my:(%d+)$"))
             if mine_idx then
                 if page then page:close() end
@@ -164,35 +191,6 @@ function Typeset.items(page)
             Typeset.reset()
         end,
     } }
-    items[#items + 1] = { group = _("我的预设") }
-    items[#items + 1] = {
-        title = _("保存当前为预设…"), chevron = true,
-        callback = function()
-            require("ui.themes.widgets.input"):new{
-                title = _("保存为预设"), fields = { { text = "", hint = _("预设名称") } }, ok_text = _("保存"),
-                callback = function(value)
-                    local name = value:match("^%s*(.-)%s*$")
-                    if name == "" then return end
-                    local ReaderUI = package.loaded["apps/reader/readerui"]
-                    mine.save(ReaderUI and ReaderUI.instance, name)
-                    require("ui.themes.widgets.toast"):new{ text = T(_("已保存预设：%1"), name), timeout = 2 }:show()
-                end,
-            }:show()
-        end,
-    }
-    if #mine.list() > 0 then
-        items[#items + 1] = {
-            title = _("删除预设…"), chevron = true,
-            callback = function()
-                local rows = {}
-                for idx, preset in ipairs(mine.list()) do
-                    rows[#rows + 1] = { text = preset.name, callback = function() mine.remove(idx) end }
-                end
-                require("ui.themes.widgets.sheet"):new{ title = _("删除预设"), items = rows }:show()
-                return false
-            end,
-        }
-    end
     for _idx, group in ipairs(Groups) do
         items[#items + 1] = { group = group.title }
         for _jdx, dim in ipairs(group.dimensions) do
