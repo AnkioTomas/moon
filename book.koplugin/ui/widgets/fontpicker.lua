@@ -29,15 +29,10 @@ local T = require("ffi/util").template
 
 ---@class BookFontPicker
 local FontPicker = {}
-local TABS = {
-    { "user", "用户", "person" },
-    { "local", "本地", "folder" },
-    { "system", "系统", "text_fields" },
-}
+local TABS = FontCatalog.CATEGORY_TABS
 
 ---@class FontPickerOpts
 ---@field title string|nil
----@field initial_tab string|nil 无当前选中项时默认打开的分栏（user/local/system）
 ---@field on_done fun(id: string, name: string)|nil
 ---@field current_id? fun(): string|nil
 ---@field on_select fun(item: MoonFontItem|table, id: string, name: string)|nil
@@ -133,14 +128,13 @@ end
 function FontPicker.show(opts, items)
     local cur = (opts.current_id and opts.current_id()) or Fonts.currentId()
     local groups = {}
-    for _idx, tab in ipairs(TABS) do groups[tab[1]] = {} end
-    local active = groups[opts.initial_tab] and opts.initial_tab or "user"
+    for _idx, tab in ipairs(TABS) do groups[tab.id] = {} end
+    local active = "all"
     for _idx, it in ipairs(items or {}) do
-        local group = groups[it.kind]
-        if group then
-            group[#group + 1] = it
-            if it.id == cur then active = it.kind end
-        end
+        groups.all[#groups.all + 1] = it
+        local cat = groups[it.category] and it.category or "other"
+        groups[cat][#groups[cat] + 1] = it
+        if it.id == cur then active = cat end
     end
     local t = Theme.current()
     local icon_w = Theme.px(t.control.icon) + Theme.px(t.space.sm)
@@ -158,31 +152,33 @@ function FontPicker.show(opts, items)
                     Toast:new{ text = _("删除失败") }:show()
                     return
                 end
-                for i, entry in ipairs(groups.user) do
-                    if entry.id == it.id then
-                        table.remove(groups.user, i)
-                        break
+                for _idx, group in pairs(groups) do
+                    for i, entry in ipairs(group) do
+                        if entry.id == it.id then
+                            table.remove(group, i)
+                            break
+                        end
                     end
                 end
                 if cur == it.id then
                     cur = ""
                     if opts.on_done then opts.on_done("", "") end
                 end
-                if list then list:setItems(rowsFor("user")) end
+                if list then list:setItems(rowsFor(list.tabs.active)) end
                 Toast:new{ text = T(_("已删除：%1"), name), timeout = 2 }:show()
             end,
         }:show()
     end
 
     --- 把某一分组的字体转成列表项；预览由 List 翻到该页时才构建。分组为空给一条禁用占位行。
-    ---@param kind string 分组名：user / local / system
+    ---@param category string 分类 id
     ---@return table[]
-    rowsFor = function(kind)
+    rowsFor = function(category)
         local rows = {}
-        local is_user = kind == "user"
-        local pw = math.max(1, is_user and (base_pw - icon_w) or base_pw)
-        for _idx, it in ipairs(groups[kind]) do
+        for _idx, it in ipairs(groups[category]) do
             local entry = it
+            local is_user = entry.kind == "user"
+            local pw = math.max(1, is_user and (base_pw - icon_w) or base_pw)
             local checked = entry.id == cur
             rows[#rows + 1] = {
                 text = "",
@@ -199,10 +195,15 @@ function FontPicker.show(opts, items)
 
     local tabs = {}
     for _idx, tab in ipairs(TABS) do
-        tabs[#tabs + 1] = { id = tab[1], text = _(tab[2]), icon = tab[3] }
+        tabs[#tabs + 1] = { id = tab.id, text = _(tab.text), icon = tab.icon }
     end
     list = List:new{
         title = opts.title or _("界面字体"),
+        left_icon = "shopping_cart",
+        left_callback = function()
+            require("ui/uimanager"):close(list)
+            require("ui.widgets.online_fonts").open()
+        end,
         items = rowsFor(active),
         tabs = { tabs = tabs, active = active, on_tab = rowsFor },
         on_select = function(item)

@@ -29,7 +29,6 @@ end
 function FontReader.westernPickerOpts(ui)
     return {
         title = _("西文字体"),
-        initial_tab = "system",
         current_id = function() return require("utils.settings").get("reader").western_font_id end,
         on_select = function(_item, id, name)
             local ok, err, changed = require("ui.fonts.mixed").setWestern(id, name)

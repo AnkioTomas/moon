@@ -33,14 +33,7 @@ local OnlineFonts = {}
 local PREVIEW_W = 560
 local PREVIEW_H = 120
 
-local CATEGORY_TABS = {
-    { id = "all", text = "全部", icon = "apps" },
-    { id = "song", text = "宋体", icon = "title" },
-    { id = "hei", text = "黑体", icon = "text_fields" },
-    { id = "kai", text = "楷体", icon = "brush" },
-    { id = "yuan", text = "圆体", icon = "circle" },
-    { id = "other", text = "其他", icon = "more_horiz" },
-}
+local CATEGORY_TABS = FontCatalog.CATEGORY_TABS
 
 ---@param bytes number|nil
 ---@return string

@@ -81,6 +81,11 @@ package.loaded["workers.ui.task_dialog"] = nil
 
 package.preload["ui.fonts.catalog"] = function()
     return {
+        CATEGORY_TABS = {
+            { id = "all", text = "全部", icon = "apps" }, { id = "song", text = "宋体", icon = "title" },
+            { id = "hei", text = "黑体", icon = "text_fields" }, { id = "kai", text = "楷体", icon = "brush" },
+            { id = "yuan", text = "圆体", icon = "circle" }, { id = "other", text = "其他", icon = "more_horiz" },
+        },
         listOnlineAsync = function(cb, _opts)
             list_calls = list_calls + 1
             cb(sample_items, nil)

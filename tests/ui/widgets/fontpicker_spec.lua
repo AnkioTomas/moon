@@ -47,12 +47,14 @@ package.preload["ui.fonts.catalog"] = function()
             id = string.format("User%d.ttf", i),
             name = "User" .. i,
             kind = "user",
+            category = "song",
         }
     end
     items[#items + 1] = {
         id = "LegacyWeb.woff",
         name = "LegacyWeb",
         kind = "user",
+        category = "song",
         woff = true,
     }
     for i = 1, 40 do
@@ -60,6 +62,7 @@ package.preload["ui.fonts.catalog"] = function()
             id = string.format("Font%02d.ttf", i),
             name = string.format("Font%02d", i),
             kind = "local",
+            category = "hei",
         }
     end
     for i = 1, 3 do
@@ -67,9 +70,15 @@ package.preload["ui.fonts.catalog"] = function()
             id = string.format("Sys%d.ttf", i),
             name = "Sys" .. i,
             kind = "system",
+            category = "kai",
         }
     end
     return {
+        CATEGORY_TABS = {
+            { id = "all", text = "全部", icon = "apps" }, { id = "song", text = "宋体", icon = "title" },
+            { id = "hei", text = "黑体", icon = "text_fields" }, { id = "kai", text = "楷体", icon = "brush" },
+            { id = "yuan", text = "圆体", icon = "circle" }, { id = "other", text = "其他", icon = "more_horiz" },
+        },
         listLocalAsync = function(cb)
             cb(items)
             return { cancel = function() end }
@@ -87,31 +96,31 @@ local list = Kit.shown[#Kit.shown]
 Assert.eq(list.title, "字体")
 Assert.eq(Kit.closed[1] ~= nil and Kit.closed[1].text, "正在加载字体列表…", "列表到了先关加载提示")
 
--- 底部只有 3 个本地分栏：用户 / 本地 / 系统（不再显示在线分栏）
+-- 底部是与云端一致的分类栏
 local function tab_ids(shown)
     local ids = {}
     for _idx, tab in ipairs(shown.tabs.tabs) do ids[#ids + 1] = tab.id end
     return table.concat(ids, ",")
 end
-Assert.eq(tab_ids(list), "user,local,system", "只展示本地三栏，无在线栏")
+Assert.eq(tab_ids(list), "all,song,hei,kai,yuan,other", "与在线字体同一套分类栏")
 
--- 当前字体在本地分栏第 25 项：自动定位到本地分栏与对应页
-Assert.eq(list.tabs.active, "local")
+-- 当前字体在本地分栏第 25 项：自动定位到所在分类与对应页
+Assert.eq(list.tabs.active, "hei")
 Assert.len(list.items, 40)
 Assert.eq(list.page, math.ceil(25 / list.per_page))
 Assert.len(Kit.find(list, function(w) return w.text == "radio_button_checked" end), 1)
 Assert.is_true(getface_n >= 1 and getface_n <= list.per_page, "只构建当前页预览, got " .. getface_n)
-Assert.is_nil(list.items[1].action_icon, "本地分栏不显示删除按钮")
+Assert.is_nil(list.items[1].action_icon, "本地字体不显示删除按钮")
 
 -- 系统分栏不显示删除按钮
 getface_n = 0
-list:switchTab("system")
+list:switchTab("kai")
 Assert.len(list.items, 3)
 Assert.is_nil(list.items[1].action_icon)
 Assert.eq(getface_n, 3)
 
 -- 用户分栏每行右侧带删除按钮；WOFF 字体在页面显示「WOFF · 兼容性差」
-list:switchTab("user")
+list:switchTab("song")
 Assert.len(list.items, 3)
 Assert.eq(list.items[1].action_icon, "delete", "用户字体右侧必须有删除按钮")
 Assert.eq(type(list.items[1].action_callback), "function")
@@ -144,15 +153,14 @@ Assert.eq(list.items[1].value.id, "User2.ttf")
 Assert.eq(Kit.shown[#Kit.shown].text, "已删除：User1")
 
 -- 选中本地字体：关列表、写设置、提示
-list:switchTab("local")
+list:switchTab("hei")
 Kit.taps(list)[1]:onTapThemeArea()
 Assert.eq(Kit.closed[#Kit.closed], list)
 Assert.is_true(selected ~= nil and selected:match("^Font%d+%.ttf$") ~= nil)
 
--- 首次无选中项默认打开「用户」分栏；指定 initial_tab = "system" 切到系统栏
-FontPicker.open{ title = "西文字体", initial_tab = "system", current_id = function() return "" end }
-Assert.eq(Kit.shown[#Kit.shown].tabs.active, "system")
+-- 无选中项默认打开「全部」
 FontPicker.open{ title = "字体", current_id = function() return "" end }
-Assert.eq(Kit.shown[#Kit.shown].tabs.active, "user")
+Assert.eq(Kit.shown[#Kit.shown].tabs.active, "all")
+Assert.len(Kit.shown[#Kit.shown].items, 46)
 
 return true
