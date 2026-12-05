@@ -38,6 +38,7 @@ Ext.POINTS = {
     ["reader.ready"] = "阅读页就绪 fn(plugin)",
     ["reader.page_updated"] = "翻页后 fn(plugin)（阅读器侧，会话快照已刷新；每次翻页都调，回调要自己节流）",
     ["reader.doc_settings"] = "开书前改文档设置 fn(doc_settings, document)",
+    ["reader.preset_parts"] = "排版预设的附加部分 { id, capture() -> table|nil（存进预设）, restore(data)（套用预设时还原，之后文档会重开，不必自己重排） }",
     ["reader.preferences"] = "开书后套用偏好 fn(ui)",
     ["reader.chapter_variant"] = "单一提供者：章节替代文件 fn(identity, idx, path) -> string|nil（如双语章）；没人登记或返回 nil 时开原章",
     ["desktop.account_feeds"] = "单一提供者：订阅页的公众号来源 { label, busy, login_hint, empty, mp():module, client():module }；mp 需有 accounts / fetchArticlesAsync / fetchContentAsync / PAGE / AUTH_EXPIRED，client 需有 shelfSyncAsync；没人登记时订阅页不提供公众号",

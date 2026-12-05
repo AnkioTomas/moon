@@ -12,6 +12,8 @@ return {
         margin_popup = false,
         back_to_desktop = false,
         mixed_fonts = false,
+        -- 排版预设：{ name, font_id, font_name, font_face, copt, parts } 数组，按保存顺序。
+        layout_presets = {},
         western_font_id = "",
         western_font_name = "",
         selection_handles_enabled = true,

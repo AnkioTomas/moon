@@ -9,7 +9,11 @@ local conf = { indent = "off", leading = "off" }
 local saved = 0
 package.preload["utils.settings"] = function()
     return {
-        get = function(name) assert(name == "features.typeset"); return conf end,
+        get = function(name)
+            if name == "reader" then return { layout_presets = {} } end
+            assert(name == "features.typeset")
+            return conf
+        end,
         save = function(name) assert(name == "features.typeset"); saved = saved + 1 end,
     }
 end
@@ -114,7 +118,11 @@ Assert.matches(Typeset.css() or "", "^$")
 -- 选项列表：预设行在前，每个分组一个 group 分隔项，维度行跟在后面
 local items = Typeset.items()
 Assert.eq(items[1].title, "预设")
-Assert.eq(items[2].group, "段落")
-Assert.eq(items[3].title, "首行缩进")
-items[3].on_select("two")
+Assert.eq(items[2].group, "我的预设")
+local para
+for idx, item in ipairs(items) do
+    if item.group == "段落" then para = idx end
+end
+Assert.eq(items[para + 1].title, "首行缩进")
+items[para + 1].on_select("two")
 Assert.eq(conf.indent, "two")

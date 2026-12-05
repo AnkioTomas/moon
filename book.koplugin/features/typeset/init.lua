@@ -11,6 +11,7 @@ CSS 经 hook `document.setStyleSheet` 的 appended 参数叠加，排在用户�
 require("l10n").apply()
 
 local _ = require("gettext")
+local T = require("ffi/util").template
 local MoonSettings = require("utils.settings")
 local Groups = require("features.typeset.styles")
 local Presets = require("features.typeset.presets")
@@ -117,6 +118,16 @@ function Typeset.nextPreset()
     return nextone and nextone.name
 end
 
+--- 整套写回各维度（预设套用用；之后文档重开，这里不重排）。
+---@param values table<string, string>
+function Typeset.restore(values)
+    local saved = MoonSettings.get("features.typeset")
+    for _idx, group in ipairs(Groups) do
+        for _jdx, dim in ipairs(group.dimensions) do saved[dim.key] = values[dim.key] or "off" end
+    end
+    MoonSettings.save("features.typeset")
+end
+
 function Typeset.apply()
     local ReaderUI = package.loaded["apps/reader/readerui"]
     local ui = ReaderUI and ReaderUI.instance
@@ -127,22 +138,61 @@ end
 
 --- 排版选项列表（预设 + 各分组 + 说明），弹窗和侧栏共用；格式见 ui.themes.widgets.settings。
 ---@return table[]
-function Typeset.items()
+---@param page table|nil 弹窗页（套用预设会重开文档，先关掉自己）
+function Typeset.items(page)
     local _ = require("gettext")
     local saved = MoonSettings.get("features.typeset")
     local presets = { { value = "off", text = _("保持原样") } }
     for _idx, preset in ipairs(Presets) do presets[#presets + 1] = { value = preset.id, text = preset.name } end
     local current = Typeset.currentPreset()
+    local mine = require("reader.presets")
+    for idx, preset in ipairs(mine.list()) do presets[#presets + 1] = { value = "my:" .. idx, text = preset.name } end
     local items = { {
         title = _("预设"), items = presets,
         current = current and current.id or (not Typeset.active() and "off" or nil),
         on_select = function(value)
+            local mine_idx = tonumber(value:match("^my:(%d+)$"))
+            if mine_idx then
+                if page then page:close() end
+                local ReaderUI = package.loaded["apps/reader/readerui"]
+                mine.apply(ReaderUI and ReaderUI.instance, mine.list()[mine_idx])
+                return
+            end
             for _idx, preset in ipairs(Presets) do
                 if preset.id == value then Typeset.reset(preset) return end
             end
             Typeset.reset()
         end,
     } }
+    items[#items + 1] = { group = _("我的预设") }
+    items[#items + 1] = {
+        title = _("保存当前为预设…"), chevron = true,
+        callback = function()
+            require("ui.themes.widgets.input"):new{
+                title = _("保存为预设"), fields = { { text = "", hint = _("预设名称") } }, ok_text = _("保存"),
+                callback = function(value)
+                    local name = value:match("^%s*(.-)%s*$")
+                    if name == "" then return end
+                    local ReaderUI = package.loaded["apps/reader/readerui"]
+                    mine.save(ReaderUI and ReaderUI.instance, name)
+                    require("ui.themes.widgets.toast"):new{ text = T(_("已保存预设：%1"), name), timeout = 2 }:show()
+                end,
+            }:show()
+        end,
+    }
+    if #mine.list() > 0 then
+        items[#items + 1] = {
+            title = _("删除预设…"), chevron = true,
+            callback = function()
+                local rows = {}
+                for idx, preset in ipairs(mine.list()) do
+                    rows[#rows + 1] = { text = preset.name, callback = function() mine.remove(idx) end }
+                end
+                require("ui.themes.widgets.sheet"):new{ title = _("删除预设"), items = rows }:show()
+                return false
+            end,
+        }
+    end
     for _idx, group in ipairs(Groups) do
         items[#items + 1] = { group = group.title }
         for _jdx, dim in ipairs(group.dimensions) do
@@ -152,7 +202,6 @@ function Typeset.items()
             }
         end
     end
-    items[#items + 1] = { note = _("只改显示，不改书籍文件；你在样式微调里的设置优先") }
     return items
 end
 
@@ -185,6 +234,20 @@ require("utils.extension").add("reader.side_pages", {
         return widget
     end,
     on_close = Typeset.flush,
+})
+
+-- 排版预设连这里的选择一起存、一起还原
+require("utils.extension").add("reader.preset_parts", {
+    id = "typeset",
+    capture = function()
+        local saved = MoonSettings.get("features.typeset")
+        local values = {}
+        for _idx, group in ipairs(Groups) do
+            for _jdx, dim in ipairs(group.dimensions) do values[dim.key] = saved[dim.key] or "off" end
+        end
+        return values
+    end,
+    restore = Typeset.restore,
 })
 
 Typeset.events = {
