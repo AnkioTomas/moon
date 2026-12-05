@@ -59,6 +59,7 @@ local Tasks = {}
 ---@field restartable boolean|nil
 ---@field cancellable boolean|nil 非 restartable 的任务也给进度窗取消键
 ---@field passive boolean|nil 只展示、不占执行权（执行者是别的插件）
+---@field parallel boolean|nil 不占执行权、也不被异类挡住（用户正等着的小下载，如字体）
 ---@field hold (fun(): boolean)|nil 返回假时这类任务不再压自动休眠（缺省为压）
 ---@field run fun(report: fun(text: string|nil, count: integer|nil, total: integer|nil), done: fun(result: table)): table|nil
 ---@field retryable (fun(result: table): boolean)|nil
@@ -180,7 +181,7 @@ end
 local function activeKind()
     for _idx, task in ipairs(list) do
         if (task.state == "running" or task.state == "retry_wait")
-            and not SHARED[task.kind] and not task.passive then
+            and not SHARED[task.kind] and not task.passive and not task.parallel then
             return task.kind
         end
     end
@@ -193,7 +194,7 @@ local function nextQueued()
     local blocked = false
     for _idx, task in ipairs(list) do
         if task.state == "queued" and not (suspended and task.restartable) then
-            if task.passive or SHARED[task.kind] then return task end
+            if task.passive or task.parallel or SHARED[task.kind] then return task end
             if not blocked then
                 if kind == nil or task.kind == kind then return task end
                 blocked = true

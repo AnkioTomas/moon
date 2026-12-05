@@ -443,6 +443,18 @@ do
     sync.runs[1].done({ ok = true })
 end
 
+-- parallel：字体这类小下载不被同步挡住，也不挡别人。
+do
+    local sync = Tasks.enqueue(spec("par-sync", "sync"))
+    local font = Tasks.enqueue(spec("par-font", "download", { parallel = true }))
+    Assert.eq(#font.runs, 1, "parallel 不被异类挡住")
+    local cache = Tasks.enqueue(spec("par-cache", "cache"))
+    Assert.eq(#cache.runs, 0, "parallel 不占执行权，但 sync 仍挡着 cache")
+    sync.runs[1].done({ ok = true })
+    font.runs[1].done({ ok = true })
+    cache.runs[1].done({ ok = true })
+end
+
 -- passive：只展示、不占执行权（漫画缓存由 kamare 自己跑）；hold() 为假时不再压自动休眠。
 do
     local function drain()

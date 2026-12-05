@@ -111,6 +111,7 @@ local function downloadFont(opts, item, on_updated)
     TaskDialog.start{
         key = "font\0" .. key_id,
         kind = "download",
+        parallel = true,
         title = name,
         restartable = true,
         run = function(report, done)
