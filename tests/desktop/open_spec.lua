@@ -33,6 +33,10 @@ package.preload["source.registry"] = function()
         end,
     }
 end
+local night_desktop
+package.preload["utils.night"] = function()
+    return { setDesktop = function(shown_now) night_desktop = shown_now end }
+end
 local Themed = require("support.theme_stubs")
 Themed.install()
 package.preload["book.store"] = function()
@@ -110,6 +114,8 @@ Assert.len(closed, 0)
 
 -- Reader 成功初始化后再下一拍关闭桌面，不能先暴露底层 FileManager。
 reader_callbacks[1]()
+-- 阅读器上屏前就交还整屏反色，首帧才不会按桌面的不反色画出白底。
+Assert.eq(night_desktop, false)
 Assert.eq(plugin.desktop, desktop)
 Assert.len(closed, 0)
 Stubs.flush()

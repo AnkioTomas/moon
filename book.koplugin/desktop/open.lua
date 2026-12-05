@@ -73,6 +73,9 @@ local function showReader(plugin, path, generation, done, title)
             done(true)
             require("reader.engine_progress").opening_name = title
             ReaderUI:showReader(path, nil, nil, nil, function()
+                -- 回调在阅读器上屏前同步执行：此刻就交还整屏反色，否则阅读器首帧按桌面的不反色画出白底，
+                -- 等下一拍关桌面才变黑（闪白）。
+                require("utils.night").setDesktop(false)
                 -- KOReader 在此回调返回后才把 ReaderUI 放入窗口栈；再排一拍，
                 -- 避免先关全屏桌面导致底层 FileManager 被重绘出来。
                 UIManager:nextTick(require("ui.guard").wrap("open document", function()
