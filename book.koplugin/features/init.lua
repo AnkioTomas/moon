@@ -111,6 +111,7 @@ Features.list = {
     "translate",
     "reflow",
     "bionic",
+    "vertical",
     "animation",
     "dictionary",
     "ocr",
