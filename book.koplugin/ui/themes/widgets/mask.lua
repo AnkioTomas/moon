@@ -21,6 +21,8 @@ local Mask = Widget:extend{}
 local mesh
 
 local function alignInverse(dest, src)
+    -- Android 整屏在送显时反色一次：点阵保持夜间色（白点），送显后才是黑点。
+    if os.getenv("IS_ANDROID") then return end
     if not (dest.getInverse and src.setInverse) then return end
     if dest:getInverse() == src:getInverse() then return end
     -- 标志已经是 1 时 invertRect 走 Lua，size_t 上界会让 for 崩。先清回 0。

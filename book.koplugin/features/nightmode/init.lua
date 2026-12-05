@@ -339,8 +339,9 @@ local function alignColorBlits()
                         and self:getInverse() ~= source:getInverse() then
                     source:setInverse(self:getInverse())
                 end
-                if color and self.canUseCbbTogether and self:canUseCbbTogether(source)
-                        and self:getInverse() == 1 then
+                -- Android 的 C 通道也不看 inverse，但整屏在送显时反色一次：这里再预反就成了两次。
+                if color and not os.getenv("IS_ANDROID") and self.canUseCbbTogether
+                        and self:canUseCbbTogether(source) and self:getInverse() == 1 then
                     local got = rgb and color:getColorRGB32() or color:getColor8A()
                     color = got:invert()
                 end
@@ -376,7 +377,8 @@ local function alignImageBlits()
     if ImageWidget._moon_align then return end
     ImageWidget._moon_align = ImageWidget.paintTo
     function ImageWidget:paintTo(bb, x, y)
-        if not self.hide and bb.getInverse then
+        -- Android 整屏在送显时反色一次，这里再预反图标就成了两次。
+        if not self.hide and bb.getInverse and not os.getenv("IS_ANDROID") then
             self:getSize()
             local src = self._bb
             if src and src.setInverse and bb:getInverse() ~= src:getInverse() then
