@@ -2914,6 +2914,8 @@ return {
     ["%1（仿生阅读）"] = "%1 (Bionic Reading)",
     ["正在生成仿生版"] = "Generating bionic version…",
     ["仿生阅读生成失败：%1"] = "Bionic Reading failed: %1",
+    ["仿生阅读生成失败"] = "Bionic Reading failed",
+    ["这本书的每一章都会词首加粗显示；仿生章里的划线不会保存，原章不变。继续？"] = "Every chapter of this book will be shown with bolded word starts; highlights in bionic chapters are not saved and the original chapter is unchanged. Continue?",
     ["仿生版已生成"] = "Bionic version generated",
     ["仿生版已生成，现在打开？"] = "Bionic version generated. Open now?",
     ["非 EPUB 格式会导出为新文件，图片不保留；仿生版另存，原书保留不变。继续？"] = "Non-EPUB books are exported to a new file without images; the original is kept. Continue?",

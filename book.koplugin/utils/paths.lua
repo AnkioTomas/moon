@@ -8,9 +8,9 @@ Moon 目录布局（$DATA/.moon）
     cache/
       <source>/
         book/<slug>/     slug = md5(stable_id)。章节是 N.html，整本是 book.*
-                         衍生版一律在子目录里：bilingual/ reflow/
+                         衍生版一律在子目录里：bilingual/ reflow/ bionic/
                          整本是 book.epub（或 fb2/html）加 meta.json
-                         双语章是 bilingual/N.html，路径由章号拼出，不跟原章坐在一层
+                         双语章是 bilingual/N.html、仿生章是 bionic/N.html，路径由章号拼出，不跟原章坐在一层
         image/           网络图片 / 封面
       image/             不属于特定源的网络图片
       online/            ankio.net 接口 JSON；必应 / 摸鱼日报图同目录
@@ -246,16 +246,33 @@ function P.legacyBilingualChapterPath(path, tag)
     return (origin:gsub("%.html$", "")) .. ".bi-" .. tag .. ".html"
 end
 
---- 双语章 → 原章。新排版在 bilingual/ 下（`N.html` 或全文 `N.full.html`），
+--- 双语章 / 仿生章 → 原章。新排版在 bilingual/ 下（`N.html` 或全文 `N.full.html`），
 --- 自带译文是同目录的 `N.embed.html`，旧排版是 `N.bi-<tag>.html`。其它路径原样返回。
 ---@param path string
 ---@return string
 function P.chapterOrigin(path)
     local dir, idx = path:match("^(.*)/bilingual/(%d+)%.full%.html$")
     if not dir then dir, idx = path:match("^(.*)/bilingual/(%d+)%.html$") end
+    if not dir then dir, idx = path:match("^(.*)/bionic/(%d+)%.html$") end
     if dir then return dir .. "/" .. idx .. ".html" end
     path = path:gsub("%.embed%.html$", ".html")
     return (path:gsub("%.bi%-[^/]+%.html$", ".html"))
+end
+
+--- 章节仿生版：`.../N.html` → `.../bionic/N.html`。
+---@param path string 原章
+---@return string
+function P.bionicChapterPath(path)
+    local dir, idx = path:match("^(.*)/(%d+)%.html$")
+    if not dir then return path end
+    return dir .. "/bionic/" .. idx .. ".html"
+end
+
+--- 是不是章节仿生版（加粗标签改了文本节点序号，划线坐标和原章不通用）。
+---@param path string
+---@return boolean
+function P.isBionicChapter(path)
+    return path:match("/bionic/%d+%.html$") ~= nil
 end
 
 --- 插件 SQLite 路径：$DATA/.moon/book.sqlite3

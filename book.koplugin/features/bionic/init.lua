@@ -15,6 +15,7 @@ local DerivedNote = require("reader.session.derived_note")
 local Fs = require("utils.fs")
 local JSON = require("json")
 local Markup = require("features.bionic.markup")
+local MoonSettings = require("utils.settings")
 local readMeta = DerivedNote.readMeta
 local T = require("ffi/util").template
 local _ = require("gettext")
@@ -102,22 +103,76 @@ local function prepare(ui, identity)
     return input
 end
 
+---@param identity BookIdentity
+---@return string
+local function chapterKey(identity)
+    return identity.source_id .. ":" .. identity.stable_id
+end
+
+--- 章节源：这本书是否开着仿生（settings/bionic.lua 的 chapter["<source_id>:<stable_id>"]）。
+---@param identity BookIdentity
+---@return boolean
+function Bionic.chapterOn(identity)
+    return MoonSettings.get("features.bionic").chapter[chapterKey(identity)] == true
+end
+
+---@param identity BookIdentity
+---@param on boolean
+local function setChapter(identity, on)
+    local settings = MoonSettings.get("features.bionic")
+    settings.chapter[chapterKey(identity)] = on or nil
+    MoonSettings.save("features.bionic")
+end
+
+---@param origin string 原章
+---@param dest string
+---@return boolean
+local function fresh(origin, dest)
+    local lfs = require("libs/libkoreader-lfs")
+    local a, b = lfs.attributes(dest, "modification"), lfs.attributes(origin, "modification")
+    return a ~= nil and b ~= nil and a >= b
+end
+
+--- reader.chapter_variant 挂点（单一提供者，本模块排在 translate 之后所以取到的是这里）：
+--- 本书开着双语时让位给双语章，否则开着仿生就返回本章仿生版（现做，纯字符串处理）。
+---@param identity BookIdentity
+---@param idx integer
+---@param path string 原章
+---@return string|nil
+function Bionic.resolveChapter(identity, idx, path)
+    local Paths = require("utils.paths")
+    local bilingual = require("features.translate.chapter")
+    if bilingual.get(identity) or not Bionic.chapterOn(identity) then
+        return bilingual.resolve(identity, idx, path)
+    end
+    local origin = Paths.chapterOrigin(path)
+    local dest = Paths.bionicChapterPath(origin)
+    if fresh(origin, dest) then return dest end
+    local html = Fs.read(origin)
+    if not html then return nil end
+    assert(Paths.ensureDir(dest:match("^(.*)/[^/]+$")))
+    if not Fs.write(dest, Markup.apply(html)) then return nil end
+    return dest
+end
+
 --- 正在读仿生版（面板按钮高亮）。
 ---@param ui table
 ---@return boolean
 function Bionic.active(ui)
+    if require("utils.paths").isBionicChapter(ui.document.file) then return true end
     local meta = readMeta(workDir(require("reader.session").current().identity))
     return meta ~= nil and meta.file == ui.document.file
 end
 
---- 整本书的 CREngine 文档才能做；章节源、属主源已卸载的不做。
+--- CREngine 文档才能做（章节源按章做）；属主源已卸载的不做。
 --- 读别的衍生版时不做：衍生版的划线只会和它的原书收敛，再套一层就回不到笔记库。
 ---@param ui table
 ---@return boolean
 function Bionic.available(ui)
     local session = require("reader.session").current()
     local source = session and session.identity.source
-    if source == nil or source.type == "chapter" or ui.rolling == nil then return false end
+    if source == nil or ui.rolling == nil then return false end
+    if source.type == "chapter" then return true end
     return DerivedNote.originOf(ui.document.file) == nil or Bionic.active(ui)
 end
 
@@ -199,11 +254,52 @@ local function start(ui, identity)
     }
 end
 
+--- 章节源：按书开关，仿生章随开章生成；切换后按本章内进度重开本章。
+---@param ui table
+---@param identity BookIdentity
+local function toggleChapter(ui, identity)
+    local Toast = require("ui.themes.widgets.toast")
+    local Paths = require("utils.paths")
+    local function flip()
+        local on = not Bionic.chapterOn(identity)
+        setChapter(identity, on)
+        local origin = Paths.chapterOrigin(ui.document.file)
+        local idx = tonumber(identity.chapter_idx)
+        local target = Bionic.resolveChapter(identity, idx, origin) or origin
+        if on and target == origin then
+            setChapter(identity, false)
+            Toast:new{ text = _("仿生阅读生成失败") }:show()
+            return
+        end
+        if target == ui.document.file then return end
+        local settings = require("docsettings"):open(target)
+        local Prefs = require("reader.prefs")
+        local prefs = Prefs.capture(ui)
+        if prefs then Prefs.write(settings, prefs) end
+        settings:delSetting("last_xpointer")
+        settings:saveSetting("last_percent", ui.rolling:getLastPercent())
+        settings:flush()
+        local ok, err = require("book.store").touch(target, identity, { chapter_idx = idx })
+        if not ok then
+            Toast:new{ text = err }:show()
+            return
+        end
+        ui:switchDocument(target)
+    end
+    if Bionic.chapterOn(identity) then return flip() end
+    require("ui.themes.widgets.confirm"):new{
+        text = _("这本书的每一章都会词首加粗显示；仿生章里的划线不会保存，原章不变。继续？"),
+        ok_text = _("继续"),
+        ok_callback = flip,
+    }:show()
+end
+
 --- 快捷面板入口：读仿生版时切回原书；正在生成时跟随进度；否则打开已有仿生版或生成。
 ---@param ui table
 function Bionic.show(ui)
     local session = require("reader.session").current()
     local identity, fraction = session.identity, session.fraction
+    if identity.source.type == "chapter" then return toggleChapter(ui, identity) end
     local meta = readMeta(workDir(identity))
     if meta and ui.document.file == meta.file then
         switchTo(ui, meta.origin, fraction, meta.origin)
@@ -235,5 +331,8 @@ function Bionic.show(ui)
 end
 
 require("utils.extension").add("note.derived_dirs", Bionic.DIR)
+require("utils.extension").add("reader.chapter_variant", function(identity, idx, path)
+    return require("ui.guard").call("chapter bionic", Bionic.resolveChapter, identity, idx, path)
+end)
 
 return Bionic

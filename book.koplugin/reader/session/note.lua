@@ -116,6 +116,11 @@ function SessionNote.save(ui, identity, changed, done)
         if done then done(true) end
         return
     end
+    -- 仿生章的坐标原章不认：不存，划线只在原章上做。
+    if require("utils.paths").isBionicChapter(file) then
+        if done then done(true) end
+        return
+    end
     local bilingual = identity.chapter_idx ~= nil and require("utils.paths").chapterOrigin(file) ~= file
     if bilingual and ui.annotation then
         SessionNote._untranslate(ui.document, ui.annotation.annotations)
