@@ -21,6 +21,16 @@ package.preload["ui.themes.widgets.row"] = function()
         end,
     }
 end
+local requested
+package.preload["features.panel.plugin_actions"] = function()
+    return {
+        rows = function(ctx)
+            requested = { ctx = ctx }
+            return { { text = "插件甲", value = { id = "a" }, enabled = true } }
+        end,
+        pick = function(scope, entry, on_add) requested.scope, requested.entry = scope, entry end,
+    }
+end
 package.preload["features.panel.desktop"] = function()
     return {
         options = function()
@@ -93,7 +103,7 @@ local desktop = { plugin = { ui = {} }, updateView = function() end }
 local desktop_rows = QuickPanel.rows("desktop", desktop)
 local reader_rows = QuickPanel.rows("reader", desktop)
 
-Assert.len(desktop_rows, 3)
+Assert.len(desktop_rows, 3)  -- 2 个动作 + 1 个插件入口
 Assert.len(reader_rows, 2)
 
 -- 有前光 / 色温的设备多出两个滑块开关，点一下翻转并落盘。
@@ -143,15 +153,10 @@ Assert.is_true(built.chevron)
 Assert.eq(QuickPanel.enabledCount("desktop"), 1)
 Assert.eq(QuickPanel.enabledCount("reader"), 1)
 
-local requested
-package.preload["features.panel.plugin_actions"] = function()
-    return { choose = function(scope, ctx, on_add) requested = { scope, ctx, on_add } end }
-end
-desktop_rows[3](400)
-Assert.eq(built.title, "添加插件入口")
+local plugin_rows = QuickPanel.rows("desktop", desktop)
+plugin_rows[#plugin_rows](400)
+Assert.eq(built.title, "插件甲")
+Assert.eq(requested.ctx.ui, desktop.plugin.ui)
 built.callback()
-Assert.eq(requested[1], "desktop")
-Assert.eq(requested[2].ui, desktop.plugin.ui)
-reader_rows[2](400)
-built.callback()
-Assert.eq(requested[1], "reader")
+Assert.eq(requested.scope, "desktop")
+Assert.eq(requested.entry.id, "a")

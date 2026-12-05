@@ -115,16 +115,24 @@ end
 ---@return BookQuickPanelSettingRowFactory[]
 function QuickPanel.rows(scope, desktop)
     local rows = optionRows(desktop, PANELS[scope].options())
-    rows[#rows + 1] = function(iw)
-        return Row.widget({
-            width = iw, icon = "extension", title = _("添加插件入口"),
-            callback = function()
-                require("features.panel.plugin_actions").choose(scope, { ui = desktop.plugin.ui }, function(id)
-                    PANELS[scope].setEnabled(id, true)
-                    desktop:updateView()
-                end)
-            end,
-        })
+    local Actions = require("features.panel.plugin_actions")
+    local pinned = {}
+    for _idx, option in ipairs(PANELS[scope].options()) do pinned[option.id] = true end
+    for _idx, row in ipairs(Actions.rows({ ui = desktop.plugin.ui })) do
+        if not pinned["plugin:" .. scope .. ":" .. row.value.id] then
+            rows[#rows + 1] = function(iw)
+                return Row.widget({
+                    width = iw, icon = "extension", title = row.text, status = _("关闭"),
+                    chevron = row.enabled,
+                    callback = row.enabled and function()
+                        Actions.pick(scope, row.value, function(id)
+                            PANELS[scope].setEnabled(id, true)
+                            desktop:updateView()
+                        end)
+                    end or nil,
+                })
+            end
+        end
     end
     if scope == "desktop" then
         local Device = require("device")
