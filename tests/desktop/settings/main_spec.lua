@@ -381,7 +381,7 @@ for _, section in ipairs(desk.sections()) do
 end
 Assert.eq(desk_by_section["顶栏与底栏"]:sub(1, #"底部导航名称"), "底部导航名称")
 Assert.is_true(desk_by_section["顶栏与底栏"]:find("桌面顶栏", 1, true) ~= nil)
-Assert.eq(desk_by_section["页面"], "图书馆,订阅,书城,统计")
+Assert.eq(desk_by_section["页面"], "首页,图书馆,订阅,书城,统计")
 Assert.is_true(desk_by_section["快捷面板"]:find("桌面快捷面板", 1, true) ~= nil)
 
 -- 订阅是三级页：点开才见开关

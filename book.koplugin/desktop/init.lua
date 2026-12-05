@@ -145,10 +145,11 @@ end
 --- 按开关生成 Desktop 底栏 Tab（书城：有可搜索来源才出现）。
 ---@return table tabs, number room
 local function desktopTabs()
-    local tabs = {
-        { id = "home", text = _("首页"), icon = "home" },
-        { id = "library", text = _("图书馆"), icon = "local_library" },
-    }
+    local tabs = {}
+    if MoonSettings.get("desktop").home_enabled ~= false then
+        tabs[#tabs + 1] = { id = "home", text = _("首页"), icon = "home" }
+    end
+    tabs[#tabs + 1] = { id = "library", text = _("图书馆"), icon = "local_library" }
     if #StorePage.providers() > 0 then
         tabs[#tabs + 1] = { id = "store", text = _("书城"), icon = "storefront" }
     end
@@ -195,7 +196,7 @@ local function syncTabs(self)
     for _idx, t in ipairs(self._tabs) do
         if t.id == self.tab then return end
     end
-    self.tab = "home"
+    self.tab = self._tabs[1].id
 end
 
 --- 外壳签名：任一项变了，顶栏 / 底栏高度或配色就可能变，只能整壳重建。
@@ -650,7 +651,7 @@ end
 
 --- Home 键：切回首页 tab（已在首页则无变化）。
 function Desktop:onDesktopHome()
-    self:switchTab("home")
+    self:switchTab(self._tabs[1].id)
     return true
 end
 
@@ -683,8 +684,8 @@ function Desktop:onDesktopBack()
         return true
     end
     -- 根页：先退回首页；已在首页才退出，且要确认（纯按键机 Back 是常用键，误触即退出）。
-    if self.tab ~= "home" then
-        self:switchTab("home")
+    if self.tab ~= self._tabs[1].id then
+        self:switchTab(self._tabs[1].id)
         return true
     end
     logger.dbg("desktop back root exit", self.tab)

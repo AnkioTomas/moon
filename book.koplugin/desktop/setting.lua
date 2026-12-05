@@ -13,6 +13,8 @@ return {
         -- 启动项为月读时，顶部菜单的抽屉（文件浏览器）图标直接回月读桌面。
         drawer_opens_desktop = true,
         insight_enabled = true,
+        -- 关掉后底栏不显示首页，启动与回退都落到图书馆。
+        home_enabled = true,
         -- 底栏内置页签的自定义图标：页签 id → 图片路径（desktop/tab_icons.lua）。
         tab_icons = {},
         -- 底栏页签顺序：页签 key 列表（desktop/tab_order.lua），空 = 内置顺序。

@@ -6,6 +6,8 @@
 
 return {
     defaults = {
+        -- 并排组合：每组 ≥2 个组件 id，同页合成一行（Layout.cleanGroups 校验）。
+        home_rows = {},
         home_weather_city = "",
         -- 天气数据源：空 = 接口默认；auto / open-meteo / wttr / 7timer / met。
         home_weather_source = "",

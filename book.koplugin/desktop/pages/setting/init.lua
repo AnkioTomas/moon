@@ -26,6 +26,7 @@ local LibrarySettings = require("desktop.pages.setting.library")
 local DesktopSettings = require("desktop.pages.setting.desktop")
 local TopbarSettings = require("desktop.pages.setting.topbar")
 local InsightSettings = require("desktop.pages.setting.insight")
+local HomeSettings = require("desktop.pages.setting.home")
 local Language = require("desktop.pages.setting.language")
 local Maintenance = require("desktop.pages.setting.maintenance")
 local AISettings = require("desktop.pages.setting.ai")
@@ -216,6 +217,15 @@ local function coreEntries(desktop)
         },
         -- 页面：底栏四个内容页的设置，一律三级叠层（图书馆 / 订阅 / 书城 / 统计）。
         {
+            group = "desktop", order = 39, id = "home", icon = "home", title = _("首页"),
+            subtitle = _("显示首页、组件并排组合"),
+            page = {
+                title = _("首页"),
+                docs = "/manual/desktop/pages",
+                sections = function() return HomeSettings:sections(desktop) end,
+            },
+        },
+        {
             group = "desktop", order = 40, id = "library", icon = "local_library", title = _("图书馆"),
             subtitle = _("书架布局、封面与点击行为"),
             page = {
@@ -381,9 +391,9 @@ local GROUP_FOLDERS = {
         },
         {
             id = "pages", icon = "dashboard", title = _("页面"),
-            subtitle = _("图书馆、订阅、书城、统计"),
+            subtitle = _("首页、图书馆、订阅、书城、统计"),
             -- 订阅是 feature:subscribe:main；其余核心裸 id。
-            match = { "library", "feature:subscribe", "store", "insight" },
+            match = { "home", "library", "feature:subscribe", "store", "insight" },
         },
         {
             id = "actions", icon = "dashboard_customize", title = _("快捷面板"),
