@@ -1996,7 +1996,7 @@ return {
     ["桌面底栏的其它插件入口"] = "Other plugins' entries in the bottom bar",
     ["按时间或天气调整"] = "Adjust by time or weather",
     ["图片文字识别"] = "Image text recognition",
-    ["页内显示微信读书段评"] = "Show WeChat Reading paragraph reviews inline",
+    ["页内显示他人段评"] = "Show other readers' paragraph reviews inline",
     ["阅读页右滑打开"] = "Swipe right in the reader to open",
     ["占用查看与清理"] = "Usage and cleanup",
     ["每日壁纸"] = "Daily wallpaper",
