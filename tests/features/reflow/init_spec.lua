@@ -246,7 +246,7 @@ sidecars[dir .. "/book.epub"] = { last_xpointer = "/body/old", doc_pages = 200 }
 Reflow.show(origin_ui)
 local sheet = Themed.last("sheet")
 Assert.eq(sheet.items[1].text, "打开排版版")
-Assert.eq(sheet.items[2].text, "重新排版")
+Assert.eq(sheet.items[2].text, "重新转换")
 sheet.items[1].callback()
 local target = sidecars[dir .. "/book.epub"]
 Assert.is_nil(target.last_xpointer, "两版 xpointer 不通用")

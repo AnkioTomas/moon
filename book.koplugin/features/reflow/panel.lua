@@ -1,4 +1,4 @@
---[[-- 优化排版快捷动作。
+--[[-- 转为 EPUB 快捷动作。
 @module koplugin.book.features.reflow.panel
 --]]
 
@@ -11,9 +11,9 @@ local Panel = {}
 function Panel.actions()
     return {{
         id = "reflow",
-        title = _("优化排版"),
+        title = _("转为 EPUB"),
         category = _("排版"),
-        hint = _("把整本书转成 EPUB 重新排版，原书保留"),
+        hint = _("只留文字、重新识别章节转成 EPUB，原书保留"),
         icon = "auto_fix_high",
         scope = "reader",
         ---@param ctx BookQuickPanelContext|nil

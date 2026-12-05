@@ -7,7 +7,7 @@ feature 元信息：功能开关页的名称、说明与能力清单。约定见
 local _ = require("gettext")
 
 return {
-    name = _("重新排版"),
-    description = _("整本书转成 EPUB 重排"),
-    abilities = { _("整本书重新排版"), _("TXT 与其它格式通用") },
+    name = _("转为 EPUB"),
+    description = _("整本书取出文字，重新识别章节，转成 EPUB 阅读"),
+    abilities = { _("重新识别章节、合并断行"), _("TXT 与其它格式通用") },
 }

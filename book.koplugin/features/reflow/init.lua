@@ -1,5 +1,5 @@
 --[[--
-重新排版：取出整本书的纯文字，重新识别章节、合并断行，生成 EPUB 放在这本书的缓存工作目录里。原书不动。
+转为 EPUB（原名重新排版）：取出整本书的纯文字，重新识别章节、合并断行，生成 EPUB 放在这本书的缓存工作目录里。原书不动。
 
 文件（`<书的工作目录>/reflow/`，随清缓存 / 删书一起清掉）：
 - `book.epub`：排版版。
@@ -420,9 +420,9 @@ function Reflow.show(ui)
         start(ui, identity, false)
         return
     end
-    require("ui.themes.widgets.sheet"):new{ title = _("优化排版"), items = {
+    require("ui.themes.widgets.sheet"):new{ title = _("转为 EPUB"), items = {
         { text = _("打开排版版"), callback = function() switchTo(ui, identity, meta.file, fraction) end },
-        { text = _("重新排版"), callback = function() start(ui, identity, true) end },
+        { text = _("重新转换"), callback = function() start(ui, identity, true) end },
     } }:show()
 end
 
