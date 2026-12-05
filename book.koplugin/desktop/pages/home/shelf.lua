@@ -68,41 +68,44 @@ function M.showAuthor()
     return home().home_shelf_show_author == true
 end
 
---- 编辑态设置：单行 / 多行（2–4 行或自动），每行本数。
+--- 编辑态设置表单：行数（含自动）、每行本数、书名 / 作者。
 ---@param desktop BookDesktop
 function M:showSettings(desktop)
-    local rows = M.rows()
-    local function pick(n)
-        if M.rows() == n then return end
-        save("home_shelf_rows", n)
-        desktop:onEvent("home_refresh")
-    end
-    local function opt(n, label)
-        return { text = label, checked = rows == n, callback = function() pick(n) end }
-    end
-    require("ui.themes.widgets.list"):new{
-        title = M.label, centered = true,
-        items = {
-            opt(1, _("一行")), opt(2, _("两行")), opt(3, _("三行")), opt(4, _("四行")), opt(0, _("自动")),
-            { text = _("显示标题"), checked = M.showTitle(), callback = function()
-                save("home_shelf_show_title", not M.showTitle())
-                desktop:onEvent("home_refresh")
-            end },
-            { text = _("显示作者"), checked = M.showAuthor(), callback = function()
-                save("home_shelf_show_author", not M.showAuthor())
-                desktop:onEvent("home_refresh")
-            end },
-            { text = T(_("每行 %1 本"), M.cols()), chevron = true, callback = function()
-                require("ui.themes.widgets.spin"):new{
-                    title = _("每行数量"),
-                    fields = { { value = M.cols(), min = MIN_COLS, max = MAX_COLS } },
-                    callback = function(value)
-                        save("home_shelf_cols", math.max(MIN_COLS, math.min(MAX_COLS, math.floor(tonumber(value) or DEFAULT_COLS))))
-                        desktop:onEvent("home_refresh")
-                    end,
-                }:show()
-            end },
-        },
+    local function refresh() desktop:onEvent("home_refresh") end
+    require("ui.themes.widgets.settings"):new{
+        title = M.label,
+        items = function(page)
+            return {
+                { title = _("行数"), icon = "view_agenda",
+                  items = {
+                      { value = 1, text = _("一行") }, { value = 2, text = _("两行") },
+                      { value = 3, text = _("三行") }, { value = 4, text = _("四行") },
+                      { value = 0, text = _("自动") },
+                  },
+                  current = M.rows(),
+                  on_select = function(value)
+                      save("home_shelf_rows", value)
+                      refresh()
+                  end },
+                { title = _("每行数量"), icon = "grid_view", chevron = true, status = T(_("%1 本"), M.cols()),
+                  callback = function()
+                      require("ui.themes.widgets.spin"):new{
+                          title = _("每行数量"),
+                          fields = { { value = M.cols(), min = MIN_COLS, max = MAX_COLS } },
+                          callback = function(value)
+                              save("home_shelf_cols", math.max(MIN_COLS, math.min(MAX_COLS, math.floor(tonumber(value) or DEFAULT_COLS))))
+                              refresh()
+                              page:updateView()
+                          end,
+                      }:show()
+                      return false
+                  end },
+                { title = _("显示书名"), toggle = true, checked = M.showTitle(),
+                  callback = function() save("home_shelf_show_title", not M.showTitle()) refresh() end },
+                { title = _("显示作者"), toggle = true, checked = M.showAuthor(),
+                  callback = function() save("home_shelf_show_author", not M.showAuthor()) refresh() end },
+            }
+        end,
     }:show()
 end
 

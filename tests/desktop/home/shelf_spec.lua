@@ -31,7 +31,7 @@ package.preload["ui.widgets.cover"] = function()
     }
 end
 local list_opts
-package.preload["ui.themes.widgets.list"] = function()
+package.preload["ui.themes.widgets.settings"] = function()
     return { new = function(_self, opts) list_opts = opts return { show = function() end } end }
 end
 package.preload["ui.widgets.book"] = function() return { captionExtra = function() return 20 end } end
@@ -79,14 +79,18 @@ Assert.is_false(captions[1].title)
 Assert.is_true(captions[1].author)
 local shelf_events = {}
 Shelf:showSettings({ onEvent = function(_, e) shelf_events[#shelf_events + 1] = e end })
-Assert.eq(list_opts.items[6].text, "显示标题")
-Assert.is_false(list_opts.items[6].checked)
-Assert.eq(list_opts.items[7].text, "显示作者")
-Assert.is_true(list_opts.items[7].checked)
-list_opts.items[6].callback()
+local shelf_items = list_opts.items({ updateView = function() end })
+Assert.eq(shelf_items[3].title, "显示书名")
+Assert.is_false(shelf_items[3].checked)
+Assert.eq(shelf_items[4].title, "显示作者")
+Assert.is_true(shelf_items[4].checked)
+shelf_items[3].callback()
 Assert.is_true(Shelf.showTitle())
 Assert.eq(shelf_events[1], "home_refresh")
-list_opts.items[7].callback()
+shelf_items[1].on_select(3)
+Assert.eq(Shelf.rows(), 3)
+shelf_items[1].on_select(1)
+shelf_items[4].callback()
 Assert.is_false(Shelf.showAuthor())
 home.home_shelf_show_title, home.home_shelf_show_author = true, false
 

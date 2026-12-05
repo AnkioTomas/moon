@@ -93,17 +93,29 @@ local function opacity()
 end
 M.opacity = opacity
 
---- 编辑态设置：卡片底色不透明度。
+--- 编辑态设置表单：卡片底色不透明度。
 ---@param desktop BookDesktop
 function M:showSettings(desktop)
-    require("ui.themes.widgets.spin"):new{
-        title = _("卡片底色不透明度（%）"),
-        fields = { { value = opacity(), min = 0, max = 100, step = 10 } },
-        callback = function(value)
-            local home = MoonSettings.get("desktop.pages.home")
-            home.home_stats_opacity = value
-            MoonSettings.save("desktop.pages.home", home)
-            desktop:onEvent("home_refresh")
+    require("ui.themes.widgets.settings"):new{
+        title = M.label,
+        items = function(page)
+            return { {
+                title = _("卡片底色不透明度"), icon = "opacity", chevron = true, status = opacity() .. "%",
+                callback = function()
+                    require("ui.themes.widgets.spin"):new{
+                        title = _("卡片底色不透明度（%）"),
+                        fields = { { value = opacity(), min = 0, max = 100, step = 10 } },
+                        callback = function(value)
+                            local home = MoonSettings.get("desktop.pages.home")
+                            home.home_stats_opacity = value
+                            MoonSettings.save("desktop.pages.home", home)
+                            desktop:onEvent("home_refresh")
+                            page:updateView()
+                        end,
+                    }:show()
+                    return false
+                end,
+            } }
         end,
     }:show()
 end
