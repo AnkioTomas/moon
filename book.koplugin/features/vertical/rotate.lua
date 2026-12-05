@@ -62,9 +62,19 @@ local function patchDocument(document)
             self.buffer, self.render_color, Screen.night_mode and self._nightmode_images,
             self._smooth_scaling, Screen.sw_dithering)
         if require("features.vertical.image_page").draw(self, target, x, y, rect.w, rect.h) then return end
-        self.buffer:rotate(-90)
-        target:blitFrom(self.buffer, x, y, 0, 0, rect.w, rect.h)
-        self.buffer:rotate(90)
+        local buffer = self.buffer
+        -- 软件夜间屏幕 inverse=1 而页缓冲是 0，blitFrom 对不上会整页退回 Lua 逐像素（约 3 秒）。
+        -- 引擎每次整页重画，缓冲可以就地反色（走 C）再对齐标志；Android 整屏送显时才反色，不能预反。
+        local match = target:getInverse() == 1 and not os.getenv("IS_ANDROID") and Blitbuffer:getUseCBB()
+        buffer:setInverse(0)
+        buffer:rotate(-90)
+        if match then
+            buffer:invertRect(0, 0, buffer:getWidth(), buffer:getHeight())
+            buffer:setInverse(1)
+        end
+        target:blitFrom(buffer, x, y, 0, 0, rect.w, rect.h)
+        buffer:setInverse(0)
+        buffer:rotate(90)
     end
 
     local getWord = document.getWordFromPosition
