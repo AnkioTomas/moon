@@ -287,7 +287,9 @@ end
 
 --- 按当前设置写地点后 ensure；未过期不拉网，换地点才拆掉重拉。
 function M:bindCity()
-    OnlineWeather.city = Text.trim(MoonSettings.get("desktop.pages.home").home_weather_city)
+    local home = MoonSettings.get("desktop.pages.home")
+    OnlineWeather.city = Text.trim(home.home_weather_city)
+    OnlineWeather.source = home.home_weather_source
 end
 
 --- 失败或缺温度保留旧天气；数据变化由 watch 回调重绘。
@@ -358,16 +360,27 @@ local function rejectPlace(city)
     return true
 end
 
+--- 数据源选项；空值走接口默认（wttr.in），其余由服务端代请求并统一格式。
+local SOURCES = {
+    { value = "", text = _("默认") },
+    { value = "auto", text = _("自动择优") },
+    { value = "open-meteo", text = "Open-Meteo" },
+    { value = "wttr", text = "wttr.in" },
+    { value = "7timer", text = "7Timer" },
+    { value = "met", text = "MET Norway" },
+}
+
 --- 试查一次天气并提示结果，不保存。
 ---@param city string
+---@param source string
 ---@param desktop BookDesktop
 ---@param done fun() 查完（无论成败）
-local function probe(city, desktop, done)
+local function probe(city, source, desktop, done)
     local loading = require("ui.themes.widgets.progress_dialog"):new{
         title = city, text = _("正在测试…"), dismissable = false,
     }
     loading:show()
-    OnlineWeather:fetch({ city = city, ttl = 0 }, function(wx)
+    OnlineWeather:fetch({ city = city, source = source, ttl = 0 }, function(wx)
         done()
         loading:close()
         if desktop.closed then return end
@@ -380,35 +393,63 @@ local function probe(city, desktop, done)
     end)
 end
 
---- 编辑态设置：天气地点输入框。地名不合规时提示后带着原输入重开。
+--- 编辑态设置表单：天气地点、数据源；extra(page) 可追加行（时间天气的左右顺序）。
 ---@param desktop BookDesktop
----@param text string|nil 重开时保留的输入
-function M:showSettings(desktop, text)
-    local home = MoonSettings.get("desktop.pages.home")
+---@param extra (fun(page: table): table[])|nil
+function M:showSettings(desktop, extra)
+    local function save(key, value)
+        local home = MoonSettings.get("desktop.pages.home")
+        home[key] = value
+        MoonSettings.save("desktop.pages.home", home)
+        desktop:onEvent("home_refresh")
+    end
+    --- 地名不合规时提示后带着原输入重开。
+    local function editCity(page, text)
+        local home = MoonSettings.get("desktop.pages.home")
+        require("ui.themes.widgets.input"):new{
+            title = _("天气地点"),
+            fields = { {
+                label = _("留空按 IP 定位。填写请用英文字母，例如 Shanghai。"),
+                text = text or home.home_weather_city or "",
+                hint = "Shanghai",
+            } },
+            ok_text = _("保存"),
+            callback = function(raw)
+                local city = Text.trim(raw)
+                if rejectPlace(city) then return editCity(page, raw) end
+                save("home_weather_city", city)
+                page:updateView()
+            end,
+        }:show()
+    end
     local testing = false
-    require("ui.themes.widgets.input"):new{
-        title = _("天气地点"),
-        fields = { {
-            label = _("留空按 IP 定位。填写请用英文字母，例如 Shanghai。"),
-            text = text or home.home_weather_city or "",
-            hint = "Shanghai",
-        } },
-        ok_text = _("保存"),
-        actions = { { text = _("测试"), callback = function(raw)
-            local city = Text.trim(raw)
-            if testing or rejectPlace(city) then return end
-            testing = true
-            probe(city, desktop, function() testing = false end)
-        end } },
-        callback = function(raw)
-            local city = Text.trim(raw)
-            if rejectPlace(city) then
-                self:showSettings(desktop, raw)
-                return
-            end
-            home.home_weather_city = city
-            MoonSettings.save("desktop.pages.home", home)
-            desktop:onEvent("home_refresh")
+    require("ui.themes.widgets.settings"):new{
+        title = self.label or _("天气"),
+        items = function(page)
+            local home = MoonSettings.get("desktop.pages.home")
+            local city = Text.trim(home.home_weather_city)
+            local items = {
+                { title = _("天气地点"), icon = "location_on", chevron = true,
+                  status = city ~= "" and city or _("按 IP 定位"),
+                  callback = function() editCity(page) return false end },
+                { title = _("数据源"), icon = "cloud", items = SOURCES,
+                  current = home.home_weather_source or "",
+                  on_select = function(value) save("home_weather_source", value) end },
+            }
+            for _idx, item in ipairs(extra and extra(page) or {}) do items[#items + 1] = item end
+            return items
+        end,
+        buttons = function(page)
+            return {
+                { text = _("测试"), callback = function()
+                    if testing then return end
+                    testing = true
+                    local home = MoonSettings.get("desktop.pages.home")
+                    probe(Text.trim(home.home_weather_city), home.home_weather_source or "", desktop,
+                        function() testing = false end)
+                end },
+                { text = _("完成"), variant = "primary", callback = function() page:close() end },
+            }
         end,
     }:show()
 end

@@ -7,6 +7,8 @@
 return {
     defaults = {
         home_weather_city = "",
+        -- 天气数据源：空 = 接口默认；auto / open-meteo / wttr / 7timer / met。
+        home_weather_source = "",
         home_clock_weather_order = "weather_left",
         home_recent_list_rows = 2,
         home_recent_list_cols = 4,

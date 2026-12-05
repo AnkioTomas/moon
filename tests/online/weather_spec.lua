@@ -30,6 +30,10 @@ do -- 有城市 + 默认 TTL + 丰富字段
     Weather:fetch({ city = "Shanghai" }, function(data) got = data end)
     Assert.eq(requests[1].url, "https://api.ankio.net/weather?city=Shanghai")
     Assert.is_nil(Weather.city, "试查不写回 city")
+    Weather:fetch({ city = "Shanghai", source = "open-meteo" }, function() end)
+    Assert.eq(requests[#requests].url, "https://api.ankio.net/weather?city=Shanghai&source=open-meteo")
+    Assert.is_nil(Weather.source, "试查不写回 source")
+    requests[#requests] = nil
     Assert.eq(requests[1].opts.cache_ttl, 0)
     Assert.is_true(requests[1].opts.allow_redirects)
     requests[1].cb([[{

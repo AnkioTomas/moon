@@ -55,20 +55,23 @@ function M.saveOrder(value)
     MoonSettings.save("desktop.pages.home", home)
 end
 
---- 编辑态设置：天气地点 + 左右顺序。
+--- 编辑态设置表单：天气地点、数据源 + 左右顺序。
 ---@param desktop BookDesktop
 function M:showSettings(desktop)
-    require("ui.themes.widgets.sheet"):new{
-        title = M.label,
-        items = {
-            { text = _("天气地点"), callback = function() Weather:showSettings(desktop) end },
-            -- 按钮是动作：当前时间在左就写「天气在左」。
-            { text = M.order() == ORDER_CLOCK and _("天气在左") or _("时间在左"), callback = function()
-                M.saveOrder(M.order() == ORDER_WEATHER and ORDER_CLOCK or ORDER_WEATHER)
+    Weather.showSettings({ label = M.label }, desktop, function()
+        return { {
+            title = _("左右顺序"), icon = "swap_horiz",
+            items = {
+                { value = ORDER_WEATHER, text = _("天气在左") },
+                { value = ORDER_CLOCK, text = _("时间在左") },
+            },
+            current = M.order(),
+            on_select = function(value)
+                M.saveOrder(value)
                 desktop:onEvent("home_refresh")
-            end },
-        },
-    }:show()
+            end,
+        } }
+    end)
 end
 
 --- 惰性创建时钟和天气子组件。

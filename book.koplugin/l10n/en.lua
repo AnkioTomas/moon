@@ -2884,4 +2884,9 @@ return {
     ["重新分析本书的人物与地点"] = "Re-analyze characters and places in this book",
     ["重新拉取本章的他人段评"] = "Reload others' paragraph reviews for this chapter",
     ["重新拉取这本书的目录"] = "Reload the contents of this book",
+    ["卡片底色不透明度"] = "Card background opacity",
+    ["天气"] = "Weather",
+    ["左右顺序"] = "Left/right order",
+    ["按 IP 定位"] = "Locate by IP",
+    ["自动择优"] = "Auto (best available)",
 }

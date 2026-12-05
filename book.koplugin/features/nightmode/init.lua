@@ -221,7 +221,9 @@ end)
 --- 取当前天气（只读缓存并订阅，不自己拉网：首页放了天气组件才会有数据）。没有数据时倍率为 1。
 function NightMode.refreshWeather()
     local Weather = require("online.weather")
-    Weather.city = Text.trim(MoonSettings.get("desktop.pages.home").home_weather_city)
+    local home = MoonSettings.get("desktop.pages.home")
+    Weather.city = Text.trim(home.home_weather_city)
+    Weather.source = home.home_weather_source
     local function apply(wx)
         local g = WEATHER_GAIN[Weather.iconKey(wx and wx.code, wx and wx.desc)] or 1
         if g == gain then return end
@@ -293,7 +295,9 @@ end
 ---@param cb fun(ok: boolean, city: string|nil)
 function NightMode.locate(cb)
     local Weather = require("online.weather")
-    Weather.city = Text.trim(MoonSettings.get("desktop.pages.home").home_weather_city)
+    local home = MoonSettings.get("desktop.pages.home")
+    Weather.city = Text.trim(home.home_weather_city)
+    Weather.source = home.home_weather_source
     local function finish(wx)
         if not (wx and wx.latitude and wx.longitude) then return cb(false) end
         local conf = MoonSettings.get("features.nightmode")

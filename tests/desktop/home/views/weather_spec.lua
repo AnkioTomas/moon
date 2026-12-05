@@ -151,11 +151,20 @@ do -- 预报组件：最多四格；逐小时写 HH:MM + 温度，逐日写明�
     weather:destroy()
 end
 
-do -- 设置：中文地名拒绝后带原输入重开；测试按钮试查不保存；保存后通知首页刷新
+do -- 设置表单：中文地名拒绝后带原输入重开；测试按钮按已存地点 / 数据源试查不保存；保存后通知首页刷新
     Kit.sections.home.home_weather_city = ""
+    Kit.sections.home.home_weather_source = ""
     local events = {}
     local desktop = { onEvent = function(_, e) events[#events + 1] = e end }
+    local updated = 0
+    local page = { updateView = function() updated = updated + 1 end, close = function() end }
     Weather:showSettings(desktop)
+    local form = Themed.last("settings")
+    local rows = form.items(page)
+    Assert.eq(rows[1].status, "按 IP 定位")
+    Assert.eq(rows[2].title, "数据源")
+    Assert.eq(rows[2].current, "")
+    Assert.is_false(rows[1].callback())
     local dialog = Themed.last("input")
     Assert.eq(dialog.title, "天气地点")
     Assert.eq(dialog.fields[1].text, "")
@@ -164,29 +173,33 @@ do -- 设置：中文地名拒绝后带原输入重开；测试按钮试查不�
     local reopened = Themed.last("input")
     Assert.is_true(reopened ~= dialog)
     Assert.eq(reopened.fields[1].text, "上海")
-
-    fetch_cb = nil
-    reopened.actions[1].callback("上海")
-    Assert.is_nil(fetch_cb, "中文不试查")
-    reopened.actions[1].callback(" Shanghai ")
-    Assert.eq(fetch_args.city, "Shanghai")
-    Assert.eq(fetch_args.ttl, 0)
-    local probe_cb = fetch_cb
-    fetch_cb = nil
-    reopened.actions[1].callback("Shanghai")
-    Assert.is_nil(fetch_cb, "试查中不重复发")
-    probe_cb({ temp = "26", city = "Shanghai", desc = "阴" })
-    Assert.eq(Themed.last("toast").text, "Shanghai · 26° · 阴")
-    reopened.actions[1].callback("Beijing")
-    Assert.eq(fetch_args.city, "Beijing", "试查结束可再测")
-    fetch_cb({})
-    Assert.eq(Themed.last("toast").text, "测试失败：没有查到天气")
-    reopened.actions[1].callback("Xiamen")
-    fetch_cb(nil)
-    Assert.eq(Themed.last("toast").text, "测试失败：没有查到天气")
-    Assert.eq(Kit.sections.home.home_weather_city, "", "测试不保存")
+    Assert.eq(Kit.sections.home.home_weather_city, "")
 
     reopened.callback("Shanghai")
     Assert.eq(Kit.sections.home.home_weather_city, "Shanghai")
     Assert.eq(events[1], "home_refresh")
+    Assert.eq(updated, 1)
+    Assert.eq(form.items(page)[1].status, "Shanghai")
+
+    form.items(page)[2].on_select("open-meteo")
+    Assert.eq(Kit.sections.home.home_weather_source, "open-meteo")
+
+    local test = form.buttons(page)[1]
+    fetch_cb = nil
+    test.callback()
+    Assert.eq(fetch_args.city, "Shanghai")
+    Assert.eq(fetch_args.source, "open-meteo")
+    Assert.eq(fetch_args.ttl, 0)
+    local probe_cb = fetch_cb
+    fetch_cb = nil
+    test.callback()
+    Assert.is_nil(fetch_cb, "试查中不重复发")
+    probe_cb({ temp = "26", city = "Shanghai", desc = "阴" })
+    Assert.eq(Themed.last("toast").text, "Shanghai · 26° · 阴")
+    test.callback()
+    fetch_cb({})
+    Assert.eq(Themed.last("toast").text, "测试失败：没有查到天气")
+    test.callback()
+    fetch_cb(nil)
+    Assert.eq(Themed.last("toast").text, "测试失败：没有查到天气")
 end

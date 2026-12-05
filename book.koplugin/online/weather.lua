@@ -1,5 +1,5 @@
 --[[--
-天气。空 city= 走 IP；不带参数会被接口默认成上海。
+天气。空 city= 走 IP；不带参数会被接口默认成上海。source= 选数据源，空则不传。
 图标不进插件包，走仓库 assets/weather，和字典一样经 jsDelivr 拉。
 
 @module koplugin.book.online.weather
@@ -190,6 +190,7 @@ local KEYWORDS = {
 
 ---@class BookOnlineWeather : BookOnline
 ---@field city string|nil 由首页 / 夜间模式写入，这里不读设置
+---@field source string|nil 数据源：空 = 接口默认（wttr.in）；auto / open-meteo / wttr / 7timer / met 由服务端代请求
 local Weather = setmetatable({
     name = "weather",
     title = "天气",
@@ -323,7 +324,10 @@ end
 ---@return string
 function Weather:url()
     local city = Text.trim(self.city or "")
-    return self.host .. "/weather?city=" .. Text.urlEncode(city)
+    local url = self.host .. "/weather?city=" .. Text.urlEncode(city)
+    local source = Text.trim(self.source or "")
+    if source ~= "" then url = url .. "&source=" .. Text.urlEncode(source) end
+    return url
 end
 
 ---@param body string|nil

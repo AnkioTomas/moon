@@ -246,17 +246,18 @@ function Online:ensureImage(cb)
     return { cancel = function() self:unwatch(on) end }
 end
 
---- args.ttl == 0 试查：不写盘、不走 http.cache。args.city 只改这次请求的 URL。
+--- args.ttl == 0 试查：不写盘、不走 http.cache。args.city / args.source 只改这次请求的 URL。
 --- parse 失败带 err（HTTP 错优先，否则 "parse"），data 是未过期缓存或 nil，不合成空表。
 ---@param args table|nil
 ---@param cb fun(data: table|nil, err: any)
 ---@return { cancel: fun() }
 function Online:fetch(args, cb)
     args = args or {}
-    local saved = self.city
+    local saved_city, saved_source = self.city, self.source
     if args.city ~= nil then self.city = args.city end
+    if args.source ~= nil then self.source = args.source end
     local url = self:url()
-    self.city = saved
+    self.city, self.source = saved_city, saved_source
     return Request.get(url, {
         headers = requestHeaders(),
         timeout = require("http.timeout").net(self.timeout_ratio),
