@@ -110,6 +110,7 @@ Features.list = {
     "rare",
     "translate",
     "reflow",
+    "bionic",
     "animation",
     "dictionary",
     "ocr",
