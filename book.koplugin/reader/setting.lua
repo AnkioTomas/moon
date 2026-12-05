@@ -9,6 +9,8 @@ return {
         refresh_diagnostics = false,
         auto_mark_read_at_99 = false,
         chapter_switch_notice = true,
+        -- 按章书源的全书进度算法：words 按章节字数加权（与微信读书一致），chapters 每章等权。
+        progress_basis = "words",
         margin_popup = false,
         back_to_desktop = false,
         mixed_fonts = false,

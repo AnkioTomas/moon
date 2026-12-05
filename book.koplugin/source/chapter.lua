@@ -36,7 +36,7 @@ openAsync / openWithUi 在章节文件已可复用时只 touch + nextTick 交付
 ---@field page number|nil KOReader 文档目录起始页
 ---@field xpointer string|nil KOReader 文档目录定位点
 ---@field tar string|nil 微信章节资源包 URL
----@field words integer|nil 微信章节字数（按篇幅对齐本地书用）
+---@field words integer|nil 章节字数：源能给就必须填（全书进度按字数加权、全书页码都读它）；没填的章读过后由月读按正文补
 ---@field raw string|nil iRead 章节对象原样 JSON（开章接口要整个带回）
 ---@field content_url string|nil 源端正文地址或内容编号
 ---@field slice boolean|nil 本章是同一份正文中的段落切片

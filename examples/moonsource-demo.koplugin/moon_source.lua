@@ -16,7 +16,8 @@ KOReader 加载完全部插件后，月读在首次访问源注册表时 dofile 
 - type 只有 book（交整本文件）和 chapter（按章交 HTML）。Book 至少有 source_id / stable_id / title，stable_id 同样不能改。
 - 至少实现 configured()、syncBooksAsync（快照交 source.shelf.reconcile；dirty_only 无删除接口就 skipped）、
   openBookAsync（book：下载后 book.store.touch 再回调路径；chapter：source.chapter.openWithUi；自己展示了就 cb(nil, nil, { handled = true })）、
-  chapter 型的 loadTocAsync（source.toc 缓存）。可选：getDetailAsync、prefetch / cacheAllChaptersAsync、get/putProgressAsync、
+  chapter 型的 loadTocAsync（source.toc 缓存；目录条目的 words = 该章字数，源端有就必须填：全书进度按字数加权，
+  全书字数写进 Book 的 meta.words 可校准没填字数的章）。可选：getDetailAsync、prefetch / cacheAllChaptersAsync、get/putProgressAsync、
   push/pullNotesAsync（私有字段要活过保存再实现 cleanAnnotations / prepareLocalAnnotations）、pushStatsAsync、coverRequest、onEvent、close。
 - 只依赖这些月读模块：source.base / shelf / chapter / toc、book.store（touch、rememberMany）、book.books_db（只读）、
   book.progress_db（get、upsertRemote）、book.note.normalize、utils.paths / settings / log / text、http.request、
@@ -43,9 +44,9 @@ local _ = require("gettext")
 local ID = "ext.demo"
 
 local TOC = {
-    { idx = 1, uid = "c1", title = _("第一章 起") },
-    { idx = 2, uid = "c2", title = _("第二章 承") },
-    { idx = 3, uid = "c3", title = _("第三章 合") },
+    { idx = 1, uid = "c1", title = _("第一章 起"), words = 1200 },
+    { idx = 2, uid = "c2", title = _("第二章 承"), words = 1200 },
+    { idx = 3, uid = "c3", title = _("第三章 合"), words = 1200 },
 }
 
 --- 书架快照里的一本书。每次新建：书库对账会就地补字段。

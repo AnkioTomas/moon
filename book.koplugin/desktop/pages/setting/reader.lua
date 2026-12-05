@@ -220,6 +220,22 @@ function ReaderSettings:sections(desktop)
         icon = "text_fields", title = _("中西文字体分开"),
         subtitle = _("西文默认 Bookerly，可在阅读字体中更换"),
     })
+    rows[#rows + 1] = function(iw)
+        return Row.choice({
+            width = iw, icon = "percent", title = _("全书进度算法"),
+            subtitle = _("章节类书源：按字数更接近网页端，按章数每章等权；下次翻页起生效"),
+            items = {
+                { value = "words", text = _("按字数") },
+                { value = "chapters", text = _("按章数") },
+            },
+            current = reader.progress_basis,
+            on_select = function(value)
+                reader.progress_basis = value
+                MoonSettings.save("reader", reader)
+                desktop:updateView()
+            end,
+        })
+    end
     return { { title = _("行为"), rows = rows } }
 end
 

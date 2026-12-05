@@ -69,3 +69,25 @@ do
     snapshot.identity = {}
     Assert.eq(Position.fraction(snapshot, nil), 1, "整书文档不受冷目录状态影响")
 end
+
+-- 全书进度按字数加权（默认）/ 按章数等权。
+do
+    local toc = { { words = 100 }, { words = 300 }, {} }
+    local snap = { doc_fraction = 0.5, identity = { chapter_idx = 2 } }
+    -- 缺字数的章取平均 200：(100 + 300*0.5) / 600
+    Assert.eq(Position.fraction(snap, toc), 250 / 600)
+    require("utils.settings").get("reader").progress_basis = "chapters"
+    Assert.eq(Position.fraction(snap, toc), 1.5 / 3)
+    require("utils.settings").get("reader").progress_basis = "words"
+    Assert.eq(Position.fraction(snap, { {}, {}, {}, {} }), 1.5 / 4, "没有字数退回章数")
+end
+
+-- 全书字数校准：缺字数的章均摊「全书字数 - 已知章之和」。
+do
+    local toc = { { words = 100 }, {}, {} }
+    local snap = { doc_fraction = 0.5, identity = { chapter_idx = 3, book = { meta = { words = 500 } } } }
+    -- 缺字数章各 200：(100 + 200 + 200*0.5) / 500
+    Assert.eq(Position.fraction(snap, toc), 400 / 500)
+    snap.identity.book.meta.words = 50
+    Assert.eq(Position.fraction(snap, toc), (100 + 100 + 50) / 300, "全书字数小于已知之和时取平均")
+end

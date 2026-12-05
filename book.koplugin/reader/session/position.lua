@@ -8,15 +8,47 @@ local clampFraction = require("book.progress").clamp01
 
 local Position = {}
 
+--- 章内比例 → 全书比例。"words"：按目录字数加权（缺字数的章按全书字数的余量均摊，没有全书字数取已知章平均，一章字数都没有退回章数）；
+--- "chapters"：每章等权。
+---@param toc table[]
+---@param idx integer
+---@param frac number 章内比例，已 clamp
+---@param basis string|nil
+---@param book_words integer|nil 全书字数（books.meta.words），用来摊给缺字数的章
+---@return number
+local function weighted(toc, idx, frac, basis, book_words)
+    local count = #toc
+    if basis == "chapters" then return ((idx - 1) + frac) / count end
+    local sum, known = 0, 0
+    for _i, ch in ipairs(toc) do
+        local w = tonumber(ch.words)
+        if w and w > 0 then sum, known = sum + w, known + 1 end
+    end
+    if known == 0 then return ((idx - 1) + frac) / count end
+    local avg = sum / known
+    local missing = #toc - known
+    -- 全书字数比已知章之和大，差额才是缺字数章共有的字数；否则只能取已知章平均。
+    if missing > 0 and book_words and book_words > sum then avg = (book_words - sum) / missing end
+    local before, total, cur = 0, 0, avg
+    for i, ch in ipairs(toc) do
+        local w = tonumber(ch.words)
+        if not w or w <= 0 then w = avg end
+        total = total + w
+        if i < idx then before = before + w elseif i == idx then cur = w end
+    end
+    return (before + cur * frac) / total
+end
+
 --- 只有按章会话才折算：整书文档的 doc_frac 已是全书比例，
 --- 目录章序号只标位置，再按章数折算会把进度算歪。
 local function wholeFraction(doc_frac, identity, toc, fallback_fraction)
     local idx = identity and identity.chapter_idx
     if not idx then return clampFraction(doc_frac) end
-    local count = toc and #toc or 0
-    if count <= 0 then return clampFraction(fallback_fraction or doc_frac) end
+    if not toc or #toc <= 0 then return clampFraction(fallback_fraction or doc_frac) end
     idx = tonumber(idx) or 1
-    return clampFraction(((idx - 1) + clampFraction(doc_frac)) / count)
+    local basis = require("utils.settings").get("reader").progress_basis
+    local meta = identity.book and identity.book.meta
+    return clampFraction(weighted(toc, idx, clampFraction(doc_frac), basis, meta and tonumber(meta.words)))
 end
 
 ---@param snapshot table|nil
