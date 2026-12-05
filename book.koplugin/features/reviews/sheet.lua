@@ -71,7 +71,7 @@ local function showImage(picture)
     viewer:show()
 end
 
----@class ReviewSheetItem: WechatReview
+---@class ReviewSheetItem: ParagraphReview
 ---@field time integer|string
 ---@field likes number|nil
 ---@field grade number|nil
@@ -81,10 +81,10 @@ end
 ---@field spot { range: string, text: string, total: integer, inline_images?: table }
 ---@field reply_page boolean|nil 打开的是某条评论的回复，而不是段评本身
 ---@field passage { pos0: string, pos1: string }|nil 回复页保留的原句坐标，存笔记用。不能叫 anchor，那是弹窗定位。
----@field reply_preview WechatReview[]|nil 直接显示已有预览，不请求或假造完整回复分页
+---@field reply_preview ParagraphReview[]|nil 直接显示已有预览，不请求或假造完整回复分页
 ---@field snapshot ReviewSheetItem[]|nil 整书评论首批，只做本地排版翻页
 ---@field title string|nil 整书评论标题
----@field items (WechatReview|ReviewSheetItem)[]
+---@field items (ParagraphReview|ReviewSheetItem)[]
 ---@field cards table[] 按 items 下标缓存的卡片
 ---@field pages { [1]: integer, [2]: integer }[] 每页的 items 起止下标
 ---@field page integer
@@ -202,7 +202,7 @@ function Sheet:located()
 end
 
 --- 长按评论：原文划线，评论正文写入笔记。结果用提示告诉用户。
----@param item WechatReview|ReviewSheetItem
+---@param item ParagraphReview|ReviewSheetItem
 function Sheet:saveComment(item)
     local text = require("features.reviews.save").comment(self:located() or self.spot, item)
     require("ui.themes.widgets.toast"):new{ text = text, timeout = 2 }:show()
@@ -325,7 +325,7 @@ function Sheet:thumbs(images)
 end
 
 --- 回复入口；完整接口优先，否则明确显示已有预览的数量。
----@param item WechatReview|ReviewSheetItem
+---@param item ParagraphReview|ReviewSheetItem
 ---@return table|nil
 function Sheet:replyLine(item)
     local source = self.identity and self.identity.source --[[@as ParagraphReviewSource|nil]]
@@ -498,7 +498,7 @@ end
 
 --- 打开某条评论的回复。range 带评论 id，引用是这条评论的正文。
 ---@param identity BookIdentity
----@param item WechatReview
+---@param item ParagraphReview
 ---@param passage { pos0: string, pos1: string }|nil 原句坐标，回复也能存成同一处笔记
 function Sheet.openReplies(identity, item, passage)
     local source = identity.source --[[@as ParagraphReviewSource]]

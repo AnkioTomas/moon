@@ -69,7 +69,7 @@ end
 
 ---@param ui table
 ---@param source ParagraphReviewSource
----@param book WechatSearchBook
+---@param book ParagraphLendBook
 ---@param identity BookIdentity|nil
 local function choose(ui, source, book, identity)
     writeLink(ui, identity, { source_id = source.id, book_id = book.book_id, title = book.title, author = book.author })

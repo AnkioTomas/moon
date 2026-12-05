@@ -45,7 +45,7 @@ local AHEAD = 2
 --- 一条段评热点：identity 是该句所属的微信章身份（点按开段评用）。
 ---@class ReviewEntry
 ---@field identity BookIdentity
----@field spot WechatReviewHotspot
+---@field spot ParagraphReviewHotspot
 
 --- 屏上一处段评：句子与它在本屏的框。
 ---@class ReviewPlacement
@@ -54,15 +54,15 @@ local AHEAD = 2
 
 --- 关联书各微信章热点与在飞拉取，归阅读页（每个 ReaderUI 一份），跨书目复用。
 ---@class ReviewLinkCache
----@field hotspots table<string, WechatReviewHotspot[]> 「bookId\0章 uid」→ 热点
+---@field hotspots table<string, ParagraphReviewHotspot[]> 「bookId\0章 uid」→ 热点
 ---@field loading table<string, { cancel: fun() }|integer> 在飞句柄，或失败时刻（秒）
----@field pos table<WechatReviewHotspot, string[]> 已定位的原句 { pos0, pos1 }
----@field pages table<WechatReviewHotspot, integer[]> 已定位原句的 { 起页, 止页 }（随排版失效）
+---@field pos table<ParagraphReviewHotspot, string[]> 已定位的原句 { pos0, pos1 }
+---@field pages table<ParagraphReviewHotspot, integer[]> 已定位原句的 { 起页, 止页 }（随排版失效）
 ---@field scanned table<integer, integer> 页 → 扫它时的热点数（热点多了要重扫；随排版失效）
 ---@field hash integer|nil pages / scanned 对应的排版指纹
 ---@field timer function|nil 待执行的下一页预扫
 ---@field job { job: { cancel: fun() }, page: integer }|nil 在飞的扫页子进程
----@field logged table<WechatReviewHotspot, boolean> 已记过「对不上」日志的原句
+---@field logged table<ParagraphReviewHotspot, boolean> 已记过「对不上」日志的原句
 
 ---@param ui table ReaderUI
 ---@return ReviewLink|nil
@@ -603,7 +603,7 @@ end
 ---@param source ParagraphReviewSource 微信读书源
 ---@param identity BookIdentity 本章身份（带 chapter_idx 与属主源）
 ---@param link ReviewLink
----@param cb fun(hotspots: WechatReviewHotspot[]|nil)
+---@param cb fun(hotspots: ParagraphReviewHotspot[]|nil)
 ---@return { cancel: fun() }
 function Linked.chapterHotspotsAsync(source, identity, link, cb)
     local cancelled, jobs = false, {}

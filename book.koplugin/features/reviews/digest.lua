@@ -23,7 +23,7 @@ local SYSTEM = [[你是阅读助手。用简体中文回答，只输出纯文本
 
 --- 拼装归纳请求：原句 + 段评（点赞多的在前，超出上限的丢掉）。
 ---@param quote string
----@param items WechatReview[]
+---@param items ParagraphReview[]
 ---@return table[]
 function Digest.messages(quote, items)
     local sorted = { unpack(items) }
@@ -49,7 +49,7 @@ end
 
 --- 请求归纳并弹窗；等待中关掉卡片即取消请求。
 ---@param quote string
----@param items WechatReview[]
+---@param items ParagraphReview[]
 function Digest.run(quote, items)
     local Toast = require("ui.themes.widgets.toast")
     if not require("ui/network/manager"):isConnected() then
