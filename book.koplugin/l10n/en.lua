@@ -2944,4 +2944,10 @@ return {
     ["按月看每天读了多久，点一天看读了哪些书"] = "Monthly calendar of reading time; tap a day for its books",
     ["阅读月历"] = "Reading calendar",
     ["阅读月历选中的那天读了哪些书"] = "Books read on the day picked in the reading calendar",
+    ["书源默认"] = "Source default",
+    ["自定义…"] = "Custom…",
+    ["自定义 User-Agent"] = "Custom User-Agent",
+    ["User-Agent 不能为空，也不能含换行"] = "User-Agent cannot be empty or contain line breaks",
+    ["浏览器标识（User-Agent）"] = "Browser identity (User-Agent)",
+    ["站点拦截请求时可换一个；改动下次请求起生效"] = "Switch if the site blocks requests; applies from the next request",
 }
