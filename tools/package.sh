@@ -4,7 +4,8 @@
 #   VERSION     注入 bookversion.lua；省略或为空则不注入（月读保持 0.0.0-dev，拓展没有版本文件）
 #   OUT_ZIP     输出路径，默认仓库根 <插件目录名>.zip
 #   PLUGIN_DIR  插件目录，默认 book.koplugin
-# 附带 manifest.txt（模块清单）。剔除：types/（仅 LuaLS 用）、demo/（主题组件演示）、features/demo/（feature 模板）、*.md、.DS_Store、*~；Lua 文档注解经 tools/strip_lua.lua 剥离。
+# 附带 manifest.txt（模块清单）。剔除：types/（仅 LuaLS 用）、demo/（主题组件演示）、features/demo/（feature 模板）、*.md、.DS_Store、*~、native 源码（*.c/*.h 等）；Lua 文档注解经 tools/strip_lua.lua 剥离。
+# native 动态库由 Release CI 编好后再打包，仓库里通常没有这些产物。
 # 只改临时目录里的副本，源码树不动。
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

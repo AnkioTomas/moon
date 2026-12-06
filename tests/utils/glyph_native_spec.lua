@@ -25,11 +25,14 @@ ffi.cdef[[
 ]]
 
 local function buildHost()
-    Assert.is_true(
-        os.execute(ROOT .. "/tools/build_native.sh glyph") == true
-            or os.execute(ROOT .. "/tools/build_native.sh glyph") == 0,
-        "编译原生字形库"
-    )
+    local only = "linux"
+    if ffi.os == "OSX" then
+        only = "osx"
+    elseif ffi.os == "Windows" then
+        only = "windows"
+    end
+    local cmd = string.format("%q --only=%s glyph", ROOT .. "/tools/build_native.sh", only)
+    Assert.is_true(os.execute(cmd) == true or os.execute(cmd) == 0, "编译原生字形库")
 end
 
 local lfs = require("libs/libkoreader-lfs")

@@ -37,3 +37,10 @@ AGENTS.md
 
 # 宣传物料工作区（海报等，不进交付物）
 /skills-workspace/
+
+# C 原生库产物：只入库源码，由 tools/build_native.sh / Release CI 生成
+/book.koplugin/native/**/*.so
+/book.koplugin/native/**/*.dylib
+/book.koplugin/native/**/*.dll
+/book.koplugin/native/**/*.o
+/book.koplugin/native/**/*.a

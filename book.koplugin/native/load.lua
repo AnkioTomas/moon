@@ -1,12 +1,12 @@
 --[[--
 C 动态库加载。
 
-每个库一个子目录：`native/<name>/`，源码与各平台产物放一起。
-产物名：`libmoon_<name>_<tag>_v1.<ext>`
+每个库一个子目录：`native/<name>/`，只入库源码（`<name>.c`）。
+产物名：`libmoon_<name>_<tag>_v1.<ext>`，由 `tools/build_native.sh` 或 Release CI 生成，不进 git。
   tag  由运行时平台决定（见 `Native.tag`）
   ext  Windows=dll，macOS/iOS=dylib，其余=so
 
-发布包只带动态库；`.c` / `.h` / 本机 `.dylib` 由 `tools/package.sh` 剔除。
+发布包带各平台动态库；`.c` / `.h` 由 `tools/package.sh` 剔除。
 Android 共享存储经常 noexec，先复制到应用私有目录再 `dlopen`。
 加载失败或 `test` 返回假时返回 nil，调用方走 Lua 回退。
 

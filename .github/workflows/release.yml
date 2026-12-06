@@ -9,17 +9,14 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  version:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+      version: ${{ steps.ver.outputs.version }}
+      prerelease: ${{ steps.ver.outputs.prerelease }}
+      asset: ${{ steps.ver.outputs.asset }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Run offline tests
-        uses: ./.github/actions/test
-
       - name: Resolve version
         id: ver
         run: |
@@ -44,6 +41,12 @@ jobs:
             echo "asset=book.koplugin-${TAG}.zip"
           } >> "$GITHUB_OUTPUT"
 
+  native-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Setup Android NDK
         uses: nttld/setup-ndk@v1
         id: setup-ndk
@@ -51,34 +54,90 @@ jobs:
           ndk-version: r27c
           link-to-sdk: false
 
-      - name: Build native C libs
+      - name: Build android / linux / windows
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y mingw-w64
-          tools/build_native.sh glyph
+          tools/build_native.sh --require-all --only=android,linux,windows
           test -f book.koplugin/native/glyph/libmoon_glyph_android-arm_v1.so
           test -f book.koplugin/native/glyph/libmoon_glyph_android-arm64_v1.so
           test -f book.koplugin/native/glyph/libmoon_glyph_linux-armel_v1.so
           test -f book.koplugin/native/glyph/libmoon_glyph_linux-armhf_v1.so
           test -f book.koplugin/native/glyph/libmoon_glyph_windows-x64_v1.dll
-          # macOS / iOS 依赖 Darwin，CI 编不了；必须仓库里已有预编译产物。
+
+      - name: Upload native-linux
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-linux
+          path: book.koplugin/native
+          if-no-files-found: error
+
+  native-darwin:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build osx / ios
+        run: |
+          set -euo pipefail
+          tools/build_native.sh --require-all --only=osx,ios
+          test -f book.koplugin/native/glyph/libmoon_glyph_osx-arm64_v1.dylib
+          test -f book.koplugin/native/glyph/libmoon_glyph_osx-x64_v1.dylib
+          test -f book.koplugin/native/glyph/libmoon_glyph_ios-arm64_v1.dylib
+
+      - name: Upload native-darwin
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-darwin
+          path: book.koplugin/native
+          if-no-files-found: error
+
+  release:
+    needs: [version, native-linux, native-darwin]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run offline tests
+        uses: ./.github/actions/test
+
+      - name: Download native libs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          path: book.koplugin/native
+          merge-multiple: true
+
+      - name: Verify native libs
+        run: |
+          set -euo pipefail
+          ls -la book.koplugin/native/glyph/
+          test -f book.koplugin/native/glyph/libmoon_glyph_android-arm_v1.so
+          test -f book.koplugin/native/glyph/libmoon_glyph_android-arm64_v1.so
+          test -f book.koplugin/native/glyph/libmoon_glyph_linux-armel_v1.so
+          test -f book.koplugin/native/glyph/libmoon_glyph_linux-armhf_v1.so
+          test -f book.koplugin/native/glyph/libmoon_glyph_windows-x64_v1.dll
           test -f book.koplugin/native/glyph/libmoon_glyph_osx-arm64_v1.dylib
           test -f book.koplugin/native/glyph/libmoon_glyph_ios-arm64_v1.dylib
 
       - name: Inject version and package
         run: |
           set -euo pipefail
-          VERSION="${{ steps.ver.outputs.version }}"
-          ASSET="${{ steps.ver.outputs.asset }}"
+          VERSION="${{ needs.version.outputs.version }}"
+          ASSET="${{ needs.version.outputs.asset }}"
 
           tools/package.sh "$VERSION" "$ASSET"
           sha256sum "$ASSET" > "${ASSET}.sha256"
 
           echo "Packaged ${ASSET} (version ${VERSION})"
-          unzip -l "$ASSET" | head -n 30
+          unzip -l "$ASSET" | head -n 40
 
       - name: Assemble input method dictionaries
         id: ime
@@ -102,7 +161,7 @@ jobs:
       - name: Build release notes
         run: |
           set -euo pipefail
-          TAG="${{ steps.ver.outputs.tag }}"
+          TAG="${{ needs.version.outputs.tag }}"
 
           PREV="$(git tag --list 'v*' --sort=-version:refname \
             | grep -Fxv "$TAG" \
@@ -117,7 +176,7 @@ jobs:
           {
             echo "## 月读 ${TAG}"
             echo
-            echo "KOReader 插件包：\`${{ steps.ver.outputs.asset }}\`"
+            echo "KOReader 插件包：\`${{ needs.version.outputs.asset }}\`"
             echo
             echo "输入法词库（整库，手动 sideload）：\`${{ steps.ime.outputs.assets }}\`"
             echo
@@ -150,7 +209,6 @@ jobs:
               fi
             }
 
-            # 本仓库常用 :emoji: 约定 + 常规 conventional commits
             dump_group "新功能" '(:sparkles:|^feat(\(.+\))?!:|^feat(\(.+\))?:)'
             dump_group "修复" '(:bug:|^fix(\(.+\))?!:|^fix(\(.+\))?:)'
             dump_group "界面" '(:lipstick:|:art:|^style(\(.+\))?:)'
@@ -189,12 +247,12 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          TAG="${{ steps.ver.outputs.tag }}"
-          ASSET="${{ steps.ver.outputs.asset }}"
+          TAG="${{ needs.version.outputs.tag }}"
+          ASSET="${{ needs.version.outputs.asset }}"
           read -r -a DICTS <<< "${{ steps.ime.outputs.assets }}"
           ARGS=(release create "$TAG" "$ASSET" "${ASSET}.sha256" "${DICTS[@]}" --title "月读 ${TAG}" --notes-file RELEASE_NOTES.md)
 
-          if [ "${{ steps.ver.outputs.prerelease }}" = "true" ]; then
+          if [ "${{ needs.version.outputs.prerelease }}" = "true" ]; then
             ARGS+=(--prerelease)
           fi
 
