@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://moon.ankio.net"><img alt="官网文档" src="https://img.shields.io/badge/文档-moon.ankio.net-1565C0?style=flat-square"></a>
+  <a href="https://moon-store.ankio.net/"><img alt="月读市场" src="https://img.shields.io/badge/市场-moon--store.ankio.net-7B1FA2?style=flat-square"></a>
   <a href="https://github.com/AnkioTomas/moon/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/AnkioTomas/moon?display_name=tag&sort=semver&style=flat-square"></a>
   <a href="https://github.com/AnkioTomas/moon/releases"><img alt="下载量" src="https://img.shields.io/github/downloads/AnkioTomas/moon/total?style=flat-square"></a>
   <a href="LICENSE"><img alt="GPL-3.0 许可证" src="https://img.shields.io/github/license/AnkioTomas/moon?style=flat-square"></a>
@@ -18,6 +19,7 @@
 
 <p align="center">
   <a href="https://moon.ankio.net/manual/start"><strong>从这里开始</strong></a> ·
+  <a href="https://moon-store.ankio.net/"><strong>月读市场</strong></a> ·
   <a href="https://moon.ankio.net/jailbreak"><strong>Kindle 越狱</strong></a> ·
   <a href="https://moon.ankio.net/manual"><strong>用户手册</strong></a> ·
   <a href="https://moon.ankio.net/faq"><strong>常见问题</strong></a> ·
@@ -66,9 +68,18 @@
 
 > 功能还在改。升级前保留设备上的 `.moon/` 数据目录。微信读书等官方平台书源已拆到第三方插件，需自行安装并重新登录。
 
+## 月读市场
+
+书源插件、KOReader 扩展、墨水屏字体、月华主题，以及 Kindle 越狱向导，都在 **[moon-store.ankio.net](https://moon-store.ankio.net/)**。
+
+- 网站：浏览、搜索、看 README、下载字体 / 主题，或走越狱向导。
+- 阅读器：**设置 → 设备 → 插件市场**，一键安装到本机（目录与网站同源）。说明见[插件市场](https://moon.ankio.net/manual/device/marketplace)。
+
+微信读书等书源优先从市场装，不必再手动拷 zip。清单见[第三方书源插件](https://moon.ankio.net/manual/library/sources/plugins)。
+
 ## 可选插件
 
-这些不是月读本体，不装也能读书。装进同一个 `plugins/` 后，月读里会多出入口。
+这些不是月读本体，不装也能读书。优先在[月读市场](https://moon-store.ankio.net/)或阅读器插件市场里装；装进同一个 `plugins/` 后，月读里会多出入口。
 
 | 插件 | 做什么 |
 |---|---|
