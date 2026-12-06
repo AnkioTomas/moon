@@ -7,11 +7,14 @@ KOReader 加载完全部插件后，月读在首次访问源注册表时 dofile 
 别用 client / utils 这类通用名：所有插件共用一个 package.path，同名模块谁先加载算谁的。
 
 契约（月读扩展 = 独立 KOReader 插件：_meta.lua、返回空 WidgetContainer 的 main.lua、本文件）：
-- 扩展自己声明能力：描述表 { api, provides = { source = true|false, home_widgets = {...} }, ... }。
+- 扩展自己声明能力：描述表 { api, moon?, provides = { source = true|false, home_widgets = {...} }, ... }。
   有 provides 时只有 source == true 才是书源；没有 provides 的旧描述文件默认是书源（顶层 source = false 除外），
   首页组件取顶层 home。不是书源的扩展（只加首页组件等）写 { api, id = "ext.<name>", provides = { source = false, home_widgets = {...} } }，
   不需要 meta / new，完整示例见 examples/moonwidget-demo.koplugin。
-- 书源描述表 { api, provides?, meta, new, setting? }。api 必须等于月读的 Registry.API；meta() 无 IO；new() 返回继承 source.base 的实例。
+- **moon = "X.Y.Z"**：依赖的月读最低版本（不要 v 前缀）。用到某版才有的模块 / API（例如 0.8.9 的 `http.user_agent`）就必须写上该版本；
+  用户月读更旧时拒绝加载 / 拒绝市场安装并提示先更新月读，避免跑到一半 `module '…' not found`。
+  缺省不检查（兼容旧扩展）；**新扩展与新 API 依赖一律要写**。开发树 `0.0.0-dev` 不拦。
+- 书源描述表 { api, moon?, provides?, meta, new, setting? }。api 必须等于月读的 Registry.API；meta() 无 IO；new() 返回继承 source.base 的实例。
 - id 必须是 ext.<name>（字母数字 _-），写进书库和配置文件名，发布后不能改；重名时先加载的生效。不合约定只记日志不加载。
 - type 只有 book（交整本文件）和 chapter（按章交 HTML）。Book 至少有 source_id / stable_id / title，stable_id 同样不能改。
 - 至少实现 configured()、syncBooksAsync（快照交 source.shelf.reconcile；dirty_only 无删除接口就 skipped）、
@@ -149,6 +152,7 @@ local hello = {
 
 return {
     api = 1,
+    moon = "0.8.0",
     provides = { source = true, home_widgets = { hello } },
     meta = meta,
     new = function()

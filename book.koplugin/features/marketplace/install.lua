@@ -8,6 +8,7 @@
 local InstallCore = require("utils.plugin_install")
 local Installed = require("features.marketplace.installed")
 local Catalog = require("features.marketplace.catalog")
+local Version = require("utils.version")
 local Paths = require("utils.paths")
 local Job = require("workers.job")
 local Request = require("http.request")
@@ -197,9 +198,18 @@ function MarketInstall.perform(plan, opts, cb)
         end
         adopt(Job.run(function()
             local installed, detail = InstallCore.run(archive, plan.parent, nil, {
-                verify = function(name)
+                verify = function(name, staging)
                     if MarketInstall.isReservedName(name) or not Installed.isPluginDir(name) then
                         return "reserved"
+                    end
+                    -- 读 moon_source.lua 正文抠 moon=，子进程里不 dofile（会拉月读模块）。
+                    local file = io.open(staging .. "/" .. name .. "/moon_source.lua", "r")
+                    if not file then return end
+                    local text = file:read("*a")
+                    file:close()
+                    local need = Version.moonRequirement(text)
+                    if need and not Version.atLeast(require("bookversion"), need) then
+                        return "moon_version"
                     end
                 end,
             })

@@ -178,6 +178,36 @@ do
     common.active_source = "moon"
 end
 
+-- moon 最低版本：当前月读不够则跳过，够则加载；缺省字段不拦。
+do
+    package.loaded["source.registry"] = nil
+    package.loaded["bookversion"] = "0.8.5"
+    package.preload["bookversion"] = function() return "0.8.5" end
+    package.loaded["ui/uimanager"] = { scheduleIn = function() end }
+    package.loaded["pluginloader"] = {
+        enabled_plugins = {
+            plugin("okmoon", [[return { api = 1, moon = "0.8.5", provides = { source = true },
+                meta = function() return { id = "ext.okmoon", name = "OK", type = "book" } end,
+                new = function() return { id = "ext.okmoon" } end }]]),
+            plugin("newmoon", [[return { api = 1, moon = "0.8.9", provides = { source = true },
+                meta = function() return { id = "ext.newmoon", name = "NEW", type = "book" } end,
+                new = function() return { id = "ext.newmoon" } end }]]),
+            plugin("nomoon", [[return { api = 1, provides = { source = true },
+                meta = function() return { id = "ext.nomoon", name = "NO", type = "book" } end,
+                new = function() return { id = "ext.nomoon" } end }]]),
+            Config.selfPlugin(),
+        },
+    }
+    local Reg = require("source.registry")
+    Assert.eq(Reg.meta("ext.okmoon").id, "ext.okmoon")
+    Assert.eq(Reg.meta("ext.nomoon").id, "ext.nomoon")
+    Assert.is_nil(Reg.meta("ext.newmoon"), "月读过旧拒绝加载")
+    package.loaded["bookversion"] = nil
+    package.preload["bookversion"] = nil
+    package.loaded["ui/uimanager"] = nil
+    package.loaded["source.registry"] = nil
+end
+
 -- 仓库里的两个示例扩展符合契约：书源示例声明 source + 首页组件，组件示例不是书源。
 do
     local demo = dofile("examples/moonsource-demo.koplugin/moon_source.lua")

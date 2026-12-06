@@ -70,6 +70,7 @@ local ERRORS = {
     not_json = _("插件市场返回了无效数据，请稍后再试。"),
     plugin = _("无法确定插件目录名，不能安装。"),
     reserved = _("不能安装或覆盖月读核心（book.koplugin）。"),
+    moon_version = _("当前月读版本低于清单要求，不能安装。"),
     asset = _("没有可用的 zip 安装包，不能安装。"),
     unsafe_url = _("下载地址无效，已拒绝。"),
     no_release = _("这个插件还没有可安装的 Release 安装包。"),

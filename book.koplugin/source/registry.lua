@@ -9,12 +9,13 @@ examples/moonsource-demo.koplugin/moon_source.lua），按 PluginLoader.enabled_
   - 描述表带 `provides` 表：只有 provides.source == true 才登记为书源；provides.home_widgets 是首页组件数组。
   - 没有 provides（旧描述文件）：除非顶层 `source = false`，一律当书源；首页组件取顶层 `home`。
   - 书源要 meta() / new()，id 取 meta().id；非书源不要求 meta/new，id 取描述表的 `id`。id 须是 <name> 或 ext.<name>（与内置源 / 已登记 id 重名即拒绝；复用旧内置源 id 可沿用老数据）。
+  - `moon = "X.Y.Z"`：依赖的月读最低版本。用到某版才有的 API（如 http.user_agent）就必须写；当前月读更旧则拒绝加载并提示更新，避免跑到一半 module not found。缺省不检查（兼容旧扩展）。
   - provides.features：往月读自己的挂点加功能，`{ setting, panel, topbar, events, hooks }`，值是表或延迟 require 的模块名，
     这里只原样记下（MoonExtension.features），解析、加前缀、校验与隔离都在 utils/external.lua（External.collect）。
 Registry.extensions() 按加载顺序列出全部扩展（含非书源），供桌面等上层读取首页组件与 feature；本模块不 require 桌面 / features。
 Registry.extensionsReady() 为假（KOReader 还在加载插件）时上层不要缓存扩展收集结果。
 
-描述文件不合约定（api ~= Registry.API、书源缺 meta/new、id 不是 <name> / ext.<name>、与已登记 id 重名、加载抛错）或 new() 抛错：
+描述文件不合约定（api ~= Registry.API、moon 版本不够、书源缺 meta/new、id 不是 <name> / ext.<name>、与已登记 id 重名、加载抛错）或 new() 抛错：
 记错误日志并跳过，第三方代码不拖垮内置源。enabled_sources 为 nil 或集合里没有的 id 算启用，只有显式 false 是禁用；活跃源不能禁用。
 resolve(id) 取书的属主实例，不改活跃源（打开旧书不串源的关键）；登录态或连接配置变了用 reload()。
 
@@ -22,6 +23,7 @@ resolve(id) 取书的属主实例，不改活跃源（打开旧书不串源的�
 --]]
 
 local MoonSettings = require("utils.settings")
+local Version = require("utils.version")
 local logger = require("utils.log")
 local _ = require("gettext")
 local T = require("ffi/util").template
@@ -31,6 +33,10 @@ local Registry = {}
 --- 第三方源描述文件的契约版本，不相等即拒绝加载。
 Registry.API = 1
 local DESCRIPTOR = "moon_source.lua"
+
+--- 因 moon 版本不够跳过的扩展（本次扫描），供提示用。
+---@type { id: string, need: string, have: string }[]
+local moon_skipped = {}
 
 -- 选择器为「混合 → 本地 → 其余在线源 → 第三方源」
 ---@type SourceId[]
@@ -101,7 +107,35 @@ local function readDescriptor(path)
         id = desc.id
     end
     assert(type(id) == "string" and (id:match("^[%w_%-]+$") or id:match("^ext%.[%w_%-]+$")), "id must look like <name> or ext.<name>")
+    if desc.moon ~= nil then
+        assert(type(desc.moon) == "string" and desc.moon ~= "", "moon must be a version string")
+        local have = require("bookversion")
+        if not Version.atLeast(have, desc.moon) then
+            error({ kind = "moon", id = id, need = desc.moon, have = have }, 0)
+        end
+    end
     return id, desc, is_source, widgets
+end
+
+--- 扫描后如有因版本跳过的扩展，下一拍弹一次提示（不拖垮启动）。
+local function notifyMoonSkipped()
+    if #moon_skipped == 0 then return end
+    local list = moon_skipped
+    moon_skipped = {}
+    local ok_ui, UIManager = pcall(require, "ui/uimanager")
+    if not ok_ui or not UIManager or not UIManager.scheduleIn then return end
+    UIManager:scheduleIn(1, function()
+        local names, need = {}, list[1].need
+        for _idx, row in ipairs(list) do
+            names[#names + 1] = row.id
+            if Version.compare(row.need, need) == 1 then need = row.need end
+        end
+        require("ui.themes.widgets.toast"):new{
+            text = T(_("有 %1 个扩展需要月读 %2 或更高才能用（当前 %3），已跳过：%4。请先更新月读。"),
+                #list, need, list[1].have, table.concat(names, ", ")),
+            timeout = 6,
+        }:show()
+    end)
 end
 
 --- 本插件根目录，与 PluginLoader 给的 plugin.path 同一字符串（模块经 `<plugin.path>/?.lua` 加载）。
@@ -140,13 +174,20 @@ local function sourceIds()
         return list
     end
     local lfs = require("libs/libkoreader-lfs")
+    moon_skipped = {}
     for _idx, plugin in ipairs(plugins) do
         local path = plugin.path .. "/" .. DESCRIPTOR
         if lfs.attributes(path, "mode") == "file" then
             -- 第三方代码不归月读管：坏一个只记日志跳过，不能拖垮内置源和整个桌面。
             local ok, id, desc, is_source, widgets = pcall(readDescriptor, path)
             if not ok then
-                logger.error("book.source external rejected", path, id)
+                local err = id
+                if type(err) == "table" and err.kind == "moon" then
+                    moon_skipped[#moon_skipped + 1] = { id = err.id, need = err.need, have = err.have }
+                    logger.warn("book.source external needs newer moon", err.id, err.need, err.have, path)
+                else
+                    logger.error("book.source external rejected", path, err)
+                end
             elseif seen[id] then
                 logger.error("book.source external duplicate id", path, id)
             else
@@ -165,6 +206,7 @@ local function sourceIds()
         if not item.source then seen[item.id] = nil end
     end
     ids, known, external, extensions = list, seen, ext, exts
+    notifyMoonSkipped()
     return ids
 end
 

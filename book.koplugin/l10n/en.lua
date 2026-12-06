@@ -2522,6 +2522,7 @@ return {
     ["无法确定插件目录名，不能安装。"] = "The plugin directory name could not be determined, so it cannot be installed.",
     ["更换令牌"] = "Replace token",
     ["月读核心"] = "Moon core",
+    ["有 %1 个扩展需要月读 %2 或更高才能用（当前 %3），已跳过：%4。请先更新月读。"] = "%1 extension(s) need Moon %2 or newer (now %3) and were skipped: %4. Please update Moon first.",
     ["有 moon-plugin 标记，但无法确定插件目录名，还不能安装。"] = "The repository has the moon-plugin topic, but the plugin directory name could not be determined, so it cannot be installed yet.",
     ["来源拒绝了访问。请检查令牌是否有效、是否仍有权限。"] = "The source refused access. Check that the token is valid and still has permission.",
     ["正在刷新…"] = "Refreshing…",

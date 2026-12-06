@@ -139,6 +139,7 @@ local widget = {
 
 return {
     api = 1,
+    moon = "0.8.0",
     id = ID,
     provides = { source = false, home_widgets = { widget }, features = features },
 }
