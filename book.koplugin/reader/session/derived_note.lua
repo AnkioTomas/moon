@@ -240,7 +240,7 @@ end
 
 ---@param ui table
 local function redraw(ui)
-    ui.annotation:updateAnnotations(true)
+    require("book.note.annotation_order").refresh(ui)
     if ui.view then require("ui/uimanager"):setDirty(ui.view.dialog or "all", "partial") end
 end
 

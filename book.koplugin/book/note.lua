@@ -559,7 +559,7 @@ local function patchOpenDocument(source_id, stable_id, chapter_idx, item_id, not
     end
     ui.doc_settings:saveSetting("annotations", live)
     ui.doc_settings:flush()
-    ui.annotation:updateAnnotations(true)
+    require("book.note.annotation_order").refresh(ui)
 end
 
 local function maybePushDirty(source_id)

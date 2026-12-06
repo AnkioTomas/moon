@@ -254,7 +254,8 @@ local function applySnapshot(ui, identity)
     if ui.annotation then
         ui.annotation.annotations = annotations
         -- 远端划线的定位顺序与文档顺序无关，而 drawSavedHighlight 靠有序 break 提前退出。
-        ui.annotation:updateAnnotations(true)
+        -- KOReader 2026.07 对无效 xpointer 的比较器会炸 sort；先打兼容补丁。
+        require("book.note.annotation_order").refresh(ui)
     end
     return #annotations
 end
