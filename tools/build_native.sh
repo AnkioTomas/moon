@@ -97,19 +97,23 @@ build_lib() {
     # Kindle softfp → linux-armel；Kindle HF / Kobo → linux-armhf
     if [ -n "$NDK_BIN" ] && [ -x "$NDK_BIN/clang" ]; then
         CL="$NDK_BIN/clang"
-        # 无 sysroot：不链 libc/libm，源码也不得依赖它们。
+        # 无 sysroot：freestanding，不碰宿主/目标 libc 头文件。
+        LF="-ffreestanding -nostdinc -fuse-ld=lld -nostdlib -nodefaultlibs"
+        # shellcheck disable=SC2086
         compile linux-armel so "$dir/libmoon_${name}_linux-armel_v1.so" \
-            "$CL" --target=armv7-linux-gnueabi -mfloat-abi=softfp -mfpu=neon \
-            -fuse-ld=lld -nostdlib -nodefaultlibs
+            "$CL" --target=armv7-linux-gnueabi -mfloat-abi=softfp -mfpu=neon $LF
+        # shellcheck disable=SC2086
         compile linux-armhf so "$dir/libmoon_${name}_linux-armhf_v1.so" \
-            "$CL" --target=armv7-linux-gnueabihf -mfloat-abi=hard -mfpu=neon \
-            -fuse-ld=lld -nostdlib -nodefaultlibs
+            "$CL" --target=armv7-linux-gnueabihf -mfloat-abi=hard -mfpu=neon $LF
+        # shellcheck disable=SC2086
         compile linux-arm64 so "$dir/libmoon_${name}_linux-arm64_v1.so" \
-            "$CL" --target=aarch64-linux-gnu -fuse-ld=lld -nostdlib -nodefaultlibs
+            "$CL" --target=aarch64-linux-gnu $LF
+        # shellcheck disable=SC2086
         compile linux-x64 so "$dir/libmoon_${name}_linux-x64_v1.so" \
-            "$CL" --target=x86_64-linux-gnu -fuse-ld=lld -nostdlib -nodefaultlibs
+            "$CL" --target=x86_64-linux-gnu $LF
+        # shellcheck disable=SC2086
         compile linux-x86 so "$dir/libmoon_${name}_linux-x86_v1.so" \
-            "$CL" --target=i686-linux-gnu -fuse-ld=lld -nostdlib -nodefaultlibs
+            "$CL" --target=i686-linux-gnu $LF
     else
         skip "linux-* (需要 NDK clang 做无 sysroot 交叉)"
     fi
