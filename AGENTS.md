@@ -124,6 +124,7 @@ KOReader 插件「月读」：纯 Lua（LuaJIT）。唯一交付物是 `book.kop
 - 源无插件生命周期钩子。脏行：main 在 init/唤醒/联网且 `isConnected` 时对有脏且已配置的源调 `pushDirty()`（入队，只推本源）。业务事件由持有属主源的调用方直接 `source:onEvent(...)`，禁止 plugin 级转发
 - 书架/统计同步归 `desktop/sync.lua`；统计时机源自决
 - 内置源 kavita / bookorbit：`source/<id>/`，`BUILTIN` 登记；跨源领域在 `book/`（禁止 `book/init.lua`）
+- 第三方扩展（`moon_source.lua`）：`api` + 可选 **`moon = "X.Y.Z"`**（依赖的月读最低版本）。用到新版才有的 API 必须写；当前月读更旧则拒绝加载 / 市场安装并提示更新，避免 `module not found`。契约与示例：`examples/moonsource-demo.koplugin/moon_source.lua`；比较在 `utils/version.lua`
 - 书城：`store/zlib/`、`store/opds/`（**不是** BookSource；门面 `listStoreAsync`/`installAsync`）。详情按 `book.source_id` → `store.<id>`，禁止 `source_id == "zlib"` 分支
 - ankio.net：`online/`（不是 BookSource / feature）。谁用谁 `ensure()`；UI 只读 `current()` / `imagePath()`；禁止调用方强制刷新；禁止 main 启动一股脑全拉
 
