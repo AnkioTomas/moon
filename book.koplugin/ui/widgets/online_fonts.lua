@@ -150,7 +150,8 @@ end
 ---@param on_updated fun()
 local function askDownloadedAction(opts, item, on_updated)
     local name = item.name or item.id or ""
-    local filename = FontCatalog.targetFilename(item)
+    local path = FontCatalog.userFilePath(item)
+    local filename = path and require("utils.text").basename(path)
     require("ui.themes.widgets.sheet"):new{
         title = name,
         items = {

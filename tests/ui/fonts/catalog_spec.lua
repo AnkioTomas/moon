@@ -187,7 +187,17 @@ Assert.eq(online_items[1].category_name, "楷体")
 Assert.eq(online_items[1].size_label, "2 KB")
 Assert.eq(online_items[1].url, "https://moon-store.ankio.net/api/v1/store/fonts/f1/download")
 Assert.eq(online_items[1].preview, "https://moon-store.ankio.net/api/v1/store/fonts/f1/preview?mode=name")
-Assert.eq(Catalog.targetFilename(online_items[1]), "WenKai.ttf")
+Assert.eq(Catalog.targetFilename(online_items[1]), "霞鹜文楷.ttf")
+Assert.eq(Catalog.targetFilename({ id = "song", name = "华文书宋-Bold", filename = "Kindle宋体粗.ttf" }),
+    "华文书宋-Bold.ttf", "下载使用在线名称而不是原始文件名")
+Assert.eq(Catalog.targetFilename({ id = "song", name = " 华文书宋 ", filename = "original.OTF" }),
+    "华文书宋.otf", "保留原始字体格式")
+Assert.eq(Catalog.targetFilename({ id = "song", name = "华文书宋.ttf", filename = "original.ttf" }),
+    "华文书宋.ttf", "不重复追加扩展名")
+Assert.eq(Catalog.targetFilename({ id = "song", name = "../越界", filename = "Original.ttf" }),
+    "Original.ttf", "非法在线名称回退原始安全文件名")
+Assert.eq(Catalog.targetFilename({ id = "song", name = "华文书宋" }), "华文书宋.ttf")
+Assert.eq(Catalog.targetFilename({ filename = "上传字体.otf" }), "上传字体.otf", "上传保留原文件名")
 Assert.eq(Catalog.targetFilename({ id = "f_abc", filename = "../evil.ttf" }), "f_abc.ttf", "非法文件名回落到安全 uid.ttf")
 
 -- 命中缓存不联网
@@ -264,9 +274,11 @@ end
 do
     local user_dir = Fonts.settingsFontsDir()
     os.execute("mkdir -p '" .. user_dir .. "'")
-    local dest = user_dir .. "/MySong.ttf"
+    local dest = user_dir .. "/我的宋体.ttf"
+    local legacy_dest = user_dir .. "/MySong.ttf"
     os.remove(dest)
     os.remove(dest .. ".dl")
+    os.remove(legacy_dest)
 
     -- HTML 劫持页拒绝落盘
     require("http.request").download = function(_opts, dl_dest, cb)
@@ -301,14 +313,24 @@ do
         url = "https://moon-store.ankio.net/api/v1/store/fonts/f_song/download", size = 15,
     }
     Assert.is_false(Catalog.isDownloadedToUser(item))
+    local legacy_file = assert(io.open(legacy_dest, "wb"))
+    legacy_file:write("\0\1\0\0old-font")
+    legacy_file:close()
+    Assert.is_true(Catalog.isDownloadedToUser(item), "旧文件名仍识别为已下载")
+    Assert.eq(Catalog.userFilePath(item), legacy_dest, "选择和删除仍能定位旧文件")
     Catalog.downloadToUserAsync(item, nil, function(r, d) ok, detail = r, d end)
     Assert.is_true(ok)
-    Assert.eq(detail, "MySong.ttf")
+    Assert.eq(detail, "我的宋体.ttf")
     Assert.eq(repaired_path, dest .. ".dl")
     Assert.is_true(Catalog.isDownloadedToUser(item))
+    Assert.eq(Catalog.userFilePath(item), dest, "重新下载后优先使用在线名称文件")
+    local kept_legacy = io.open(legacy_dest, "rb")
+    Assert.not_nil(kept_legacy, "保留旧文件，不破坏已保存的字体引用")
+    if kept_legacy then kept_legacy:close() end
     Assert.is_nil(io.open(dest .. ".dl", "rb"))
 
     os.remove(dest)
+    os.remove(legacy_dest)
     os.execute("rmdir '" .. user_dir .. "' 2>/dev/null || true")
 end
 

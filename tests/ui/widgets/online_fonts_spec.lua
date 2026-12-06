@@ -92,7 +92,8 @@ package.preload["ui.fonts.catalog"] = function()
             return { cancel = function() end }
         end,
         targetFilename = function(it) return it.filename or (it.id .. ".ttf") end,
-        isDownloadedToUser = function(it) return downloaded_map[it.filename] == true end,
+        userFilePath = function(it) return "/fonts/" .. (it.installed_filename or it.filename) end,
+        isDownloadedToUser = function(it) return downloaded_map[it.installed_filename or it.filename] == true end,
         downloadToUserAsync = function(it, progress, cb)
             download_cancelled = false
             download_progress = progress
@@ -174,6 +175,9 @@ Assert.eq(Kit.shown[#Kit.shown].text, "网络超时")
 Assert.eq(done_n, 1)
 
 -- 已下载字体点按弹出操作菜单：设为界面字体 / 重新下载 / 删除
+sample_items[2].installed_filename = "旧文楷.ttf"
+downloaded_map["旧文楷.ttf"] = true
+downloaded_map["LXGW.ttf"] = nil
 list:switchTab("kai")
 Assert.eq(list.items[1].icon, "check_circle")
 list.items[1].callback()
@@ -182,7 +186,7 @@ Assert.eq(sheet.items[1].text, "设为界面字体")
 Assert.eq(sheet.items[2].text, "重新下载")
 Assert.eq(sheet.items[3].text, "删除")
 sheet.items[1].callback()
-Assert.eq(set_ui_id, "LXGW.ttf")
+Assert.eq(set_ui_id, "旧文楷.ttf", "已有旧文件按实际路径选择，而不是新下载文件名")
 
 -- 重新下载同样走后台任务队列
 sheet.items[2].callback()
@@ -194,7 +198,7 @@ Assert.is_true(started_tasks[2].restartable)
 sheet.items[3].callback()
 local confirm = Kit.shown[#Kit.shown]
 confirm.ok_callback()
-Assert.eq(deleted_files[1], "LXGW.ttf")
+Assert.eq(deleted_files[1], "旧文楷.ttf", "删除定位已有旧文件")
 Assert.eq(list.items[1].icon, "download")
 
 -- 左上角刷新按钮强制重拉列表

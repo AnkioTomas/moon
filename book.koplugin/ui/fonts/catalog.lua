@@ -134,14 +134,25 @@ local function isOnlineKind(kind)
 end
 
 --- 计算在线字体下载到本地用户字体目录（$DATA/fonts）的安全文件名。
----@param item { id?: string, filename?: string }
+---@param item { id?: string, name?: string, filename?: string }
 ---@return string|nil
 function Catalog.targetFilename(item)
     if type(item) ~= "table" then return nil end
     local raw = type(item.filename) == "string" and Text.trim(item.filename) or ""
-    if raw ~= "" and not raw:find("[/\\]") and not raw:find("%.%.") and not raw:find("[%c%z]")
-        and raw:sub(1, 1) ~= "." and LOCAL_EXT[raw:lower():match("%.([^.]+)$")] then
-        return raw
+    local name = type(item.name) == "string" and Text.trim(item.name) or ""
+    if name ~= "" then
+        local ext = raw:lower():match("%.([^.]+)$")
+            or (item.id or ""):lower():match("%.([^.]+)$")
+        if not LOCAL_EXT[ext] then ext = "ttf" end
+        if LOCAL_EXT[name:lower():match("%.([^.]+)$")] then name = name:gsub("%.[^%.]+$", "") end
+        name = name .. "." .. ext
+    end
+    for _idx, candidate in ipairs({ name, raw }) do
+        if candidate ~= "" and not candidate:find("[/\\]") and not candidate:find("%.%.")
+            and not candidate:find("[%c%z]") and candidate:sub(1, 1) ~= "."
+            and LOCAL_EXT[candidate:lower():match("%.([^.]+)$")] then
+            return candidate
+        end
     end
     local id = type(item.id) == "string" and Text.stripWhitespace(item.id):gsub("[^%w%._%-]", "_") or ""
     if id == "" then return nil end
@@ -149,13 +160,20 @@ function Catalog.targetFilename(item)
     return id .. ".ttf"
 end
 
---- 在线字体对应的本地用户字体完整路径。
----@param item { id?: string, filename?: string }
+--- 在线字体对应的本地用户字体完整路径；已下载的旧文件名仍可选择和删除，不改已有设置。
+---@param item { id?: string, name?: string, filename?: string }
 ---@return string|nil
 function Catalog.userFilePath(item)
     local name = Catalog.targetFilename(item)
     if not name then return nil end
-    return Fonts.userFontPath(name)
+    local path = Fonts.userFontPath(name)
+    if path and Fonts.isFile(path) then return path end
+    local legacy = Catalog.targetFilename({ id = item.id, filename = item.filename })
+    if legacy and legacy ~= name then
+        local old_path = Fonts.userFontPath(legacy)
+        if old_path and Fonts.isFile(old_path) then return old_path end
+    end
+    return path
 end
 
 --- 在线字体是否已经下载到本地用户字体目录。
