@@ -271,3 +271,49 @@ do
     Stubs.flush()
     Assert.eq(job_runs, runs, "翻页后仍不起子进程")
 end
+
+-- 划词「X-Ray 查询」：选区已清不崩；有词才 lookup 并关菜单
+do
+    package.preload["util"] = function()
+        return { cleanupSelectedText = function(text) return (text:gsub("^%s+", ""):gsub("%s+$", "")) end }
+    end
+    package.preload["ui.guard"] = function()
+        return { wrap = function(_, fn) return fn end }
+    end
+    package.loaded["util"], package.loaded["ui.guard"] = nil, nil
+    local Themed = require("support.theme_stubs")
+    Themed.install()
+    local looked
+    package.loaded["features.xray.ui"] = {
+        showEntity = function() end,
+        lookup = function(_, word) looked = word end,
+    }
+    local factories = {}
+    local highlight_ui = {
+        view = {
+            dimen = { w = 100, h = 50 },
+            registerViewModule = function() end,
+        },
+        registerTouchZones = function() end,
+        highlight = {
+            addToHighlightDialog = function(_, id, factory) factories[id] = factory end,
+        },
+    }
+    Marks.install(highlight_ui)
+    local closed = false
+    local this = {
+        ui = highlight_ui,
+        selected_text = nil,
+        onClose = function() closed = true end,
+    }
+    local button = factories["12_xray_lookup"](this)
+    button.callback()
+    Assert.eq(Themed.last("toast").text, "选中的文字不能为空")
+    Assert.is_nil(looked)
+    Assert.is_false(closed)
+
+    this.selected_text = { text = "  John  " }
+    button.callback()
+    Assert.eq(looked, "John")
+    Assert.is_true(closed)
+end

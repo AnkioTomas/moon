@@ -85,10 +85,15 @@ function Ai.onReaderReady(plugin)
                 return require("ai").isConfigured()
             end,
             callback = require("ui.guard").wrap("ai explain", function()
-                local selected = {
-                    text = require("util").cleanupSelectedText(this.selected_text.text),
-                    pos0 = this.selected_text.pos0,
-                }
+                -- 与 X-Ray 划词同因：菜单未关时选区可能已是 nil。
+                local sel = this.selected_text
+                local raw = sel and sel.text
+                local text = type(raw) == "string" and require("util").cleanupSelectedText(raw) or ""
+                if text == "" then
+                    require("ui.themes.widgets.toast"):new{ text = _("选中的文字不能为空") }:show()
+                    return
+                end
+                local selected = { text = text, pos0 = sel.pos0 }
                 this:onClose(true)
                 require("features.ai.explain").run(this.ui, selected)
             end),

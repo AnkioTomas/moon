@@ -349,7 +349,14 @@ local function registerHighlight(ui)
                 return require("features.xray").available()
             end,
             callback = require("ui.guard").wrap("xray lookup", function()
-                local word = require("util").cleanupSelectedText(this.selected_text.text)
+                -- 菜单还开着时选区可能已被清掉（翻页 / 点空白），不能假定 selected_text 在。
+                local selected = this.selected_text
+                local raw = selected and selected.text
+                local word = type(raw) == "string" and require("util").cleanupSelectedText(raw) or ""
+                if word == "" then
+                    require("ui.themes.widgets.toast"):new{ text = _("选中的文字不能为空") }:show()
+                    return
+                end
                 require("features.xray.ui").lookup(this.ui, word)
                 this:onClose(true)
             end),

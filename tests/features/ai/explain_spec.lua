@@ -117,10 +117,20 @@ Assert.eq(looked_up.text, "月色")
 Assert.is_true(looked_up.from_highlight)
 Assert.eq(looked_up.context.sentence, "他望着那片月色。")
 Assert.len(requests, 0, "AI 请求由面板切到该栏时才发")
+local looked_context = looked_up.context
+
+-- 选区已清：不崩，提示后不开面板、不关菜单
+looked_up, closed_dialog = nil, false
+this.selected_text = nil
+button.callback()
+Assert.is_false(closed_dialog)
+Assert.is_nil(looked_up)
+Assert.eq(Themed.last("toast").text, "选中的文字不能为空")
+this.selected_text = { text = "  月色  ", pos0 = "/body/p[3]/text().4" }
 
 -- 请求消息：小段上下文，提示词带书名、选中词、句子、段落与正文
 ui.document = ui.document or {}
-local messages = Explain.messages(ui, looked_up.context)
+local messages = Explain.messages(ui, looked_context)
 Assert.eq(context_limit, 2000)
 local prompt = messages[2].content
 Assert.matches(prompt, "《边城》（作者：沈从文）")
@@ -134,7 +144,7 @@ Assert.matches(messages[1].content, "不要输出思考过程")
 
 -- 在第 4 章：提示词末尾带前三章的摘要
 chapter_idx = 4
-Assert.matches(Explain.messages(ui, looked_up.context)[2].content, "STORY SO FAR（前几章摘要）:\n第3章\n翠翠长大了。$")
+Assert.matches(Explain.messages(ui, looked_context)[2].content, "STORY SO FAR（前几章摘要）:\n第3章\n翠翠长大了。$")
 chapter_idx = nil
 
 -- 空选中不开面板，清选区
