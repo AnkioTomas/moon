@@ -7,6 +7,8 @@
 先 8x8 粗筛取前几名再用 16x16 精排；得分低于 THRESHOLD 的不认（宁缺勿错）。
 标点（，。“” 等）不在 GB2312 汉字里，且外框归一后形状几乎一样，只能靠外框在字面里的位置认：
 网页字体与参考字体是同一套 Noto 字形，同一个标点的外框位置几乎重合。
+同一字形只渲染一次。粗筛点积和像素求和走 `native/glyph/` 的可选 C 库，
+加载失败或与 Lua 自检不一致就用本文件的循环。签名字节布局不变，旧缓存继续有效。
 
 @module utils.glyph
 --]]--
@@ -25,13 +27,121 @@ local THRESHOLD = 0.75
 local CONFIDENT = 0.95
 local SCALE = 127
 
---- 一个字形 → 归一化向量 n*n（外框裁剪、面积平均缩放、去均值、单位长）。
-local function signature(size, code, n)
+local SUMS = ffi.new("int32_t[?]", FINE * FINE)
+local COUNTS = ffi.new("int32_t[?]", FINE * FINE)
+local GLYPH_CDEF = [[
+    int32_t moon_glyph_dot(const int8_t *a, const int8_t *b, int32_t n);
+    void moon_glyph_coarse(const int8_t *query, const int8_t *sigs,
+        const int32_t *cands, int32_t count, int32_t stride, int32_t coarse_off, int32_t len,
+        int32_t *scores);
+    void moon_glyph_samples(const uint8_t *pixels, int32_t stride,
+        int32_t x0, int32_t y0, int32_t cw, int32_t ch, int32_t n,
+        int32_t *sums, int32_t *counts);
+]]
+
+local function render(size, code)
     local ok, g = pcall(size.renderGlyph, size, code)
     if not ok then return nil end
+    if g.bb:getWidth() == 0 or g.bb:getHeight() == 0 then return nil end
+    return g
+end
+
+--- 各采样格的像素和与计数。格边界与下面的原生库用同一套 floor/ceil。
+local function cellSums(buf, stride, x0, y0, cw, ch, n, sums, counts)
+    for j = 0, n - 1 do
+        local ya, yb = y0 + j * ch / n, y0 + (j + 1) * ch / n
+        for i = 0, n - 1 do
+            local xa, xb = x0 + i * cw / n, x0 + (i + 1) * cw / n
+            local acc, cnt = 0, 0
+            for y = math.floor(ya), math.max(math.ceil(yb) - 1, math.floor(ya)) do
+                for x = math.floor(xa), math.max(math.ceil(xb) - 1, math.floor(xa)) do
+                    acc = acc + buf[y * stride + x]
+                    cnt = cnt + 1
+                end
+            end
+            local o = j * n + i
+            sums[o] = acc
+            counts[o] = cnt
+        end
+    end
+end
+
+--- 原生库与 Lua 的点积、采样格不一致就不用。抽几种会踩到 floor/ceil 边界的尺寸。
+local function selfTest(lib)
+    local a = ffi.new("int8_t[4]", -128, 127, -1, 1)
+    local b = ffi.new("int8_t[4]", 127, -1, -128, -128)
+    local expect = (-128) * 127 + 127 * (-1) + (-1) * (-128) + 1 * (-128)
+    if tonumber(lib.moon_glyph_dot(a, b, 4)) ~= expect then return false end
+    local function luaDot(p, q, n)
+        local s = 0
+        for k = 0, n - 1 do s = s + p[k] * q[k] end
+        return s
+    end
+    local sigs = ffi.new("int8_t[?]", 24)
+    for i = 0, 23 do sigs[i] = (i * 13) % 255 - 128 end
+    local cands = ffi.new("int32_t[3]", 1, 3, 2)
+    local scores = ffi.new("int32_t[3]")
+    lib.moon_glyph_coarse(sigs, sigs, cands, 3, 8, 0, 4, scores)
+    for i = 0, 2 do
+        if tonumber(scores[i]) ~= luaDot(sigs, sigs + (cands[i] - 1) * 8, 4) then return false end
+    end
+    local stride = 64
+    local pixels = ffi.new("uint8_t[?]", stride * stride)
+    for i = 0, stride * stride - 1 do pixels[i] = (i * 17 + 3) % 251 end
+    local sums_c = ffi.new("int32_t[?]", FINE * FINE)
+    local counts_c = ffi.new("int32_t[?]", FINE * FINE)
+    local sums_l = ffi.new("int32_t[?]", FINE * FINE)
+    local counts_l = ffi.new("int32_t[?]", FINE * FINE)
+    local cases = {
+        { 0, 0, 56, 56, 8 }, { 0, 0, 56, 56, 16 },
+        { 0, 0, 1, 1, 8 }, { 0, 0, 7, 15, 8 }, { 0, 0, 17, 9, 16 },
+        { 3, 2, 15, 13, 8 }, { 1, 5, 17, 9, 16 },
+    }
+    for _i, c in ipairs(cases) do
+        lib.moon_glyph_samples(pixels, stride, c[1], c[2], c[3], c[4], c[5], sums_c, counts_c)
+        cellSums(pixels, stride, c[1], c[2], c[3], c[4], c[5], sums_l, counts_l)
+        for k = 0, c[5] * c[5] - 1 do
+            if sums_c[k] ~= sums_l[k] or counts_c[k] ~= counts_l[k] then return false end
+        end
+    end
+    return true
+end
+
+local function nativeLib()
+    return require("native.load").open("glyph", GLYPH_CDEF, selfTest)
+end
+
+--- 一个字形 → 归一化向量 n*n（外框裁剪、面积平均缩放、去均值、单位长）。
+local function signature(buf, stride, x0, y0, cw, ch, n)
+    local lib = nativeLib()
+    if lib then
+        lib.moon_glyph_samples(buf, stride, x0, y0, cw, ch, n, SUMS, COUNTS)
+    else
+        cellSums(buf, stride, x0, y0, cw, ch, n, SUMS, COUNTS)
+    end
+    local v, sum, cells = {}, 0, n * n
+    for k = 0, cells - 1 do
+        local val = tonumber(SUMS[k]) / tonumber(COUNTS[k])
+        v[k + 1] = val
+        sum = sum + val
+    end
+    local mean, norm = sum / cells, 0
+    for k = 1, cells do
+        v[k] = v[k] - mean
+        norm = norm + v[k] * v[k]
+    end
+    norm = math.sqrt(norm)
+    if norm < 1e-6 then return nil end
+    local q = ffi.new("int8_t[?]", cells)
+    for k = 1, cells do q[k - 1] = math.floor(v[k] / norm * SCALE + 0.5) end
+    return q
+end
+
+--- fine / coarse 复用一次渲染和外框扫描；采样及量化顺序保持不变，兼容已有签名缓存。
+local function signatures(g, coarse)
+    if not g then return nil end
     local bb = g.bb
     local w, h = bb:getWidth(), bb:getHeight()
-    if w == 0 or h == 0 then return nil end
     local buf = ffi.cast("uint8_t*", bb.data)
     local stride = bb.stride
     local x0, x1, y0, y1 = w, -1, h, -1
@@ -47,33 +157,8 @@ local function signature(size, code, n)
     end
     if x1 < 0 then return nil end
     local cw, ch = x1 - x0 + 1, y1 - y0 + 1
-    local v, sum = {}, 0
-    for j = 0, n - 1 do
-        local ya, yb = y0 + j * ch / n, y0 + (j + 1) * ch / n
-        for i = 0, n - 1 do
-            local xa, xb = x0 + i * cw / n, x0 + (i + 1) * cw / n
-            local acc, cnt = 0, 0
-            for y = math.floor(ya), math.max(math.ceil(yb) - 1, math.floor(ya)) do
-                for x = math.floor(xa), math.max(math.ceil(xb) - 1, math.floor(xa)) do
-                    acc = acc + buf[y * stride + x]
-                    cnt = cnt + 1
-                end
-            end
-            local val = acc / cnt
-            v[j * n + i + 1] = val
-            sum = sum + val
-        end
-    end
-    local mean, norm = sum / (n * n), 0
-    for k = 1, n * n do
-        v[k] = v[k] - mean
-        norm = norm + v[k] * v[k]
-    end
-    norm = math.sqrt(norm)
-    if norm < 1e-6 then return nil end
-    local q = ffi.new("int8_t[?]", n * n)
-    for k = 1, n * n do q[k - 1] = math.floor(v[k] / norm * SCALE + 0.5) end
-    return q
+    local fine = signature(buf, stride, x0, y0, cw, ch, FINE)
+    return fine, fine and coarse and signature(buf, stride, x0, y0, cw, ch, COARSE) or nil
 end
 
 local function flipped(v, n)
@@ -90,17 +175,34 @@ local function dot(a, a_off, b, b_off, len)
     return s
 end
 
+-- 参考字的签名每章都一样：第一次算好落盘（候选序固定，每字 FINE² + COARSE² 字节），之后直接读。
+local STRIDE = FINE * FINE + COARSE * COARSE
+
+local function byScore(a, b) return a[1] > b[1] end
+
+--- 粗筛分数与候选下标对齐。入围仍按「高于当前第 12 名才收下、再排序」走，同分顺序不变。
+local function fillCoarse(lib, gc, sigs, cands, cand_i, scores)
+    local n = #cands
+    if lib then
+        lib.moon_glyph_coarse(gc, sigs, cand_i, n, STRIDE, FINE * FINE, COARSE * COARSE, scores)
+        return
+    end
+    local off = FINE * FINE
+    local len = COARSE * COARSE
+    for i = 1, n do
+        scores[i - 1] = dot(gc, 0, sigs, (cands[i] - 1) * STRIDE + off, len)
+    end
+end
+
 -- “一”只有一横，归一化后是均匀块、签名无效，和标点一样靠外框位置认。
 local PUNCTUATION = "一，。、；：？！“”‘’（）《》…—「」『』【】"
 local PUNCT_TOLERANCE = 0.035
 local CORNER_QUOTES = { ["「"] = true, ["」"] = true, ["『"] = true, ["』"] = true }
 
 --- 字形外框占字面（PX）的比例 { 左, 下, 右, 上 }；渲染不出来返回 nil。
-local function extent(size, code)
-    local ok, g = pcall(size.renderGlyph, size, code)
-    if not ok then return nil end
+local function extent(g)
+    if not g then return nil end
     local w, h = g.bb:getWidth(), g.bb:getHeight()
-    if w == 0 or h == 0 then return nil end
     return { g.l / PX, (g.t - h) / PX, (g.l + w) / PX, g.t / PX }
 end
 
@@ -109,11 +211,12 @@ local function punctuationRefs(ref_path)
     local size = require("ffi/freetype").newFaceSize(ref_path, PX)
     local refs = {}
     for ch in PUNCTUATION:gmatch(CHAR) do
-        local box = extent(size, Glyph.codepoint(ch))
+        local g = render(size, Glyph.codepoint(ch))
+        local box = extent(g)
         if box then
             refs[#refs + 1] = {
                 ch = ch, box = box,
-                signature = CORNER_QUOTES[ch] and signature(size, Glyph.codepoint(ch), FINE),
+                signature = CORNER_QUOTES[ch] and signatures(g),
             }
         end
     end
@@ -144,9 +247,6 @@ local function matchPunctuation(refs, box, glyph)
     return best
 end
 
--- 参考字的签名每章都一样：第一次算好落盘（候选序固定，每字 FINE² + COARSE² 字节），之后直接读。
-local STRIDE = FINE * FINE + COARSE * COARSE
-
 ---@return string[] chars
 local function candidateChars()
     local chars = {}
@@ -170,7 +270,7 @@ local function reference(ref_path, cache_path)
     local sigs = ffi.new("int8_t[?]", size)
     for k, ch in ipairs(chars) do
         local code = Glyph.codepoint(ch)
-        local fine, coarse = signature(rsize, code, FINE), signature(rsize, code, COARSE)
+        local fine, coarse = signatures(render(rsize, code), true)
         if fine then
             ffi.copy(sigs + (k - 1) * STRIDE, fine, FINE * FINE)
             ffi.copy(sigs + (k - 1) * STRIDE + FINE * FINE, coarse, COARSE * COARSE)
@@ -225,14 +325,22 @@ function Glyph.recognize(ref_path, cache_path, tasks)
             local keep = dot(sigs, base + FINE * FINE, sigs, base + FINE * FINE, COARSE * COARSE) > 0
             if keep then cands[#cands + 1] = k end
         end
+        local lib = nativeLib()
+        local cand_n = #cands
+        local scores = cand_n > 0 and ffi.new("int32_t[?]", cand_n) or nil
+        local cand_i
+        if lib and cand_n > 0 then
+            cand_i = ffi.new("int32_t[?]", cand_n)
+            for i = 1, cand_n do cand_i[i - 1] = cands[i] end
+        end
         local out, claims = {}, {}
         for _i, cp in ipairs(task.codes) do
             local has = gsize:hasGlyph(cp)
-            local gf0 = has and signature(gsize, cp, FINE)
-            local gc0 = gf0 and signature(gsize, cp, COARSE)
+            local g = has and render(gsize, cp)
+            local gf0, gc0 = signatures(g, true)
             local best_char, best_score = nil, -1
             local scored = {}
-            local box = has and extent(gsize, cp)
+            local box = extent(g)
             local punct = box and matchPunctuation(puncts, box, gf0)
             if punct then best_char, best_score = punct, 1 end
             for mirror = 0, (gf0 and not punct) and 1 or -1 do
@@ -240,12 +348,13 @@ function Glyph.recognize(ref_path, cache_path, tasks)
                 if mirror == 1 and best_score >= CONFIDENT then break end
                 local gf, gc = gf0, gc0
                 if mirror == 1 then gf, gc = flipped(gf0, FINE), flipped(gc0, COARSE) end
+                if cand_n > 0 then fillCoarse(lib, gc, sigs, cands, cand_i, scores) end
                 local top, floor = {}, -math.huge
-                for _c, k in ipairs(cands) do
-                    local s = dot(gc, 0, sigs, (k - 1) * STRIDE + FINE * FINE, COARSE * COARSE)
+                for i = 1, cand_n do
+                    local s = scores[i - 1]
                     if s > floor then
-                        top[#top + 1] = { s, k }
-                        table.sort(top, function(a, b) return a[1] > b[1] end)
+                        top[#top + 1] = { tonumber(s), cands[i] }
+                        table.sort(top, byScore)
                         if #top > SHORTLIST then top[#top] = nil end
                         if #top == SHORTLIST then floor = top[#top][1] end
                     end
@@ -295,6 +404,12 @@ function Glyph.codepoint(ch)
     if b < 0xE0 then return (b - 0xC0) * 64 + ch:byte(2) - 0x80 end
     if b < 0xF0 then return (b - 0xE0) * 4096 + (ch:byte(2) - 0x80) * 64 + ch:byte(3) - 0x80 end
     return (b - 0xF0) * 262144 + (ch:byte(2) - 0x80) * 4096 + (ch:byte(3) - 0x80) * 64 + ch:byte(4) - 0x80
+end
+
+--- 当前进程是否已加载并通过自检的原生库。诊断用。
+---@return boolean
+function Glyph.nativeActive()
+    return nativeLib() ~= nil
 end
 
 return Glyph

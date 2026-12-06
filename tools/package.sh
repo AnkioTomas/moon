@@ -26,6 +26,11 @@ rsync -a \
     --exclude '*.md' \
     --exclude '.DS_Store' \
     --exclude '*~' \
+    --exclude '*.c' \
+    --exclude '*.h' \
+    --exclude '*.o' \
+    --exclude '*.a' \
+    --exclude 'Makefile' \
     "$SRC/" "$STAGE/$NAME/"
 
 find "$STAGE/$NAME" -name '*.lua' -exec "${LUAJIT:-luajit}" "$ROOT/tools/strip_lua.lua" {} +

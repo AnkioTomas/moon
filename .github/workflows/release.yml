@@ -44,6 +44,30 @@ jobs:
             echo "asset=book.koplugin-${TAG}.zip"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r27c
+          link-to-sdk: false
+
+      - name: Build native C libs
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y mingw-w64
+          tools/build_native.sh glyph
+          test -f book.koplugin/native/glyph/libmoon_glyph_android-arm_v1.so
+          test -f book.koplugin/native/glyph/libmoon_glyph_android-arm64_v1.so
+          test -f book.koplugin/native/glyph/libmoon_glyph_linux-armel_v1.so
+          test -f book.koplugin/native/glyph/libmoon_glyph_linux-armhf_v1.so
+          test -f book.koplugin/native/glyph/libmoon_glyph_windows-x64_v1.dll
+          # macOS / iOS 依赖 Darwin，CI 编不了；必须仓库里已有预编译产物。
+          test -f book.koplugin/native/glyph/libmoon_glyph_osx-arm64_v1.dylib
+          test -f book.koplugin/native/glyph/libmoon_glyph_ios-arm64_v1.dylib
+
       - name: Inject version and package
         run: |
           set -euo pipefail
