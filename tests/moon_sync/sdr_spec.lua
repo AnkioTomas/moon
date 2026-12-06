@@ -1,5 +1,6 @@
 --[[--
 书籍自定义设置：进度和划线不进同步文件；空设置第一次不能盖掉远端。
+拉回只写远端非空字段，缺键 / 空串 / 空表不删本地。
 
 @module tests.moon_sync.sdr_spec
 --]]
@@ -40,16 +41,29 @@ Assert.is_true(not Sdr.hasContent({
 local data = {
     css = "old",
     font_size = 20,
+    embedded_fonts = 1,
+    style_tweaks = { a = true },
     last_xpointer = "/keep",
     doc_path = "/local/book.epub",
     highlight = { page = 1 },
 }
-Sdr.applySettings(data, { css = "new", last_xpointer = "/remote", doc_path = "/remote/book.epub" })
-Assert.eq(data.css, "new")
-Assert.is_nil(data.font_size)
+Sdr.applySettings(data, {
+    css = "new",
+    font_size = "",
+    style_tweaks = {},
+    last_xpointer = "/remote",
+    doc_path = "/remote/book.epub",
+})
+Assert.eq(data.css, "new", "非空远端盖本地")
+Assert.eq(data.font_size, 20, "空串不盖本地")
+Assert.eq(data.embedded_fonts, 1, "远端缺键保留本地")
+Assert.eq(data.style_tweaks.a, true, "空表不盖本地")
 Assert.eq(data.last_xpointer, "/keep")
 Assert.eq(data.doc_path, "/local/book.epub")
 Assert.eq(data.highlight.page, 1)
+
+Sdr.applySettings(data, { embedded_fonts = 0 })
+Assert.eq(data.embedded_fonts, 0, "0 是有效值，要盖")
 
 local left = Sdr.fingerprint({
     settings = { css = "a", font = "b" },

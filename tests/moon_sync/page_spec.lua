@@ -50,7 +50,7 @@ for _idx, section in ipairs(sections) do
 end
 Assert.eq(table.concat(titles, ","), table.concat({
     "WebDAV 地址", "WebDAV 用户名", "WebDAV 密码", "WebDAV 目录", "测试 WebDAV 连接",
-    "同步字体", "同步书籍附属数据", "同步登录凭证", "同步插件配置", "立即同步",
+    "同步字体", "同步书籍配置", "同步书籍附属数据", "同步登录凭证", "同步插件配置", "立即同步",
 }, ","))
 
 local path_row = sections[1].rows[4](100)
@@ -65,13 +65,20 @@ Assert.eq(fonts.status, "关")
 fonts.callback()
 Assert.eq(moon.sync_fonts, true)
 
+moon.sync_book_settings = true
+local book_settings = sections[2].rows[2](100)
+Assert.eq(book_settings.title, "同步书籍配置")
+Assert.eq(book_settings.status, "开")
+book_settings.callback()
+Assert.eq(moon.sync_book_settings, false)
+
 moon.sync_extra = true
-local extra = sections[2].rows[2](100)
+local extra = sections[2].rows[3](100)
 Assert.eq(extra.status, "开")
 extra.callback()
 Assert.eq(moon.sync_extra, false)
 
-local creds = sections[2].rows[3](100)
+local creds = sections[2].rows[4](100)
 Assert.eq(creds.status, "关", "登录凭证默认不同步")
 creds.callback()
 Assert.is_nil(moon.sync_credentials, "打开前先确认，没点确定不改")
@@ -80,6 +87,6 @@ Assert.matches(confirm.text, "互相踢下线")
 confirm.ok_callback()
 Assert.eq(moon.sync_credentials, true)
 local confirms = #Themed.made
-sections[2].rows[3](100).callback()
+sections[2].rows[4](100).callback()
 Assert.eq(moon.sync_credentials, false, "关闭不用确认")
 Assert.eq(#Themed.made, confirms)

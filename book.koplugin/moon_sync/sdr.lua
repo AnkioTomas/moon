@@ -8,6 +8,7 @@
 远端是 `.moon-koreader/sdr/<源>/<文件名>.json`，封面是旁边的 `<文件名>.cover.<ext>`。
 内容没变就不传。两边都改过时，后改的文件赢；只翻页不会让 sidecar 变新就算改了设置。
 这本书还没下载到本机时，只收下全书排版，不拿空设置去盖远端。
+拉回只写远端非空字段：空键 / 空串 / 空表不改本地，空封面也不删本机封面。
 
 @module koplugin.book.moon_sync.sdr
 --]]
@@ -75,6 +76,14 @@ local function coverExtOf(path)
     return ext
 end
 
+--- nil / "" / 空表算空；0 和 false 是有效值，不能当空。
+---@param value any
+---@return boolean
+local function isEmpty(value)
+    if value == nil or value == "" then return true end
+    return type(value) == "table" and next(value) == nil
+end
+
 --- 去掉进度、划线和本机路径，剩下的是用户改过的设置。
 ---@param data table|nil
 ---@return table
@@ -87,26 +96,18 @@ function Sdr.exportSettings(data)
     return out
 end
 
---- 用远端设置覆盖本地的自定义项。进度、划线和 doc_path 保持不动。远端没有的自定义项删掉。
+--- 用远端非空设置盖本地对应项。进度、划线和 doc_path 保持不动。
+--- 远端缺键或值为空时不改本地，避免空快照把本机排版清掉。
 ---@param data table
 ---@param settings table|nil
 function Sdr.applySettings(data, settings)
     if type(data) ~= "table" then return end
     local incoming = type(settings) == "table" and settings or {}
-    local keep = {}
     for key, value in pairs(incoming) do
-        if type(key) == "string" and not DENY[key] then
+        if type(key) == "string" and not DENY[key] and not isEmpty(value) then
             data[key] = value
-            keep[key] = true
         end
     end
-    local drop = {}
-    for key in pairs(data) do
-        if type(key) == "string" and not DENY[key] and not keep[key] then
-            drop[#drop + 1] = key
-        end
-    end
-    for _i, key in ipairs(drop) do data[key] = nil end
 end
 
 --- 有没有值得上传的自定义内容。只有进度的 sidecar 不算。
@@ -280,13 +281,11 @@ function Sdr.applyDoc(row, doc)
     Sdr.applySettings(settings.data, doc.settings)
     settings:flush(nil, true)
     local meta = type(doc.custom_metadata) == "table" and doc.custom_metadata or {}
-    local existing = DocSettings:findCustomMetadataFile(path)
     if next(Sdr.exportSettings(meta)) then
+        local existing = DocSettings:findCustomMetadataFile(path)
         local holder = DocSettings.openSettingsFile(existing)
         holder.data = Sdr.exportSettings(meta)
         holder:flushCustomMetadata(path)
-    elseif existing then
-        os.remove(existing)
     end
 end
 

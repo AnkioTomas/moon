@@ -726,10 +726,14 @@ local function pullBook(handle, dav, dir, name, row, hash, remote_mtime, seen, k
             remember(seen, key, remote_mtime, hash)
             return next_item()
         end
+        -- 空快照只记 seen，不盖本地排版 / 封面。
+        if not Sdr.hasContent(decoded) then
+            remember(seen, key, remote_mtime, Sdr.fingerprint(decoded))
+            return next_item()
+        end
         Sdr.applyDoc(row, decoded)
         local ext = decoded.cover_ext
         if ext == nil or ext == "" then
-            Sdr.removeCover(row.path)
             remember(seen, key, remote_mtime, Sdr.fingerprint(decoded))
             return next_item()
         end
@@ -1047,17 +1051,22 @@ function Run.reading(handle, dav, root, report, cb)
             cb(sources_ok, sources_err)
         end)
     end
+    local function startExtra()
+        if handle.cancelled then return end
+        if not MoonSync.syncExtra() then return finishSources() end
+        handle.job = Run.extra(handle, dav, root, function(extra_err)
+            if handle.cancelled then return end
+            if extra_err then return cb(nil, extra_err) end
+            finishSources()
+        end)
+    end
     local function startSdr()
         if handle.cancelled then return end
+        if not MoonSync.syncBookSettings() then return startExtra() end
         handle.job = syncSdr(handle, dav, root, function(sdr_err)
             if handle.cancelled then return end
             if sdr_err then return cb(nil, sdr_err) end
-            if not MoonSync.syncExtra() then return finishSources() end
-            handle.job = Run.extra(handle, dav, root, function(extra_err)
-                if handle.cancelled then return end
-                if extra_err then return cb(nil, extra_err) end
-                finishSources()
-            end)
+            startExtra()
         end)
     end
     local function afterDocuments()

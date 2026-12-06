@@ -2671,6 +2671,8 @@ return {
     ["同步内容"] = "What to sync",
     ["同步字体"] = "Sync fonts",
     ["把本机字体目录放进 WebDAV"] = "Copy this device's font folder to WebDAV",
+    ["同步书籍配置"] = "Sync book settings",
+    ["字体、边距、目录等排版设置，按书同步"] = "Per-book layout such as fonts, margins and table of contents",
     ["同步书籍附属数据"] = "Sync book extras",
     ["AI 生成的人物、情节与章节摘要，换设备不用重新生成"] = "AI-generated characters, plots and chapter summaries, so other devices need not regenerate them",
     ["同步登录凭证"] = "Sync sign-ins",
