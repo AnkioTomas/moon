@@ -277,20 +277,6 @@ local function anchorText(ui)
     return table.concat(chars)
 end
 
---- 目标文档就绪后按锚点文字落位；搜不到就保留按比例的落点。
----@param plugin BookPlugin
-function Reflow.onReaderReady(plugin)
-    local ui = plugin.ui
-    local anchor = ui.doc_settings:readSetting(ANCHOR_KEY)
-    if not anchor then return end
-    ui.doc_settings:delSetting(ANCHOR_KEY)
-    if not ui.rolling then return end
-    require("ui/uimanager"):nextTick(require("ui.guard").wrap("reflow anchor", function()
-        local xp = DerivedNote.locate(ui.document, anchor.text, anchor.fraction)
-        if xp then ui:handleEvent(require("ui/event"):new("GotoXPointer", xp)) end
-    end))
-end
-
 --- 把排版、落位写进目标文件的 sidecar 再换文档。两版 xpointer 不通用：清掉目标的 last_xpointer，
 --- 按全书比例落位（流式文档读 last_percent，固定版式读 last_page）；两边都是 CREngine 时再记一段
 --- 当前页开头的文字，打开后按文字精确落位。
@@ -424,6 +410,63 @@ function Reflow.show(ui)
         { text = _("打开排版版"), callback = function() switchTo(ui, identity, meta.file, fraction) end },
         { text = _("重新转换"), callback = function() start(ui, identity, true) end },
     } }:show()
+end
+
+--- 打开 TXT 且开关开启时，提示转为 EPUB（TXT 无法做排版调整）。
+--- 已有排版版则引导打开；否则走 show 生成。点「不再提示」关掉阅读设置里的开关。
+---@param ui table ReaderUI
+function Reflow.promptTxt(ui)
+    if not ui or not ui.document or ui.tearing_down then return end
+    local file = ui.document.file
+    if type(file) ~= "string" or not file:lower():match("%.txt$") then return end
+    if not require("utils.settings").get("features.reflow").txt_prompt then return end
+    if not Reflow.available(ui) then return end
+    local session = require("reader.session").current()
+    local identity = session.identity
+    local fraction = session.fraction
+    local meta = readMeta(workDir(identity))
+    local has_epub = meta and meta.origin == file and isFile(meta.file)
+    require("ui/uimanager"):nextTick(function()
+        local reader = require("apps/reader/readerui").instance
+        if not (reader and reader.document and reader.document.file == file) then return end
+        if not require("utils.settings").get("features.reflow").txt_prompt then return end
+        require("ui.themes.widgets.confirm"):new{
+            text = _("当前是 TXT 文件，无法进行排版调整（段落、行距、标题样式等）。建议转为 EPUB，原书保留不变。"),
+            ok_text = has_epub and _("打开 EPUB") or _("转为 EPUB"),
+            cancel_text = _("继续阅读"),
+            extra_text = _("不再提示"),
+            ok_callback = function()
+                if has_epub then
+                    switchTo(reader, identity, meta.file, fraction)
+                else
+                    Reflow.show(reader)
+                end
+            end,
+            extra_callback = function()
+                local settings = require("utils.settings").get("features.reflow")
+                settings.txt_prompt = false
+                require("utils.settings").save("features.reflow")
+            end,
+        }:show()
+    end)
+end
+
+--- 目标文档就绪后按锚点文字落位；搜不到就保留按比例的落点。
+--- 读 TXT 时按设置提示转 EPUB。
+---@param plugin BookPlugin
+function Reflow.onReaderReady(plugin)
+    local ui = plugin.ui
+    local anchor = ui.doc_settings:readSetting(ANCHOR_KEY)
+    if anchor then
+        ui.doc_settings:delSetting(ANCHOR_KEY)
+        if ui.rolling then
+            require("ui/uimanager"):nextTick(require("ui.guard").wrap("reflow anchor", function()
+                local xp = DerivedNote.locate(ui.document, anchor.text, anchor.fraction)
+                if xp then ui:handleEvent(require("ui/event"):new("GotoXPointer", xp)) end
+            end))
+        end
+    end
+    Reflow.promptTxt(ui)
 end
 
 require("utils.extension").add("note.derived_dirs", DIR)

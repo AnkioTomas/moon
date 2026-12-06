@@ -410,5 +410,75 @@ do
     handle.cancel()
 end
 
+-- 打开 TXT：设置默认开则提示转 EPUB；关掉 / 非 TXT / 不可用则不弹
+do
+    local reflow_settings = { txt_prompt = true }
+    local saved = 0
+    package.loaded["utils.settings"] = {
+        get = function(owner)
+            Assert.eq(owner, "features.reflow")
+            return reflow_settings
+        end,
+        save = function(owner)
+            Assert.eq(owner, "features.reflow")
+            saved = saved + 1
+        end,
+    }
+    local prompt_txt = os.tmpname() .. ".txt"
+    local pf = assert(io.open(prompt_txt, "wb"))
+    pf:write("第一章\n正文")
+    pf:close()
+    local prompt_ui = reader(prompt_txt, "rolling")
+    prompt_ui.doc_settings = { saveSetting = function() end }
+    reader_instance.instance = prompt_ui
+    local before = #Themed.made
+    Reflow.promptTxt(prompt_ui)
+    Stubs.flush()
+    Assert.is_true(#Themed.made > before)
+    Assert.matches(Themed.last("confirm").text, "无法进行排版调整")
+    Assert.eq(Themed.last("confirm").ok_text, "转为 EPUB")
+    Assert.eq(Themed.last("confirm").cancel_text, "继续阅读")
+    Assert.eq(Themed.last("confirm").extra_text, "不再提示")
+    Themed.last("confirm").extra_callback()
+    Assert.is_false(reflow_settings.txt_prompt)
+    Assert.eq(saved, 1)
+
+    reflow_settings.txt_prompt = false
+    before = #Themed.made
+    Reflow.promptTxt(prompt_ui)
+    Stubs.flush()
+    Assert.eq(#Themed.made, before, "开关关掉不再提示")
+
+    reflow_settings.txt_prompt = true
+    local epub_ui = reader("/books/plain.epub", "rolling")
+    reader_instance.instance = epub_ui
+    before = #Themed.made
+    Reflow.promptTxt(epub_ui)
+    Stubs.flush()
+    Assert.eq(#Themed.made, before, "非 TXT 不提示")
+
+    -- 已有排版版：按钮变成打开 EPUB，点确定切过去
+    require("ffi/util").purgeDir(dir)
+    assert(Paths.ensureDir(dir))
+    local meta_f = assert(io.open(dir .. "/meta.json", "wb"))
+    meta_f:write(require("support.json_stub").encode({ origin = prompt_txt, file = dir .. "/book.epub" }))
+    meta_f:close()
+    local epub_f = assert(io.open(dir .. "/book.epub", "wb"))
+    epub_f:write("epub")
+    epub_f:close()
+    sidecars[dir .. "/book.epub"] = { doc_pages = 10 }
+    session = { identity = identity, fraction = 0.3 }
+    reader_instance.instance = prompt_ui
+    switched = nil
+    Reflow.promptTxt(prompt_ui)
+    Stubs.flush()
+    Assert.eq(Themed.last("confirm").ok_text, "打开 EPUB")
+    Themed.last("confirm").ok_callback()
+    Assert.eq(switched, dir .. "/book.epub")
+
+    package.loaded["utils.settings"] = nil
+    os.remove(prompt_txt)
+end
+
 os.remove(txt)
 os.remove(txt .. ".pdf")
