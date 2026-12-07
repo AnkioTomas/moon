@@ -62,6 +62,27 @@ end
 
 local meta_cache = {}
 
+--- version.lua 兜底：不少插件（尤其月读扩展）把打包版本写在自家 <module>/version.lua，
+--- _meta.lua 不带版本。扫描时静态读一眼，插件自更新换掉目录后市场直接感知新版本，
+--- 不依赖安装记录回写。只取字面量；开发源码里的 "@VERSION@" 占位符不匹配、自然跳过。
+local function readVersionLua(dir)
+    local ok, version = pcall(function()
+        for entry in lfs.dir(dir) do
+            if entry ~= "." and entry ~= ".." and lfs.attributes(dir .. "/" .. entry, "mode") == "directory" then
+                local file = io.open(dir .. "/" .. entry .. "/version.lua", "r")
+                if file then
+                    local text = file:read("*a")
+                    file:close()
+                    local found = text and text:match("[\"']([%d][%w%.%+%-]*)[\"']")
+                    if found then return found end
+                end
+            end
+        end
+        return nil
+    end)
+    return ok and version or nil
+end
+
 local function readMetaEntry(dir, name)
     local path = dir .. "/" .. Meta.FILENAME
     local attr = lfs.attributes(path)
@@ -91,6 +112,12 @@ local function readMetaEntry(dir, name)
     return entry
 end
 
+--- 本地版本：优先 _meta.lua，其次插件自家 version.lua（自更新后重扫即可感知，
+--- 不参与 _meta 缓存，避免 version.lua 单独变化时读到旧值）。安装记录版本是最后兜底。
+local function localVersion(dir, info)
+    return (info and info.version) or readVersionLua(dir)
+end
+
 --- 扫描本机插件目录。不包含月读核心的可更新市场动作，但仍可读出版本。
 ---@param plugin_root string
 ---@return table[]
@@ -110,7 +137,7 @@ function Installed.scan(plugin_root)
                     meta = info and info.meta or nil,
                     title = info and info.title or name,
                     description = info and info.description or nil,
-                    version = info and info.version or nil,
+                    version = localVersion(dir, info),
                 }
             end
         end
