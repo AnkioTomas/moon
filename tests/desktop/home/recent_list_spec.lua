@@ -1,6 +1,6 @@
 --[[--
-最近阅读网格：行列设置夹紧、按行列算高度、分页只重建自己、暂停下发 HomePause、设置弹窗；
-分配高度不够两行时压封面，不能往屏幕外画。
+最近阅读网格：行列设置夹紧、按行列算高度、无组件内分页、暂停下发 HomePause、设置弹窗；
+分配高度不够一行 / 两行时都压封面，不能往屏幕外画。
 @module tests.desktop.pages.home.recent_list_spec
 --]]
 local Assert = require("support.assert")
@@ -32,7 +32,9 @@ package.preload["ui.widgets.cover"] = function()
         opener = function(owner) return function(book) opened[#opened + 1] = { owner = owner, book = book } end end,
         build = function(_, book, slot_w, cw, ch, on_open, show_status, show_title, show_author, lib)
             local cell = Widget:new{ dimen = { w = slot_w, h = ch + (show_title and 26 or 0) + (show_author and 14 or 0) } }
-            covers[#covers + 1] = { book = book, w = cw, h = ch, cell = cell, more = show_status, author = show_author, on_open = on_open, home = lib and lib.home }
+            covers[#covers + 1] = { book = book, w = cw, h = ch, cell = cell,
+                more = show_status and not (lib and lib.no_bottom_marks), author = show_author, on_open = on_open,
+                home = lib and lib.home, no_bottom_marks = lib and lib.no_bottom_marks }
             function cell:onHomePause() self.paused = true end
             return cell
         end,
@@ -46,7 +48,6 @@ end
 local List = require("desktop.pages.home.recent_list")
 local Text = require("ui.themes.widgets.text")
 local SECTION = Text.line("caption", "0"):getSize().h + 4
-local PAGER = 40
 
 Assert.eq(List.rows(), 2)
 Assert.eq(List.cols(), 4)
@@ -67,39 +68,39 @@ List.saveCols(4)
 List.saveRows(0)
 Assert.eq(List.rows(), 2, "非法行数回退两行")
 
--- 分页条始终占位，单页也不把底部留空
+-- 无分页条：高度只有区块标题 + 网格
 local range = List:heightRange({}, { width = 600 })
-Assert.eq(range.height, SECTION + PAGER + 176 * 2 + 10)
+Assert.eq(range.height, SECTION + 176 * 2 + 10)
 Assert.is_nil(range.fill)
 Assert.is_true(range.shrink)
 List.saveRows(1)
-Assert.eq(List:heightRange({}, { width = 600 }).height, SECTION + PAGER + 176)
+Assert.eq(List:heightRange({}, { width = 600 }).height, SECTION + 176)
 List.saveShowTitle(false)
-Assert.eq(List:heightRange({}, { width = 600 }).height, SECTION + PAGER + 150)
+Assert.eq(List:heightRange({}, { width = 600 }).height, SECTION + 150)
 List.saveShowTitle(true)
 List.saveShowAuthor(true)
-Assert.eq(List:heightRange({}, { width = 600 }).height, SECTION + PAGER + 190, "显示作者多一行高度")
+Assert.eq(List:heightRange({}, { width = 600 }).height, SECTION + 190, "显示作者多一行高度")
 List.saveShowAuthor(false)
 for i = 1, 5 do shelf[i] = { title = "book" .. i } end
-Assert.eq(List:heightRange({}, { width = 600 }).height, SECTION + PAGER + 176, "一行四列，分页条不随页数消失")
+Assert.eq(List:heightRange({}, { width = 600 }).height, SECTION + 176, "行数不随书数变化")
 List.saveRows(2)
 local events = {}
 local desktop = { plugin = {}, onEvent = function(_, e) events[#events + 1] = e end }
 local ctx = { desktop = desktop, source = { id = "local" } }
 
-do -- 一页装下也画分页条，底部不是空条；开书状态挂在组件实例上
+do -- 无组件内分页：一屏只有网格；开书状态挂在组件实例上
     local list = List:new()
     local h = List:heightRange(ctx, { width = 600 }).height
     Assert.eq(h, range.height)
     local slot = list:build(ctx, { width = 600, height = h })
     Assert.eq(slot:getSize().h, h)
-    Assert.len(Kit.buttons(slot), 2, "单页也有左右翻页")
-    Assert.contains(Kit.texts(slot), "1 / 1")
+    Assert.len(Kit.buttons(slot), 0, "没有分页条")
     Assert.len(covers, 5)
     Assert.eq(covers[1].w, 100)
     Assert.is_false(covers[1].author, "图书馆开作者时最近阅读仍按自己开关（缺省关）")
     Assert.is_true(covers[1].home, "最近阅读列表走首页封面策略")
-    Assert.is_true(covers[1].more)
+    Assert.is_true(covers[1].no_bottom_marks, "封面底部两个圆不画")
+    Assert.is_false(covers[1].more)
     Assert.eq(Kit.texts(slot)[1], "最近阅读 · 5")
     covers[1].on_open(shelf[1])
     Assert.eq(opened[1].owner, list)
@@ -109,7 +110,7 @@ do -- 一页装下也画分页条，底部不是空条；开书状态挂在组�
     list:destroy()
 end
 
-do -- 一行三列：两页；翻页只重建自己并局部刷新；换源回第一页
+do -- 一行三列：只取前 行×列 本，没有翻页控件、没有页码状态
     List.saveRows(1)
     List.saveCols(3)
     covers = {}
@@ -117,21 +118,15 @@ do -- 一行三列：两页；翻页只重建自己并局部刷新；换源回�
     local slot = list:build(ctx, { width = 600, height = 250 })
     list:activate()
     slot:paintTo(Kit.canvas(), 0, 40)
-    Assert.len(covers, 3)
-    Assert.matches(table.concat(Kit.texts(slot), "|"), "1 / 2")
-    covers = {}
-    local next_btn = Kit.buttons(slot)[2]
-    next_btn.callback()
-    Assert.eq(list.page, 2)
-    Assert.len(covers, 2)
-    Assert.len(Kit.dirty, 1)
-    Assert.eq(Kit.dirty[1].region.y, 40)
+    Assert.len(covers, 3, "5 本只画前 3 本")
+    Assert.len(Kit.buttons(slot), 0)
+    Assert.is_nil(list.page, "没有页码状态")
     list:onEvent("source_changed")
     Assert.is_nil(list.page)
     list:destroy()
 end
 
-do -- 分页条始终在，书变少也不改高度，不整页重排
+do -- 行数固定，书变少只重建自己，不整页重排
     List.saveRows(1)
     List.saveCols(3)
     local home_events = {}
@@ -142,7 +137,7 @@ do -- 分页条始终在，书变少也不改高度，不整页重排
     local saved = shelf
     shelf = { saved[1] }
     list:onEvent("shelf_changed")
-    Assert.len(home_events, 0, "单页多页都有分页条，高度不变")
+    Assert.len(home_events, 0, "高度由行列决定，与书数无关")
     shelf = saved
     list:destroy()
 end

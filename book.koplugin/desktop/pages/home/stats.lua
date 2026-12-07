@@ -20,7 +20,7 @@ local M = {
     label = _("阅读统计"),
     icon = "insights",
     category = "stats",
-    hint = _("连续阅读、时长和本数"),
+    hint = _("今日页数与阅读时长"),
 }
 setmetatable(M, require("desktop.pages.home.base"))
 M.__index = M
@@ -29,46 +29,22 @@ M.__index = M
 local Catalog = require("book.catalog")
 local StatsData = require("desktop.pages.home.stats_data")
 
---- 当前连续阅读天数：今日有读从今天计，否则从昨天计。
----@param daily table[] { ymd, seconds }
----@return number
-local function currentStreak(daily)
-    local day_set = {}
-    for i, row in ipairs(daily or {}) do
-        if type(row.ymd) == "string" and (tonumber(row.seconds) or 0) > 0 then
-            day_set[row.ymd] = true
-        end
-    end
-    local today = os.date("%Y-%m-%d")
-    local cursor = os.time()
-    if not day_set[today] then
-        cursor = cursor - 86400
-    end
-    local streak = 0
-    while true do
-        local ymd = os.date("%Y-%m-%d", cursor)
-        if not day_set[ymd] then break end
-        streak = streak + 1
-        cursor = cursor - 86400
-    end
-    return streak
-end
-
 --- 按展示范围汇总首页三卡指标（混合模式跨已启用源；日表走 stats_data memo）。
 ---@param ctx table
 ---@return table
 local function summarize(ctx)
     local summary, daily = StatsData.summary(ctx)
     local today_ymd = os.date("%Y-%m-%d")
-    local today_seconds = 0
+    local today_seconds, today_pages = 0, 0
     for i, row in ipairs(daily) do
         if row.ymd == today_ymd then
             today_seconds = tonumber(row.seconds) or 0
+            today_pages = tonumber(row.pages) or 0
             break
         end
     end
     return {
-        streak = currentStreak(daily),
+        today_pages_text = T(_("%1页"), today_pages),
         total_text = Catalog.formatTotal(summary.total_seconds),
         today_text = Catalog.formatDuration(today_seconds),
     }
@@ -81,9 +57,9 @@ end
 local function cards(ctx)
     local stats = StatsData.scope(ctx) and summarize(ctx) or {}
     return {
-        { T(_("%1天"), stats.streak or 0), _("连续阅读") },
-        { stats.total_text or "—", _("总阅读") },
-        { stats.today_text or "—", _("今日阅读") },
+        { stats.today_pages_text or "—", _("今日阅读页") },
+        { stats.today_text or "—", _("今日阅读分钟") },
+        { stats.total_text or "—", _("总阅读分钟") },
     }
 end
 
@@ -128,11 +104,11 @@ function M:heightRange(_ctx, opts)
     local w = opts and opts.width or Theme.px(300)
     local gap = Theme.px(Theme.current().space.sm)
     local card_w = math.max(1, math.floor((w - gap * 2) / 3))
-    local _card, h = Common.kpiCard(card_w, "99小时59分钟", "总阅读")
+    local _card, h = Common.kpiCard(card_w, "99小时59分钟", "总阅读分钟")
     return { height = h }
 end
 
---- 从所属源的本地阅读统计构建连续天数、总时长和今日时长卡片。
+--- 从所属源的本地阅读统计构建今日页数、今日时长和总时长卡片。
 ---@return table
 function M:createWidget()
     local w, h = self.opts.width, self.opts.height
