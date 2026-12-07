@@ -161,6 +161,25 @@ end
 Assert.not_nil(found_nover)
 Assert.eq(found_nover.local_plugin.version, "1.0")
 
+-- version.lua 兜底：_meta.lua 无版本时从插件自家 <module>/version.lua 读版本；
+-- 自更新换掉 version.lua 后重扫立即感知新版本，市场不再停留在「更新」。
+local selfupd = parent .. "/selfupd.koplugin"
+lfs.mkdir(selfupd)
+write_meta(selfupd, 'return { name = "selfupd", fullname = _("自更新插件") }\n')
+lfs.mkdir(selfupd .. "/selfupd")
+local function write_version(text)
+    local vf = io.open(selfupd .. "/selfupd/version.lua", "w")
+    vf:write(text)
+    vf:close()
+end
+write_version('local VERSION = "@VERSION@"\nif VERSION == "@VERSION@" then return "0.0.0-dev" end\nreturn VERSION\n')
+Assert.eq(Installed.index(selfupd)["selfupd.koplugin"].version, "0.0.0-dev", "源码占位态读到 dev 版本号，不算更新")
+write_version('local VERSION = "1.0.0"\nreturn VERSION\n')
+Assert.eq(Installed.index(selfupd)["selfupd.koplugin"].version, "1.0.0")
+Assert.is_false(Catalog.isNewer("1.0.0", Installed.index(selfupd)["selfupd.koplugin"].version))
+write_version('local VERSION = "1.10.0"\nreturn VERSION\n')
+Assert.eq(Installed.index(selfupd)["selfupd.koplugin"].version, "1.10.0", "自更新后重扫应读到新版本")
+
 -- 拒绝记录 book.koplugin
 local ok_res, err_res = Installed.remember({ uid = "x" }, "book.koplugin")
 Assert.is_nil(ok_res)
