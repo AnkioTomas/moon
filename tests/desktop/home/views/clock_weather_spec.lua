@@ -48,7 +48,7 @@ Assert.eq(comp.clock.slot:getSize().w, 296, "两栏等分（减去 sm 间距）"
 
 comp:activate()
 Assert.is_true(comp.clock.active and comp.weather.active)
-Assert.eq(myrl, 1)
+Assert.eq(myrl, 0, "时钟已去掉农历，不再拉日报")
 Assert.eq(weather_fetches, 1)
 comp:onEvent("home_refresh")
 Assert.eq(weather_fetches, 2, "首页刷新转给天气")

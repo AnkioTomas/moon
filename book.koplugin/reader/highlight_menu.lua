@@ -145,6 +145,29 @@ local function wrapFactory(fn, key)
         if not button then
             return button
         end
+        -- 原生「搜索」短按刻意不清选区（要保留 crengine 命中高亮），
+        -- 手柄 overlay 会跟着留在屏幕上；进搜索前先卸掉，并抑制后续重挂。
+        if key == "search" then
+            local hide = function()
+                local Selection = require("reader.selection")
+                Selection.detach(this)
+                Selection.suppress(this, true)
+            end
+            local orig_callback = button.callback
+            if orig_callback then
+                button.callback = function(...)
+                    hide()
+                    return orig_callback(...)
+                end
+            end
+            local orig_hold = button.hold_callback
+            if orig_hold then
+                button.hold_callback = function(...)
+                    hide()
+                    return orig_hold(...)
+                end
+            end
+        end
         -- 事件 id 保持不变；按钮行为被扩展接管时由它给新名字。
         for _idx, relabel in ipairs(Ext.list("highlight.relabel")) do
             local text = relabel(key)
