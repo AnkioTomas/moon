@@ -617,6 +617,16 @@ do
         return fields.Authorization
     end
     Assert.eq(sent("nas.example"), "Basic dTpw")
+    -- Host 头带非默认端口（http/turbo/patch.lua 补的）也算原主机。
+    Assert.eq(sent("NAS.example:8443"), "Basic dTpw")
     Assert.is_nil(sent("cdn.example"))
+    Assert.is_nil(sent("cdn.example:8443"))
+    local v6 = Fetch.options({ url = "http://[2001:db8::1]:8080/opds", auth_username = "u", auth_password = "p" }, 1)
+    local fields = { Host = "[2001:db8::1]:8080" }
+    v6.on_headers({
+        get = function(_self, key) return fields[key] end,
+        add = function(_self, key, value) fields[key] = value end,
+    })
+    Assert.eq(fields.Authorization, "Basic dTpw")
     Assert.is_nil(Fetch.options({ url = "nas.example/a" }, 1).on_headers({ get = function() end, add = function() end }))
 end
