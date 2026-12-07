@@ -130,6 +130,7 @@ Features.list = {
     "subscribe",
     "cookie",
     "notes",
+    "rewind",
     "share",
     "extensions",
 }
