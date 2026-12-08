@@ -189,4 +189,31 @@ dump_row = findRow(rows, "崩溃与诊断文件")
 Assert.eq(dump_row.status, "没有这类文件")
 Assert.is_nil(dump_row.callback)
 
+-- 9. 自动清理开关行：跟诊断行同组，默认开；点一下写回 false 并刷新设置叠层。
+local toggle_cfg, saved_toggle = {}, nil
+package.loaded["utils.settings"] = {
+    get = function(owner)
+        Assert.eq(owner, "features.storage")
+        return toggle_cfg
+    end,
+    save = function(_owner, values) saved_toggle = values end,
+}
+rows = buildRows(desktop)
+local toggle = findRow(rows, "自动清理崩溃转储")
+Assert.not_nil(toggle)
+Assert.eq(toggle.kind, "toggle")
+Assert.eq(toggle.icon, "auto_delete")
+Assert.eq(toggle.status, "开")
+Assert.eq(toggle.chevron, false)
+local updates_before = updates
+toggle.callback()
+Assert.eq(saved_toggle.crash_auto_clean, false, "点一下关掉并落盘")
+Assert.eq(updates, updates_before + 1, "刷新设置叠层")
+toggle_cfg = { crash_auto_clean = false }
+rows = buildRows(desktop)
+toggle = findRow(rows, "自动清理崩溃转储")
+Assert.eq(toggle.status, "关")
+toggle.callback()
+Assert.eq(saved_toggle.crash_auto_clean, true, "再点一下打开")
+
 return true

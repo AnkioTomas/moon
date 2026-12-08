@@ -180,6 +180,51 @@ Assert.eq(lfs.attributes(nested .. "/Indexer_Dump_111.txt", "mode"), "file")
 -- 删剩的仍能再扫出来。
 Assert.is_true(Dumps.scan({ root }).count >= 1)
 
+-- 自动清理：cvm_ 前缀即算（不必是完整 .core 名），扫用户存储根与 documents 两个顶层；
+-- 目录、符号链接、非 cvm 文件都不动；autoCleanAsync 直接删、报个数与体积。
+local aroot = os.tmpname()
+os.remove(aroot)
+Assert.is_true(lfs.mkdir(aroot) == true)
+local adocs = aroot .. "/documents"
+Assert.is_true(lfs.mkdir(adocs) == true)
+writefile(aroot .. "/cvm_auto_1_038-juno_x-wario-1.tgz", "crash tgz")
+writefile(aroot .. "/cvm_auto_2_038-juno_x-wario-1.txt", "crash text body")
+writefile(adocs .. "/cvm_auto_3_038-juno_x-wario-1_crash.tgz", "documents crash tgz")
+writefile(adocs .. "/Indexer_Dump_444.txt", "indexer under documents is not auto-cleaned")
+writefile(aroot .. "/plain.txt", "ordinary")
+Assert.is_true(lfs.mkdir(aroot .. "/cvm_auto_dir.core") == true)
+os.execute(string.format("ln -s %q %q", aroot .. "/plain.txt", aroot .. "/cvm_auto_lnk.core"))
+
+Dumps._roots = { aroot, adocs }
+local auto = Dumps.autoScan()
+Assert.eq(auto.count, 4, "cvm_ 目录也进自动清理")
+local auto_names = {}
+for _idx, item in ipairs(auto.items) do auto_names[item.name] = item end
+Assert.not_nil(auto_names["cvm_auto_1_038-juno_x-wario-1.tgz"])
+Assert.not_nil(auto_names["cvm_auto_2_038-juno_x-wario-1.txt"])
+Assert.not_nil(auto_names["cvm_auto_3_038-juno_x-wario-1_crash.tgz"])
+Assert.not_nil(auto_names["cvm_auto_dir.core"])
+Assert.eq(auto.total, 9 + 15 + 19)
+
+local cres
+Dumps.autoCleanAsync(function(result) cres = result end)
+Assert.not_nil(cres)
+Assert.eq(cres.removed, 4)
+Assert.eq(cres.bytes, 9 + 15 + 19)
+Assert.is_nil(lfs.attributes(aroot .. "/cvm_auto_1_038-juno_x-wario-1.tgz", "mode"))
+Assert.is_nil(lfs.attributes(adocs .. "/cvm_auto_3_038-juno_x-wario-1_crash.tgz", "mode"))
+-- 不在范围内的原样保留
+Assert.eq(lfs.attributes(aroot .. "/plain.txt", "mode"), "file")
+Assert.eq(lfs.attributes(adocs .. "/Indexer_Dump_444.txt", "mode"), "file")
+Assert.eq(lfs.attributes(aroot .. "/cvm_auto_dir.core", "mode"), nil, "cvm_ 目录连内容一起删")
+Assert.eq(lfs.symlinkattributes(aroot .. "/cvm_auto_lnk.core", "mode"), "link")
+
+-- 手工列表的范围不受影响：documents 里的 Indexer 与 cvm_auto_*.tgz/.txt 都不进手工列表。
+Dumps._roots = { root }
+local manual = Dumps.scan()
+Assert.eq(manual.count, 1)
+Assert.eq(manual.items[1].name, "cvm_10145_038-juno_120202_bourbon_wario-379151.core")
+
 -- 清理夹具目录（不是用户设备）。
 local function rm_tree(dir)
     for name in lfs.dir(dir) do
@@ -193,6 +238,7 @@ local function rm_tree(dir)
 end
 rm_tree(root)
 rm_tree(outside)
+rm_tree(aroot)
 Dumps._roots = nil
 
 return true

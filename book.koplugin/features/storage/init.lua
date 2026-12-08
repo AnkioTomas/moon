@@ -3,6 +3,10 @@
 
 封面缓存、书库与日志都落在数据目录；分区写满后 sqlite 写入会报 disk is full，所以要在写满之前告诉用户。
 
+cvm 崩溃转储自动清理：桌面打开后加 1 分钟定时器，到点在子进程里直接删掉
+用户存储根与 documents 顶层 cvm_ 开头的文件（开关 `features.storage` 的
+crash_auto_clean，默认开；每个进程只清一次，删掉了才弹 Toast）。
+
 @module koplugin.book.features.storage
 --]]
 
@@ -14,7 +18,10 @@ local T = require("ffi/util").template
 local Storage = {
     LOW_BYTES = 500 * 1024 * 1024,
     _warned = false,
+    _dumps_auto_done = false,
 }
+
+local AUTO_CLEAN_DELAY = 60
 
 --- 数据目录所在分区用量；取不到返回 nil。
 ---@return { total: number, used: number, available: number }|nil
@@ -40,7 +47,30 @@ function Storage.check()
     return true
 end
 
+--- 自动清理 cvm 崩溃转储：桌面打开 1 分钟后在子进程里直接删，不列文件、不要确认、
+--- 也不提醒用户（只记日志）。开关关闭、非 Kindle（没有扫描根）或本进程已清过时不动。
+function Storage.autoCleanDumps()
+    if Storage._dumps_auto_done then return false end
+    local Dumps = require("features.storage.dumps")
+    if #Dumps.autoRoots() == 0 then return false end
+    local cfg = require("utils.settings").get("features.storage")
+    if cfg.crash_auto_clean == false then return false end
+    Storage._dumps_auto_done = true
+    require("ui/uimanager"):scheduleIn(AUTO_CLEAN_DELAY, function()
+        Dumps.autoCleanAsync(function(result)
+            if result and result.removed > 0 then
+                require("utils.log").info("book storage dumps auto-cleaned",
+                    result.removed, result.bytes)
+            end
+        end)
+    end)
+    return true
+end
+
 -- 扩展点登记（features 加载器 require 本模块时执行一次；见 utils/extension.lua）。
-require("utils.extension").add("desktop.opened", function() Storage.check() end)
+require("utils.extension").add("desktop.opened", function()
+    Storage.check()
+    Storage.autoCleanDumps()
+end)
 
 return Storage

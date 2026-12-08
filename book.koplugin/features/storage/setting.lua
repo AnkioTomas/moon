@@ -508,6 +508,22 @@ local function sections(desktop)
                 callback = open and function() showDumps(desktop) end or nil,
             })
         end
+        device[#device + 1] = function(iw)
+            local Settings = require("utils.settings")
+            local cfg = Settings.get("features.storage")
+            local on = cfg.crash_auto_clean ~= false
+            return Row.widget({
+                width = iw, chevron = false, kind = "toggle", icon = "auto_delete",
+                title = _("自动清理崩溃转储"),
+                subtitle = _("打开桌面 1 分钟后，直接删掉用户存储根与 documents 下 cvm_ 开头的文件与目录。"),
+                status = on and _("开") or _("关"), status_on = on,
+                callback = function()
+                    cfg.crash_auto_clean = not on
+                    Settings.save("features.storage", cfg)
+                    if desktop.settings_overlay then desktop.settings_overlay:updateView() end
+                end,
+            })
+        end
     end
     local rows = {}
     if not cached or not cached.items then
@@ -541,6 +557,10 @@ local function sections(desktop)
     out[#out + 1] = { title = title, rows = rows }
     return out
 end
+
+--- Settings.get("features.storage") 读写过的键都登记在这里（settings_keys_spec 核对）。
+--- crash_auto_clean 缺省视为开（~= false），不写 defaults，跟 reader 的开关同一风格。
+Setting.keys = { "crash_auto_clean" }
 
 require("utils.extension").add("setting.device_section", {
     id = "storage",

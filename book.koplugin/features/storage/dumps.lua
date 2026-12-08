@@ -1,9 +1,12 @@
 --[[--
 Kindle 用户存储根目录上的崩溃转储与 Indexer 诊断文件。
 
-只扫描 Kindle 设备 `Device.home_dir`（官方为 `/mnt/us`）的顶层，不递归子目录、
-不跟随符号链接、不把普通 `*.txt` / `*.core` 算进来。不自动删除。
+手工列表：只扫 `Device.home_dir`（官方为 `/mnt/us`）顶层的 Indexer 诊断与
+完整命名的 cvm 崩溃转储，列出后由用户选择删除。
+自动清理（`autoScan` / `autoCleanAsync`）：范围更宽——用户存储根与 documents
+顶层所有 `cvm_` 开头的文件直接删，不列给用户看；由桌面打开 1 分钟后的定时器触发。
 
+两者都不递归子目录、不跟随符号链接、不把普通 `*.txt` / `*.core` 算进来。
 目录、越界路径和已替换的文件都不能删。测试可注入 roots，避免碰到真实设备。
 
 @module koplugin.book.features.storage.dumps
@@ -21,6 +24,14 @@ Dumps._roots = nil
 ---@return boolean
 function Dumps.isDumpName(name)
     return name:match("^Indexer_Dump_%d+%.txt$") ~= nil or name:match("^cvm_%d+_[%w._%-]+%.core$") ~= nil
+end
+
+--- 自动清理只认 cvm_ 前缀：崩溃转储家族（.core / _crash_*.tgz / _crash_*.txt）
+--- 比手工列表宽，crash 边车文件也归它管。
+---@param name string
+---@return boolean
+function Dumps.isCvmName(name)
+    return name:match("^cvm_") ~= nil
 end
 
 ---@param path string
@@ -42,14 +53,31 @@ function Dumps.defaultRoots()
     return { home }
 end
 
+--- 自动清理的扫描根：用户存储根 + documents 顶层。crash 边车（.tgz/.txt）落在
+--- documents 下，只扫根目录会漏掉它们。
+---@return string[]
+function Dumps.autoRoots()
+    if Dumps._roots then return Dumps._roots end
+    local Device = require("device")
+    if not Device:isKindle() then return {} end
+    local home = trimSlash(Device.home_dir)
+    if not home or lfs.attributes(home, "mode") ~= "directory" then return {} end
+    local roots = { home }
+    local docs = home .. "/documents"
+    if lfs.attributes(docs, "mode") == "directory" then roots[#roots + 1] = docs end
+    return roots
+end
+
 ---@param path string
 ---@param root string
+---@param allow_cvm boolean|nil 自动清理范围：cvm_ 前缀即可，不必是完整 .core 名
 ---@return boolean
-function Dumps.isInsideRoot(path, root)
+function Dumps.isInsideRoot(path, root, allow_cvm)
     path, root = trimSlash(path), trimSlash(root)
     if not path or not root then return false end
+    local function known(n) return Dumps.isDumpName(n) or (allow_cvm and Dumps.isCvmName(n)) end
     local name = path:match("([^/]+)$")
-    if not name or path ~= root .. "/" .. name or not Dumps.isDumpName(name) then
+    if not name or path ~= root .. "/" .. name or not known(name) then
         return false
     end
     local ffiUtil = require("ffi/util")
@@ -61,7 +89,7 @@ function Dumps.isInsideRoot(path, root)
     real_path = trimSlash(real_path)
     local real_parent = real_path:match("^(.*)/[^/]+$")
     local real_name = real_path:match("([^/]+)$")
-    return real_parent == real_root and real_name == name and Dumps.isDumpName(real_name)
+    return real_parent == real_root and real_name == name and known(real_name)
 end
 
 --- 同步扫描（给子进程和测试用）。只看根目录顶层普通文件。
@@ -90,6 +118,66 @@ function Dumps.scan(roots)
     return { items = items, total = total, count = #items }
 end
 
+--- 同步扫描自动清理范围：各根顶层 cvm_ 开头的普通文件与目录（.sdr 边车整目录删），
+--- 跳过符号链接。
+---@param roots string[]|nil
+---@return { items: table[], total: number, count: number }
+function Dumps.autoScan(roots)
+    local items, total = {}, 0
+    for _idx, root in ipairs(roots or Dumps.autoRoots()) do
+        root = trimSlash(root)
+        if root and lfs.attributes(root, "mode") == "directory" then
+            for name in lfs.dir(root) do
+                if Dumps.isCvmName(name) then
+                    local path = root .. "/" .. name
+                    local link = lfs.symlinkattributes(path)
+                    if link and link.mode == "file" then
+                        items[#items + 1] = {
+                            path = path, root = root, name = name, allow_cvm = true,
+                            size = link.size, mtime = link.modification, ino = link.ino, dev = link.dev,
+                        }
+                        total = total + link.size
+                    elseif link and link.mode == "directory" then
+                        items[#items + 1] = {
+                            path = path, root = root, name = name, allow_cvm = true, dir = true,
+                            size = 0, mtime = link.modification,
+                        }
+                    end
+                end
+            end
+        end
+    end
+    table.sort(items, function(a, b) return a.path < b.path end)
+    return { items = items, total = total, count = #items }
+end
+
+--- 自动清理：子进程里扫描并直接删除，不弹列表、不要确认、不提醒用户。
+---@param cb fun(result: { removed: number, bytes: number }|nil)
+---@param roots string[]|nil
+---@return { cancel: fun() }
+function Dumps.autoCleanAsync(cb, roots)
+    return require("workers.job").run(function()
+        local result = Dumps.autoScan(roots)
+        local removed, bytes = 0, 0
+        for _idx, item in ipairs(result.items) do
+            if item.dir then
+                if require("utils.fs").removeTree(item.path) then removed = removed + 1 end
+            elseif Dumps.remove(item) then
+                removed = removed + 1
+                bytes = bytes + (item.size or 0)
+            end
+        end
+        return { removed = removed, bytes = bytes }
+    end, {
+        name = "storage.dumps.auto", kind = "light",
+        on_done = cb,
+        on_failed = function(err)
+            require("utils.log").warn("book storage dumps auto-clean failed", err)
+            cb(nil)
+        end,
+    })
+end
+
 --- 子进程扫描，避免卡 UI。
 ---@param cb fun(result: table|nil)
 ---@param roots string[]|nil
@@ -112,7 +200,7 @@ end
 ---@param item table scan 给出的条目
 ---@return string|nil err missing / replaced / not_file / out_of_scope
 function Dumps.verify(item)
-    if not Dumps.isInsideRoot(item.path, item.root) then return "out_of_scope" end
+    if not Dumps.isInsideRoot(item.path, item.root, item.allow_cvm) then return "out_of_scope" end
     local link = lfs.symlinkattributes(item.path)
     if not link then return "missing" end
     if link.mode ~= "file" then return "not_file" end
