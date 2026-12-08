@@ -141,3 +141,23 @@ Assert.eq(sel.sentence, "甲\n乙，后文。", "选的是第二处")
 sel = Context.selection({ document = {} }, { text = "月色", pos0 = { page = 3 } })
 Assert.eq(sel.sentence, "月色")
 Assert.eq(sel.paragraph, "")
+
+-- 扫描版 PDF：同时有 getPageTextBoxes 与 getTextBoxes 时只读原生文字层，禁止触发 KoptInterface 位图切框；
+-- 连续空页达到阈值即停，不在大页数纯图文档里从当前页一路扫回第 1 页。
+local scanned_touched = 0
+local scanned_pdf = {
+    document = {
+        getPageTextBoxes = function(_doc, _page)
+            scanned_touched = scanned_touched + 1
+            return {}
+        end,
+        getTextBoxes = function()
+            error("must not call kopt getTextBoxes on scanned PDF")
+        end,
+    },
+}
+Assert.is_nil(Context.visibleText(scanned_pdf, 100))
+Assert.eq(scanned_touched, 1)
+scanned_touched = 0
+Assert.eq(Context.priorText(scanned_pdf, 200), "")
+Assert.eq(scanned_touched, 6, "连续 6 页无文字层即熔断，不扫穿前 199 页")

@@ -57,4 +57,35 @@ Assert.eq(Context.pagesText(rolling, 6, 2), "")
 rolling.document.getTextFromXPointers = function() error("boom") end
 Assert.eq(Context.pagesText(rolling, 1, 3), "")
 
+-- 208 页无目录扫描版 PDF：只走 getPageTextBoxes，不碰 getTextBoxes；前 3 页 + 中点 + 末页均为空立即判定纯图文档
+local scanned_pages = 0
+local scanned_ui = {
+    document = {
+        getPageCount = function() return 208 end,
+        getPageTextBoxes = function()
+            scanned_pages = scanned_pages + 1
+            return {}
+        end,
+        getTextBoxes = function()
+            error("must not call kopt getTextBoxes")
+        end,
+    },
+}
+Assert.is_nil(Context.chapterText(scanned_ui, 1, 0))
+Assert.eq(scanned_pages, 5, "208 页扫描版 PDF 抽样 5 页即停，不整本扫穿")
+
+-- 扉页 / 插图连续几页为空、后面有正文：未达连续 16 页阈值时继续取字，遇到正文重置空页计数
+local frontmatter_ui = {
+    document = {
+        getPageTextBoxes = function(_doc, page)
+            if page <= 5 then return {} end
+            return { { { word = "正文" .. page } } }
+        end,
+        getTextBoxes = function()
+            error("must not call kopt getTextBoxes")
+        end,
+    },
+}
+Assert.eq(Context.pagesText(frontmatter_ui, 1, 20, 8, 8), "正文6\n\n正文7\n……\n正文19")
+
 return true

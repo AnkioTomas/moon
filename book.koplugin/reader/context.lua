@@ -14,6 +14,8 @@ local PRIOR_TEXT_LIMIT = 24000
 local VISIBLE_TEXT_LIMIT = 12000
 local PARAGRAPH_LIMIT = 4000
 local CHAPTER_TEXT_LIMIT = 64000
+local EMPTY_PAGE_LIMIT = 16
+local PRIOR_EMPTY_LIMIT = 6
 
 local SENTENCE_STOPS = { "。", "！", "？", "!", "?", ".", "\n" }
 local SENTENCE_CLOSERS = { "”", "」", "』", "）", "\"", "'", ")" }
@@ -32,8 +34,8 @@ local function currentPage()
     return session and session.page or 0
 end
 
---- 取某页正文：CRE 取本页与下一页起点之间的文本；固定版式 getTextBoxes 优先，退回 getPageText，
---- 结果可能是字符串或嵌套词框表。
+--- 取某页正文：CRE 取本页与下一页起点之间的文本；固定版式优先读原生文字层 getPageTextBoxes
+--- （避免无文字层的扫描版 PDF 落入 KoptInterface 位图渲染与 Leptonica 几何切框），退回 getTextBoxes / getPageText。
 ---@param ui table|nil ReaderUI
 ---@param page integer|nil
 ---@return string 取不到时空串
@@ -45,6 +47,9 @@ local function pageText(ui, page)
         local ok, result = pcall(function()
             return document:getTextFromXPointers(document:getPageXPointer(page), document:getPageXPointer(page + 1))
         end)
+        if ok then boxes = result end
+    elseif document.getPageTextBoxes then
+        local ok, result = pcall(document.getPageTextBoxes, document, page)
         if ok then boxes = result end
     elseif document.getTextBoxes then
         local ok, result = pcall(document.getTextBoxes, document, page)
@@ -147,17 +152,30 @@ function Context.pagesText(ui, start_page, end_page, head, tail)
         return ""
     end
     local first, last = {}, {}
-    local lo, hi, used = start_page, end_page - 1, 0
-    while lo <= hi and (not head or used < head) do
+    local lo, hi, used, empty = start_page, end_page - 1, 0, 0
+    while lo <= hi and (not head or (used < head and empty < EMPTY_PAGE_LIMIT)) do
         local text = pageText(ui, lo)
         lo = lo + 1
-        if text ~= "" then first[#first + 1], used = text, used + #text end
+        if text ~= "" then
+            first[#first + 1], used, empty = text, used + #text, 0
+        else
+            empty = empty + 1
+            if head and used == 0 and empty == 3 and lo < hi
+                and pageText(ui, math.floor((lo + hi) / 2)) == "" and pageText(ui, hi) == "" then
+                return ""
+            end
+        end
     end
-    used = 0
-    while lo <= hi and used < (tail or 0) do
+    used, empty = 0, 0
+    while lo <= hi and used < (tail or 0) and empty < EMPTY_PAGE_LIMIT do
         local text = pageText(ui, hi)
         hi = hi - 1
-        if text ~= "" then table.insert(last, 1, text); used = used + #text end
+        if text ~= "" then
+            table.insert(last, 1, text)
+            used, empty = used + #text, 0
+        else
+            empty = empty + 1
+        end
     end
     local out = table.concat(first, "\n\n")
     if #last == 0 then return out end
@@ -202,10 +220,11 @@ function Context.priorText(ui, end_page, limit)
         return ""
     end
     local parts = {}
-    local total = 0
+    local total, empty = 0, 0
     for page = end_page - 1, start_page, -1 do
         local text = pageText(ui, page)
         if text ~= "" then
+            empty = 0
             local room = limit - total
             if #text > room then
                 text = tailUtf8(text, room)
@@ -215,6 +234,11 @@ function Context.priorText(ui, end_page, limit)
                 total = total + #text
             end
             if total >= limit then
+                break
+            end
+        else
+            empty = empty + 1
+            if empty >= PRIOR_EMPTY_LIMIT then
                 break
             end
         end
