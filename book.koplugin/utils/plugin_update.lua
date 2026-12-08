@@ -166,6 +166,7 @@ local function installFrom(self, url, release, ctx, done, on_progress, on_instal
         timeout = require("http.timeout").net(10),
         allow_redirects = true,
         resume = true,
+        background = true,
         on_progress = on_progress,
     }, archive, function(ok, err)
         if not ok then return fail(err) end

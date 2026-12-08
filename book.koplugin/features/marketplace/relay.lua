@@ -430,6 +430,7 @@ function Relay.shareTheme(name, done)
         method = "POST",
         body_file = zip,
         body_size = size,
+        background = true,
         timeout = require("http.timeout").net(10),
         headers = {
             Accept = "application/json",

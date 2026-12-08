@@ -892,6 +892,7 @@ function Client:downloadAsync(id, hash, dest, on_progress, cb)
             timeout = require("http.timeout").net(6),
             -- CDN 直链常带 301/302：允许 Turbo 自动跟随
             allow_redirects = true,
+            background = true,
             on_progress = on_progress,
         }, dest, function(ok, err, res)
             if not ok then finish(nil, err); return end

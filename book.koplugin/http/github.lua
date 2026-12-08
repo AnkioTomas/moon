@@ -383,6 +383,7 @@ function Github.download(path, opts, dest, cb)
             UIManager:scheduleIn(idle_seconds, idle_fn)
         end
         local request = withUrl(opts, url)
+        if request.background == nil then request.background = true end
         local progress = request.on_progress
         request.on_progress = function(...)
             arm()

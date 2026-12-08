@@ -76,6 +76,7 @@ function Client:downloadAsync(url, dest, on_progress, cb)
         headers = Header.forDownload(),
         timeout = require("http.timeout").net(10),
         allow_redirects = true,
+        background = true,
         auth_username = self.cfg.username,
         auth_password = self.cfg.password,
         on_progress = on_progress,

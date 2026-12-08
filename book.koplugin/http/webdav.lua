@@ -69,10 +69,14 @@ local function statusErr(code)
     return T(_("WebDAV 请求失败：%1"), tostring(code))
 end
 
---- 传输层失败（连不上、超时、证书、断网）。
+--- 传输层失败（连不上、超时、证书、断网）。超时别说成「无法连接」。
 ---@return string
 local function networkErr(err)
-    return T(_("无法连接 WebDAV 服务器：%1"), tostring(err))
+    local msg = tostring(err)
+    if msg:find("[Tt]imed? ?out", 1) or msg:find("TIMEOUT", 1, true) then
+        return T(_("WebDAV 传输超时：%1"), msg)
+    end
+    return T(_("无法连接 WebDAV 服务器：%1"), msg)
 end
 
 --- 构造 WebDAV 客户端
@@ -320,6 +324,8 @@ function Webdav:getAsync(path, dest, opts, cb)
             auth_password = self.password,
             timeout = opts.timeout or require("http.timeout").net(10),
             on_progress = opts.on_progress,
+            background = opts.background,
+            resume = opts.resume,
         }, dest, finish)
         return { cancel = function()
             if job and job.cancel then job:cancel() end
@@ -334,7 +340,7 @@ end
 ---@param local_path string
 ---@param cb fun(ok: boolean|nil, err: string|nil, code: number|nil) code 非 nil 表示服务器回了状态码，nil 是传输层失败
 ---@param timeout number|nil
----@param opts { allow_empty?: boolean, headers?: table<string, string> }|nil
+---@param opts { allow_empty?: boolean, headers?: table<string, string>, background?: boolean }|nil
 ---@return HttpJob|nil
 function Webdav:putFileAsync(path, local_path, cb, timeout, opts)
     opts = type(opts) == "table" and opts or {}
@@ -370,6 +376,7 @@ function Webdav:putFileAsync(path, local_path, cb, timeout, opts)
         headers = Header.forRequest(headers),
         body_file = local_path,
         body_size = size,
+        background = opts.background,
         timeout = timeout or require("http.timeout").net(10),
     }, function(res, err, code)
         cb(res and true, err, code)

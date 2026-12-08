@@ -620,3 +620,120 @@ do
     Assert.is_nil(sent("cdn.example"))
     Assert.is_nil(Fetch.options({ url = "nas.example/a" }, 1).on_headers({ get = function() end, add = function() end }))
 end
+
+-- background：走 Job（带 idle_timeout），进度透传 (bytes, total)，失败保留 res.code，取消删 .part，有代理回退 turbo。
+do
+    network_connected = true
+    local Stubs = require("support.stubs")
+    local captured_opts
+    package.loaded["workers.job"] = nil
+    package.preload["workers.job"] = function()
+        return {
+            run = function(_worker, opts)
+                captured_opts = opts
+                return { cancel = function()
+                    if opts.on_cancelled then opts.on_cancelled() end
+                end }
+            end,
+        }
+    end
+    local dest = Config.dir() .. "/.moon/bg-download.bin"
+    local ok_d, err_d, res_d, prog_b, prog_t
+    local handle = Request.download({
+        url = "https://example.test/big.bin",
+        background = true,
+        timeout = 30,
+        on_progress = function(n, t) prog_b, prog_t = n, t end,
+    }, dest, function(ok, err, res)
+        ok_d, err_d, res_d = ok, err, res
+    end)
+    Assert.not_nil(handle.cancel)
+    Assert.eq(captured_opts.kind, "medium")
+    Assert.is_true(captured_opts.idle_timeout, "background 下载必须走空闲超时而非硬总超时")
+    Assert.matches(captured_opts.name, "http%.download")
+    captured_opts.on_progress({ bytes = 42, total = 100 })
+    Assert.eq(prog_b, 42)
+    Assert.eq(prog_t, 100)
+    captured_opts.on_done({ ok = true, code = 200, headers = { ["content-type"] = "application/epub+zip" }, bytes = 100 })
+    Assert.is_true(ok_d)
+    Assert.is_nil(err_d)
+    Assert.eq(res_d.code, 200)
+    Assert.eq(Request.header(res_d, "Content-Type"), "application/epub+zip")
+
+    -- 结构化非 2xx 错误：必须保留 res.code 供 WebDAV 等调用方识别。
+    ok_d, err_d, res_d = nil, nil, nil
+    Request.download({
+        url = "https://example.test/missing.bin",
+        background = true,
+    }, dest, function(ok, err, res)
+        ok_d, err_d, res_d = ok, err, res
+    end)
+    captured_opts.on_done({ ok = false, code = 404, err = "HTTP/1.1 404 Not Found" })
+    Assert.is_false(ok_d)
+    Assert.eq(err_d, "HTTP/1.1 404 Not Found")
+    Assert.eq(res_d.code, 404)
+
+    -- 取消且非 resume：必须清理 .part，且与 turbo 路径一致不再回调 cb。
+    ok_d, err_d = nil, nil
+    local pf = assert(io.open(dest .. ".part", "wb"))
+    pf:write("partial")
+    pf:close()
+    local cancel_handle = Request.download({
+        url = "https://example.test/cancel.bin",
+        background = true,
+    }, dest, function(ok, err)
+        ok_d, err_d = ok, err
+    end)
+    cancel_handle:cancel()
+    Assert.is_nil(ok_d, "background 取消后不得再回调 cb（与 turbo 一致）")
+    local check = io.open(dest .. ".part", "rb")
+    Assert.is_nil(check, "background 取消且非 resume 必须删除 .part")
+
+    -- 本机回环：Wi-Fi 断开也放行。
+    network_connected = false
+    captured_opts = nil
+    local loop_handle = Request.download({
+        url = "http://127.0.0.1:8080/local.bin",
+        background = true,
+    }, dest, function() end)
+    Assert.not_nil(captured_opts, "127.0.0.1 回环断网也必须走 Job")
+    loop_handle:cancel()
+    network_connected = true
+
+    -- 配了 HTTP 代理时：background 仍走 Job（blocking.lua 原生支持 HTTP 代理与 HTTPS CONNECT 隧道）。
+    captured_opts = nil
+    local orig_http = package.loaded["socket.http"]
+    package.loaded["socket.http"] = { PROXY = "http://127.0.0.1:7890" }
+    local proxy_handle = Request.download({
+        url = "https://example.test/via-proxy.bin",
+        background = true,
+    }, dest, function() end)
+    Assert.not_nil(captured_opts, "配了 HTTP 代理时 background 仍走 Job")
+    proxy_handle:cancel()
+    package.loaded["socket.http"] = orig_http
+
+    -- background + body_file 上传：走 Job（带 idle_timeout），回传 { code, headers, body }，取消静默。
+    captured_opts = nil
+    local up_res, up_err
+    local up_handle = Request.request({
+        url = "https://dav.example.test/books/big.epub",
+        method = "PUT",
+        body_file = dest,
+        body_size = 1024,
+        background = true,
+    }, function(res, err)
+        up_res, up_err = res, err
+    end)
+    Assert.not_nil(up_handle.cancel)
+    Assert.eq(captured_opts.kind, "medium")
+    Assert.is_true(captured_opts.idle_timeout)
+    Assert.matches(captured_opts.name, "http%.upload")
+    captured_opts.on_done({ ok = true, code = 201, headers = { etag = '"1"' }, body = "" })
+    Assert.is_nil(up_err)
+    Assert.eq(up_res.code, 201)
+    Assert.eq(up_res.headers.etag, '"1"')
+
+    package.preload["workers.job"] = nil
+    package.loaded["workers.job"] = nil
+    Stubs.flush()
+end

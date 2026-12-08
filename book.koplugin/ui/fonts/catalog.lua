@@ -492,6 +492,7 @@ function Catalog.downloadToUserAsync(item, on_progress, cb)
         timeout = require("http.timeout").net(10),
         resume = true,
         allow_redirects = true,
+        background = true,
         on_progress = on_progress,
     }, dl_path, function(ok, err)
         if cancelled then return end

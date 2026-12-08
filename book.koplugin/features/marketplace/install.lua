@@ -230,6 +230,7 @@ function MarketInstall.perform(plan, opts, cb)
             timeout = require("http.timeout").net(10),
             allow_redirects = true,
             resume = false,
+            background = true,
             on_progress = opts.on_progress,
         }, dest, dcb)
     end

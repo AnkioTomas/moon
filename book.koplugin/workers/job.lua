@@ -36,6 +36,7 @@ local logger = require("utils.log")
 ---@field kind string
 ---@field state string
 ---@field timeout number|nil
+---@field idle_timeout boolean|nil
 ---@field exit_status string|nil
 ---@field _reaped boolean|nil
 ---@field on_done fun(result: any)|nil
@@ -140,8 +141,19 @@ function Job:cancel()
     self:_finish("cancelled")
 end
 
+function Job:_armTimeout()
+    local timeout = self.timeout
+    if not timeout or timeout <= 0 or not self.ui then return end
+    if self.timeout_fn then self.ui:unschedule(self.timeout_fn) end
+    self.timeout_fn = function()
+        self:_finish("failed", nil, "timeout")
+    end
+    self.ui:scheduleIn(timeout, self.timeout_fn)
+end
+
 function Job:_dispatch(message)
     if message.type == "progress" then
+        if self.idle_timeout then self:_armTimeout() end
         notify(self, "on_progress", message.value)
     elseif message.type == "done" then
         self:_finish("done", message.result)
@@ -272,19 +284,13 @@ function Job:_start()
     self.ui = require("ui/uimanager")
     self.poll_fn = function() self:_poll() end
     self.ui:scheduleIn(self.poll, self.poll_fn)
-    local timeout = self.timeout
-    if timeout and timeout > 0 then
-        self.timeout_fn = function()
-            self:_finish("failed", nil, "timeout")
-        end
-        self.ui:scheduleIn(timeout, self.timeout_fn)
-    end
+    self:_armTimeout()
 end
 
 --- worker 收到 progress(value)：子进程里每次调用写一帧（管道有容量上限，调用方自行节流），
 --- 父进程轮询时转给 opts.on_progress。
 ---@param worker fun(progress: fun(value: any)): any
----@param opts { name: string, kind: "instant"|"light"|"medium"|"heavy", on_done: function|nil, on_failed: function|nil, on_cancelled: function|nil, on_progress: fun(value: any)|nil, timeout: number|nil, keep_images: boolean|nil }
+---@param opts { name: string, kind: "instant"|"light"|"medium"|"heavy", on_done: function|nil, on_failed: function|nil, on_cancelled: function|nil, on_progress: fun(value: any)|nil, timeout: number|nil, idle_timeout: boolean|nil, keep_images: boolean|nil }
 ---@return table
 function Job.run(worker, opts)
     assert(type(worker) == "function", "workers.job.run: worker must be function")
@@ -298,6 +304,7 @@ function Job.run(worker, opts)
         kind = opts.kind,
         poll = poll,
         timeout = opts.timeout,
+        idle_timeout = opts.idle_timeout == true,
         state = "queued",
         on_done = opts.on_done,
         on_failed = opts.on_failed,

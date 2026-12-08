@@ -31,6 +31,7 @@ Cache.fetch(key, ttl, load, cb) 缓存解码结果，别手写「读缓存 → �
 ---@field content_type string|nil POST body 的 Content-Type
 ---@field on_progress fun(bytes: number, total: number|nil)|nil 仅 download；total 取自 Content-Length
 ---@field resume boolean|nil 仅 download：失败保留 .part，下次带 Range 续传；服务器回 200 时自动重下
+---@field background boolean|nil download / body_file 上传：true 时 Job 子进程阻塞读写（大文件），不卡 UI 线程
 ---@field cache_ttl number|nil 仅 GET；>0 时走 http.cache，秒（按 auth_username 隔离）
 ---@field stale_on_error boolean|nil 仅 GET；缓存未命中且请求失败时回落磁盘上的过期条目
 
@@ -143,6 +144,43 @@ function Request.request(opts, cb)
             copied.headers = Header.merge({ Cookie = cookie }, opts.headers)
             opts = copied
         end
+    end
+    -- 重任务文件上传：Job 子进程阻塞流式发送（复用 socket.http + http.dns + http.proxy），不卡 UI。
+    if opts.background and opts.body_file then
+        if not opts.url:find("^http://127%.0%.0%.1[:/]") and not require("ui/network/manager"):isConnected() then
+            return Fetch.fail("http callback", cb, nil, _("网络不可用，请先连接 Wi-Fi"))
+        end
+        local state = { cancelled = false }
+        local target = opts.body_file:match("([^/]+)$") or opts.body_file
+        local idle = tonumber(opts.timeout) or require("http.timeout").net(10)
+        logger.dbg("book.http upload background", target, Fetch.safeUrl(opts.url))
+        local job = require("workers.job").run(function(progress)
+            return require("http.request.blocking").upload(opts, progress, idle)
+        end, {
+            name = "http.upload." .. target,
+            kind = "medium",
+            timeout = idle + 60,
+            idle_timeout = true,
+            on_progress = opts.on_progress and function(info)
+                if not state.cancelled then opts.on_progress(info.bytes, info.total) end
+            end or nil,
+            on_done = function(result)
+                if state.cancelled then return end
+                if result and result.ok then
+                    local res = { code = result.code, headers = result.headers, body = result.body }
+                    if jar then jar:absorb(opts.url, Request.headerAll(res, "Set-Cookie"), jar_seq) end
+                    cb(res, nil)
+                    return
+                end
+                cb(nil, (result and result.err) or "upload failed")
+            end,
+            on_failed = function(err)
+                if not state.cancelled then cb(nil, err) end
+            end,
+        })
+        return Fetch.job(state, function()
+            if job and job.cancel then job:cancel() end
+        end)
     end
     local ctx, begin_err = Fetch.begin(opts, "book.http")
     if not ctx then
@@ -258,11 +296,12 @@ function Request.post(url, body, opts, cb)
     return send("POST", url, body, opts, cb)
 end
 
---- 非阻塞下载：写入 dest.part，成功后原子改名为 dest。
---- 取消时 stream 必回 on_done("cancelled")，关文件 / 删 .part 都在那里收口。
+--- 下载到 dest：默认 turbo 流式（UI 泵）；opts.background 时 Job 子进程阻塞落盘。
+--- 写入 dest.part，成功后原子改名。取消时 turbo 路径回 on_done("cancelled")；
+--- background 路径杀子进程，.part 按 resume 决定去留。
 --- opts.resume：失败保留 .part，下次带 Range 从已有字节续传；服务器不支持 Range
---- 回 200 时在拿到响应头后截断重下，调用方无感。
----@param opts HttpRequest 可带 on_progress / resume
+--- 回 200 时截断重下，调用方无感。
+---@param opts HttpRequest 可带 on_progress / resume / background
 ---@param dest string
 ---@param cb fun(ok: boolean, err: any, res: table|nil)
 ---@return HttpJob
@@ -273,7 +312,62 @@ function Request.download(opts, dest, cb)
     local written, total = 0, nil
     local response = {}
     local stream_job, write_err
-    logger.dbg("book.http download start", target, Fetch.safeUrl(opts.url))
+    logger.dbg("book.http download start", target, Fetch.safeUrl(opts.url),
+        opts.background and "background" or "turbo")
+
+    -- 重任务：子进程阻塞落盘（复用 socket.http + http.dns + http.proxy），主进程只收 progress，不阻塞 UI。
+    if opts.background then
+        logger.info("book.http download background", target, Fetch.safeUrl(opts.url))
+        if not opts.url:find("^http://127%.0%.0%.1[:/]") and not require("ui/network/manager"):isConnected() then
+            return Fetch.fail("http download", cb, false, _("网络不可用，请先连接 Wi-Fi"), nil)
+        end
+        local Job = require("workers.job")
+        local idle = tonumber(opts.timeout) or require("http.timeout").net(10)
+        local job
+        job = Job.run(function(progress)
+            return require("http.request.blocking").download(opts, dest, progress, idle)
+        end, {
+            name = "http.download." .. target,
+            -- medium：2s 收一次 progress，大文件进度条不至于假死。
+            kind = "medium",
+            -- 子进程内 socket 管网络空闲超时，父进程 idle_timeout 兜底 FUSE/DNS 假死。
+            timeout = idle + 60,
+            idle_timeout = true,
+            on_progress = function(info)
+                if state.cancelled then return end
+                written = info.bytes
+                if info.total ~= nil then total = info.total end
+                if opts.on_progress then opts.on_progress(written, total) end
+            end,
+            on_done = function(result)
+                if state.cancelled then return end
+                response.code = result and result.code
+                response.headers = result and result.headers
+                if result and result.ok then
+                    written = result.bytes or written
+                    logger.dbg("book.http download done", target, "ok", "bytes", written)
+                    cb(true, nil, response)
+                    return
+                end
+                local err = (result and result.err) or "download failed"
+                logger.dbg("book.http download done", target, "error=" .. tostring(err))
+                cb(false, err, response)
+            end,
+            on_failed = function(err)
+                if state.cancelled then return end
+                if not opts.resume then os.remove(tmp) end
+                logger.dbg("book.http download done", target, "error=" .. tostring(err))
+                cb(false, err, response)
+            end,
+            on_cancelled = function()
+                if not opts.resume then os.remove(tmp) end
+                logger.dbg("book.http download cancel", target)
+            end,
+        })
+        return Fetch.job(state, function()
+            if job and job.cancel then job:cancel() end
+        end)
+    end
 
     ---@param ok boolean
     ---@param res table|nil
@@ -306,12 +400,30 @@ function Request.download(opts, dest, cb)
 
     -- 文件推迟到响应头再开：206 追加、其余截断，打开模式由服务器是否认 Range 决定。
     local file
+    -- Kindle /mnt/us 是慢 FUSE：turbo 回调在 UI 线程，17KB 一块 write 会把主循环卡死甚至拖死整机。
+    -- 攒到 FLUSH 再落盘；进度按已接收字节报，不按已 fflush。
+    local FLUSH = 512 * 1024
+    local pending, pending_n = {}, 0
 
     --- 已注定失败（超限/写盘错）就立刻断流，不再白拉剩余 body；on_done 仍会收口。
     ---@param reason string
     local function abort(reason)
         write_err = reason
+        pending, pending_n = {}, 0
         if stream_job then stream_job:cancel() end
+    end
+
+    ---@return boolean ok
+    local function flush()
+        if pending_n == 0 or not file then return true end
+        local blob = table.concat(pending)
+        pending, pending_n = {}, 0
+        local ok, err = file:write(blob)
+        if not ok then
+            abort(err)
+            return false
+        end
+        return true
     end
 
     stream_job = Request.stream(req_opts, {
@@ -351,15 +463,14 @@ function Request.download(opts, dest, cb)
         end,
         on_data = function(chunk)
             if write_err or not file or not Request.ok(response.code) then return end
-            local ok, err = file:write(chunk)
-            if not ok then
-                abort(err)
-                return
-            end
+            pending[#pending + 1] = chunk
+            pending_n = pending_n + #chunk
             written = written + #chunk
+            if pending_n >= FLUSH and not flush() then return end
             if opts.on_progress then opts.on_progress(written, total) end
         end,
         on_done = function(err)
+            if not write_err and file and (not err or opts.resume) then flush() end
             local closed, close_err
             if file then closed, close_err = file:close() end
             err = write_err or err or (not closed and close_err) or nil

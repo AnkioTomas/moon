@@ -487,4 +487,54 @@ end
 Assert.is_false(Job.inSubProcess())
 package.loaded["workers.slim"] = nil
 
+-- idle_timeout：收到 progress 时重置超时定时器，不传 idle_timeout 时保持墙钟超时不动。
+do
+    local ui = require("ui/uimanager")
+    local unscheduled, scheduled = {}, {}
+    local orig_unschedule, orig_schedule = ui.unschedule, ui.scheduleIn
+    ui.unschedule = function(self_, fn)
+        unscheduled[#unscheduled + 1] = fn
+        return orig_unschedule(self_, fn)
+    end
+    ui.scheduleIn = function(self_, sec, fn)
+        scheduled[#scheduled + 1] = { sec = sec, fn = fn }
+        return orig_schedule(self_, sec, fn)
+    end
+    util.run = function() return 99, 8 end
+    util.alive = true
+    util.pending = ""
+    local got_prog
+    local idle_job = Job.run(function() end, {
+        name = "test.idle-timeout",
+        kind = "light",
+        timeout = 30,
+        idle_timeout = true,
+        on_progress = function(v) got_prog = v end,
+    })
+    local first_timeout_fn = idle_job.timeout_fn
+    Assert.not_nil(first_timeout_fn)
+    idle_job:_dispatch({ type = "progress", value = 123 })
+    Assert.eq(got_prog, 123)
+    Assert.eq(unscheduled[1], first_timeout_fn, "progress 必须先取消旧超时")
+    Assert.is_true(idle_job.timeout_fn ~= first_timeout_fn, "progress 必须重排新超时")
+    Assert.eq(scheduled[#scheduled].sec, 30)
+    idle_job:cancel()
+
+    -- 普通 timeout（无 idle_timeout）：progress 不重排超时。
+    unscheduled = {}
+    local wall_job = Job.run(function() end, {
+        name = "test.wall-timeout",
+        kind = "light",
+        timeout = 30,
+    })
+    local wall_timeout_fn = wall_job.timeout_fn
+    wall_job:_dispatch({ type = "progress", value = 456 })
+    Assert.len(unscheduled, 0, "未开 idle_timeout 时 progress 不动超时")
+    Assert.eq(wall_job.timeout_fn, wall_timeout_fn)
+    wall_job:cancel()
+
+    ui.unschedule, ui.scheduleIn = orig_unschedule, orig_schedule
+    Stubs.flush()
+end
+
 ffi.C = real_c

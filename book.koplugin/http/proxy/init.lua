@@ -80,7 +80,7 @@ local warned
 --- 设过代理 socket.http 必已加载，所以只看 package.loaded，不为读一个字段去加载它。
 --- 地址不合法（如 https://）时直连，同一地址只警告一次。
 ---@return BookHttpProxy|nil
-local function current()
+function Proxy.current()
     local http = package.loaded["socket.http"]
     local raw = http and http.PROXY
     if not raw or raw == "" then
@@ -183,7 +183,7 @@ function Proxy.apply(client, proxy_url)
     if proxy_url then
         proxy = Proxy.parse(proxy_url)
     else
-        proxy = current()
+        proxy = Proxy.current()
     end
     if proxy then
         useProxy(client, proxy)

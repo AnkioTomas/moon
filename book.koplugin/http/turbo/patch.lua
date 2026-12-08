@@ -433,7 +433,7 @@ function Patch.apply()
     end)
 
     -- request_timeout 在 turbo 里是连上后的整包硬超时，大回包 / 大下载慢点就被砍。
-    -- 改成空闲超时：每次从 socket 读到数据就把定时器重排，持续有数据不会超时。
+    -- 改成空闲超时：每次从 socket 读到或写出真实字节就把定时器重排，静默超期仍照常超时。
     wrap(HTTPClient, "_handle_connect", function(orig)
         return function(self)
             self.iostream._book_client = self

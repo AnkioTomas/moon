@@ -398,11 +398,12 @@ end
 ---@param host string
 ---@param servers string[]
 ---@param cb fun(addrs: DnsAddrs|nil, err: string|nil)
+---@param sync boolean|nil true 时用 socket.select 同步等待（给 Job 子进程用），不碰 UIManager
 ---@return true|nil
 ---@return string|nil err
-local function query(host, servers, cb)
+local function query(host, servers, cb, sync)
     local socket = require("socket")
-    local UIManager = require("ui/uimanager")
+    local UIManager = not sync and require("ui/uimanager") or nil
     local v4s, v6s = {}, {}
     for _idx, server in ipairs(servers) do
         if server:find(":", 1, true) then v6s[#v6s + 1] = server else v4s[#v4s + 1] = server end
@@ -475,13 +476,23 @@ local function query(host, servers, cb)
         if got_v4 or got_v6 then
             if waiting or answered >= sent or socket.gettime() >= deadline then return finish() end
             waiting = true
-            UIManager:scheduleIn(Dns.POLL, poll)
+            if UIManager then UIManager:scheduleIn(Dns.POLL, poll) end
             return
         end
         if answered >= sent or socket.gettime() >= deadline then return finish() end
-        UIManager:scheduleIn(Dns.POLL, poll)
+        if UIManager then UIManager:scheduleIn(Dns.POLL, poll) end
     end
-    UIManager:scheduleIn(Dns.POLL, poll)
+    if sync then
+        local udps = {}
+        for _idx, item in ipairs(socks) do udps[#udps + 1] = item.udp end
+        while not settled do
+            local wait = math.min(Dns.POLL, math.max(0, deadline - socket.gettime()))
+            if wait > 0 and socket.select then socket.select(udps, nil, wait) end
+            poll()
+        end
+    else
+        if UIManager then UIManager:scheduleIn(Dns.POLL, poll) end
+    end
     return true
 end
 
@@ -528,38 +539,60 @@ local function pack(addr)
     return { v4 = addr }
 end
 
+---@param host string
+---@return string normalized, DnsAddrs|nil addrs, string|nil err
+local function lookupLocal(host)
+    local bare = host:match("^%[(.+)%]$")
+    if bare then host = bare end
+    if host:match("^[%d%.]+$") or host:find(":", 1, true) then
+        return host, pack(host), nil
+    end
+    local bound = Dns.binding(host)
+    if bound then
+        return host, pack(bound), nil
+    end
+    local now = os.time()
+    local hit = cache[host]
+    if hit and hit.expires > now then
+        return host, { v4 = hit.v4, v6 = hit.v6 }, nil
+    end
+    local static = Dns.hostsLookup(host)
+    if static then
+        local addrs = pack(static)
+        cache[host] = { v4 = addrs.v4, v6 = addrs.v6, expires = now + Dns.TTL }
+        return host, addrs, nil
+    end
+    if (fail[host] or 0) > now then
+        return host, nil, "failed recently"
+    end
+    return host, nil, nil
+end
+
+---@param host string
+---@param addrs DnsAddrs|nil
+---@param err string|nil
+local function record(host, addrs, err)
+    if addrs then
+        fail[host] = nil
+        cache[host] = { v4 = addrs.v4, v6 = addrs.v6, expires = os.time() + Dns.TTL }
+    else
+        fail[host] = os.time() + Dns.FAIL_TTL
+        if err == "timeout" then
+            require("utils.log").warn("book.dns no response", host, table.concat(Dns.servers(), ","))
+        end
+    end
+end
+
 --- 主机名换地址，回调 cb(addrs) 或 cb(nil, err)：IP 字面量 / 用户绑定 / /etc/hosts / 缓存命中 / 发不出去同步回调。
 --- addrs 是 ``{ v4, v6 }``，至少一族。10 秒内失败过的直接回 nil；否则发查询，同主机并发只查一次、一起回。
 --- 绑定不进缓存：改完下一次就生效，连接失败也不会退回去再查 DNS。
 ---@param host string
 ---@param cb fun(addrs: DnsAddrs|nil, err: string|nil)
 function Dns.resolve(host, cb)
-    local bare = host:match("^%[(.+)%]$")
-    if bare then host = bare end
-    if host:match("^[%d%.]+$") or host:find(":", 1, true) then
-        cb(pack(host))
-        return
-    end
-    local bound = Dns.binding(host)
-    if bound then
-        cb(pack(bound))
-        return
-    end
-    local now = os.time()
-    local hit = cache[host]
-    if hit and hit.expires > now then
-        cb({ v4 = hit.v4, v6 = hit.v6 })
-        return
-    end
-    local static = Dns.hostsLookup(host)
-    if static then
-        local addrs = pack(static)
-        cache[host] = { v4 = addrs.v4, v6 = addrs.v6, expires = now + Dns.TTL }
-        cb(addrs)
-        return
-    end
-    if (fail[host] or 0) > now then
-        cb(nil, "failed recently")
+    local addrs, err
+    host, addrs, err = lookupLocal(host)
+    if addrs or err then
+        cb(addrs, err)
         return
     end
     local waiters = pending[host]
@@ -569,25 +602,32 @@ function Dns.resolve(host, cb)
     end
     waiters = { cb }
     pending[host] = waiters
-    local function settle(addrs, err)
+    local function settle(resolved, rerr)
         pending[host] = nil
-        if addrs then
-            fail[host] = nil
-            cache[host] = { v4 = addrs.v4, v6 = addrs.v6, expires = os.time() + Dns.TTL }
-        else
-            fail[host] = os.time() + Dns.FAIL_TTL
-            if err == "timeout" then
-                require("utils.log").warn("book.dns no response", host, table.concat(Dns.servers(), ","))
-            end
-        end
-        for _idx, waiter in ipairs(waiters) do waiter(addrs, err) end
+        record(host, resolved, rerr)
+        for _idx, waiter in ipairs(waiters) do waiter(resolved, rerr) end
     end
-    local ok, err = query(host, Dns.servers(), settle)
+    local ok, qerr = query(host, Dns.servers(), settle, false)
     if not ok then
         -- 本机问题，不是这个主机的问题：不记失败，网一回来下次就能查
         pending[host] = nil
-        cb(nil, err)
+        cb(nil, qerr)
     end
+end
+
+--- 同步解析（仅给 Job 子进程阻塞下载用）：与 Dns.resolve 走同一套绑定、hosts、备选 DNS 与缓存。
+---@param host string
+---@return DnsAddrs|nil
+---@return string|nil err
+function Dns.resolveSync(host)
+    local addrs, err
+    host, addrs, err = lookupLocal(host)
+    if addrs or err then return addrs, err end
+    local resolved, rerr
+    local ok, qerr = query(host, Dns.servers(), function(a, e) resolved, rerr = a, e end, true)
+    if not ok then return nil, qerr end
+    record(host, resolved, rerr)
+    return resolved, rerr
 end
 
 --- 丢掉主机的地址缓存（连接失败：坏 IP 不能卡满 TTL）；失败记录保留，仍挡住同一批请求。

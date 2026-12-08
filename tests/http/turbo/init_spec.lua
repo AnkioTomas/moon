@@ -200,6 +200,32 @@ do
         iostream.IOStream._handle_write_nonconst(idle)
         Assert.eq(removed[1], 9, "写出字节重排空闲超时")
         Assert.eq(timeouts[1], 31000)
+
+        -- 窗口满 / TLS 未就绪：wantwrite 且 partial=0，保活不关流，但无字节流动不得重置空闲超时。
+        timeouts, removed = {}, {}
+        local stalled_closed = 0
+        local stalled = {
+            socket = { send = function() return nil, "wantwrite", 0 end },
+            _write_buffer_offset = 0,
+            _write_buffer_size = 8,
+            _write_buffer = { get = function() return buffer, 8 end, clear = function() end },
+            _book_client = {
+                io_loop = {
+                    add_timeout = function(_, at) timeouts[#timeouts + 1] = at; return #timeouts end,
+                    remove_timeout = function(_, ref) removed[#removed + 1] = ref end,
+                },
+                kwargs = { request_timeout = 30 },
+                request_timeout_ref = 3,
+                _handle_request_timeout = function() end,
+            },
+            close = function() stalled_closed = stalled_closed + 1 end,
+            _run_callback = function() end,
+        }
+        iostream.IOStream._handle_write_nonconst(stalled)
+        Assert.eq(stalled._write_buffer_size, 8, "wantwrite 0 字节不推进缓冲")
+        Assert.eq(stalled_closed, 0, "wantwrite 0 字节不关流")
+        Assert.len(removed, 0, "wantwrite 0 字节不得重置空闲超时")
+        Assert.len(timeouts, 0)
     end
     local fail_stream = { should_fail = true }
     iostream.IOStream.connect(fail_stream, "example.com", 443)

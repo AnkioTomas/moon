@@ -379,6 +379,7 @@ function Client:downloadBookAsync(filename, dest, on_progress, cb)
                 ["Accept"] = "*/*",
             },
             timeout = require("http.timeout").net(4),
+            background = true,
             on_progress = on_progress,
         }, dest, finish))
     end
@@ -390,7 +391,7 @@ function Client:downloadBookAsync(filename, dest, on_progress, cb)
             username = creds.username,
             password = creds.password,
         })
-        arm(dav:getAsync(creds.path, dest, { on_progress = on_progress }, function(ok, err, code)
+        arm(dav:getAsync(creds.path, dest, { on_progress = on_progress, background = true }, function(ok, err, code)
             if cancelled then return end
             if ok then
                 finish(true)

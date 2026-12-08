@@ -450,6 +450,32 @@ sent = {}
 Dns.resolve("img.example.com", function() end)
 Assert.eq(#sent, queries(), "clear 后重新解析")
 
+-- 同步解析 resolveSync：支持 dns_bind 与备选 DNS UDP 查询（不碰 UIManager）
+do
+    Dns.clear()
+    cfg.http.dns_bind = { ["nas.local"] = "192.168.1.99" }
+    local addrs, err = Dns.resolveSync("nas.local")
+    Assert.is_nil(err)
+    Assert.eq(addrs.v4, "192.168.1.99", "resolveSync 必须命中 dns_bind")
+
+    cfg.http.dns_bind = {}
+    sent = {}
+    local sock_mod = require("socket")
+    sock_mod.select = function()
+        -- 第一次等待时往已发出的 A 查询回包
+        for _i, s in ipairs(sent) do
+            if s.packet:sub(-4, -3) == "\0\1" then
+                answer(s, { { 1, "\203\0\113\7" } })
+            end
+        end
+        clock = clock + 10
+    end
+    local synced, serr = Dns.resolveSync("sync.test")
+    Assert.is_nil(serr)
+    Assert.eq(synced.v4, "203.0.113.7", "resolveSync 必须经备选 DNS 解析出 IP")
+    Assert.len(getaddrinfo_calls, 0, "resolveSync 禁止回退系统 getaddrinfo")
+end
+
 package.preload["socket"], package.loaded["socket"] = nil, nil
 package.preload["utils.settings"], package.loaded["utils.settings"] = nil, nil
 package.loaded["http.dns"] = nil

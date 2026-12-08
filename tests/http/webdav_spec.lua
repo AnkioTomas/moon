@@ -237,6 +237,21 @@ do
     canned_err = nil
 end
 
+-- ── listAsync：超时别说成「无法连接」────────────────
+do
+    local dav = Webdav.new({ url = "http://example.com/dav/" })
+    canned_res = nil
+    canned_err = "Request timed out after 60 secs"
+
+    local entries, err
+    dav:listAsync(nil, function(e, er)
+        entries, err = e, er
+    end)
+    Assert.is_nil(entries)
+    Assert.eq(err, "WebDAV 传输超时：Request timed out after 60 secs")
+    canned_err = nil
+end
+
 -- ── statusErr 文案（经 listAsync 驱动）────────────────────
 do
     local dav = Webdav.new({ url = "http://example.com/dav/" })
