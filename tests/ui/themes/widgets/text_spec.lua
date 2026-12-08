@@ -36,6 +36,14 @@ end
 -- title 默认取 accent（RGB32），Text.line 会给它套上代理画布。
 local widget = Text.line("title", "书名")
 
+-- 窄格子把截断宽压成 0（如书源标签 0.7×封面宽）时，原生 makeLine 要求宽度
+-- 严格为正会崩；Text.line / Text.box 必须把非正宽度夹到 1。
+Assert.eq(Text.line("caption", "源", { width = 0 }).max_width, 1, "width=0 应夹到 1")
+Assert.eq(Text.line("caption", "源", { width = -3 }).max_width, 1, "负宽度同样夹到 1")
+Assert.eq(Text.line("caption", "源", { width = 42 }).max_width, 42, "正常宽度原样透传")
+Assert.eq(Text.line("caption", "源").max_width, nil, "不给宽度时不设 max_width")
+Assert.eq(Text.box("body", "正文", 0).width, 1, "Text.box 的 0 宽也夹到 1")
+
 -- 核心路径：代理把灰度 colorblitFrom 改写成真画布的 colorblitFromRGB32。
 paint_with("colorblitFrom")
 local canvas = Kit.canvas()

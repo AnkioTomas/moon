@@ -122,7 +122,8 @@ local function inlineText(text, images)
     return table.concat(out), slots
 end
 
---- 单行文字。
+--- 单行文字。width ≤ 0（窄格子把 0.7 倍截断宽压成 0 之类）时按 1 处理：
+--- 原生 makeLine 要求宽度严格为正，传 0 会在 getSize 时抛错。
 ---@param role string caption/body/title/hero
 ---@param text string
 ---@param opts table|nil width/color/bold/face
@@ -134,7 +135,7 @@ function Text.line(role, text, opts)
         text = text,
         face = opts.face or Text.face(role),
         bold = bold(opts, role),
-        max_width = opts.width,
+        max_width = opts.width and math.max(1, opts.width) or nil,
         fgcolor = Theme.color(opts.color or (BOLD[role] and theme.color.accent or theme.color.ink)),
     })
     return opts.optical and Text.optical(widget) or widget
@@ -150,6 +151,8 @@ end
 ---@return table TextBoxWidget 放没放下看 getAllLineCount() > getVisLineCount()
 function Text.box(role, text, width, opts)
     opts = opts or {}
+    -- 同 Text.line：宽度非正时原生 TextBoxWidget 也会崩，先夹到 1。
+    width = math.max(1, width or 1)
     local slots
     local images = opts.emoji and require("ui.themes.widgets.text.emoji").images(text, opts.inline_images)
         or opts.inline_images
