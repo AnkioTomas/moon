@@ -441,7 +441,7 @@ function ReviewMarks:marks()
     return self.current
 end
 
---- 挂到阅读页标记层（priority 20：X-Ray 实体之后占位）。
+--- 挂到阅读页标记层（priority 20；占位实际按标记宽度降序，长句段评天然先于单词实体）。
 ---@param ui table ReaderUI
 function ReviewMarks.install(ui)
     if ui._book_reviews_marks then return end

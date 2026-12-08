@@ -73,7 +73,7 @@ do
 end
 
 do
-    -- 互斥：自有划线 > X-Ray > 段评，同行已占区间扣掉，只画剩余段；点按只认画出的段。
+    -- 互斥：自有划线 → 长标记优先占位（长句 > 单词实体）；同行扣掉已占区间只画剩余段，点按只认画出的段。
     local ui = newUi()
     ui.view.highlight.visible_boxes = { { rect = { x = 0, y = 0, w = 20, h = 20 } } }
     local hit = {}
@@ -82,32 +82,52 @@ do
         tap = function() hit[#hit + 1] = "review" end,
     } }))
     local inst = PageMarks.add(ui, "xray", 10, layer({
+        -- 同行落进长句里的单词实体：让位，整段被占不画（长句优先）。
         { boxes = { { x = 40, y = 0, w = 20, h = 20 } }, tap = function() hit[#hit + 1] = "xray" end },
+        -- 句外的实体不受互斥影响，照画。
+        { boxes = { { x = 120, y = 0, w = 30, h = 20 } }, tap = function() hit[#hit + 1] = "other" end },
         -- 同层后交出的「John」落在「John Doe」里：整段被占，不画。
-        { boxes = { { x = 40, y = 0, w = 10, h = 20 } }, tap = function() hit[#hit + 1] = "dup" end },
+        { boxes = { { x = 120, y = 0, w = 10, h = 20 } }, tap = function() hit[#hit + 1] = "dup" end },
     }))
     local bb = newBB()
     inst:paintTo(bb)
     Assert.len(inst.painted, 2, "被完全覆盖的标记不画")
-    Assert.eq(inst.painted[1].mark.boxes[1].x, 40)
+    Assert.eq(inst.painted[1].mark.boxes[1].x, 120)
     local pieces = inst.painted[2].pieces
-    Assert.len(pieces, 3, "段评首行扣掉划线与实体后剩两段，第二行整段")
-    Assert.eq(pieces[1].x, 20); Assert.eq(pieces[1].w, 20)
-    Assert.eq(pieces[2].x, 60); Assert.eq(pieces[2].w, 40)
-    Assert.eq(pieces[3].y, 20); Assert.eq(pieces[3].w, 40)
+    Assert.len(pieces, 2, "长句首行只扣掉自有划线，第二行整段")
+    Assert.eq(pieces[1].x, 20); Assert.eq(pieces[1].w, 80)
+    Assert.eq(pieces[2].y, 20); Assert.eq(pieces[2].w, 40)
     for _idx, rect in ipairs(bb.rects) do
         Assert.is_false(rect.y == 19 and rect.x < 20, "自有划线区内不画下划线")
     end
     Assert.is_true(ui.zones[1].handler({ pos = { x = 45, y = 10 } }))
-    Assert.is_true(ui.zones[1].handler({ pos = { x = 70, y = 10 } }))
+    Assert.eq(hit[#hit], "review")
+    Assert.is_true(ui.zones[1].handler({ pos = { x = 130, y = 10 } }))
+    Assert.eq(hit[#hit], "other")
     Assert.is_false(ui.zones[1].handler({ pos = { x = 10, y = 5 } }), "自有划线处交给原生")
     Assert.is_false(ui.zones[1].handler({ pos = { x = 150, y = 150 } }))
-    Assert.eq(table.concat(hit, ","), "xray,review")
+    Assert.eq(table.concat(hit, ","), "review,other")
 
     -- 划线隐藏时 visible_boxes 是旧数据，不参与占位。
     ui.view.highlight_visible = false
     inst:paintTo(newBB())
     Assert.eq(inst.painted[2].pieces[1].x, 0)
+end
+
+do
+    -- 同宽标记：priority 小的先占位（如实体先于段评）。
+    local ui = newUi()
+    local hit = {}
+    PageMarks.add(ui, "reviews", 20, layer({
+        { boxes = { { x = 0, y = 0, w = 30, h = 20 } }, tap = function() hit[#hit + 1] = "review" end },
+    }))
+    local inst = PageMarks.add(ui, "xray", 10, layer({
+        { boxes = { { x = 0, y = 0, w = 30, h = 20 } }, tap = function() hit[#hit + 1] = "xray" end },
+    }))
+    inst:paintTo(newBB())
+    Assert.len(inst.painted, 1, "同宽互斥：priority 小的画出")
+    Assert.is_true(ui.zones[1].handler({ pos = { x = 10, y = 10 } }))
+    Assert.eq(hit[1], "xray")
 end
 
 do
@@ -129,7 +149,7 @@ do
     local inst = PageMarks.add(ui, "xray", 10, { marks = function() error("boom") end })
     PageMarks.add(ui, "reviews", 20, layer({ { boxes = { { x = 0, y = 0, w = 50, h = 20 } }, tap = function() end } }))
     inst:paintTo(newBB())
-    Assert.eq(reported[1], "xray.paintTo")
+    Assert.eq(reported[1], "xray.marks")
     Assert.len(inst.painted, 1)
 end
 

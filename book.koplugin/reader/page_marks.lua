@@ -2,8 +2,9 @@
 阅读页页内标记层：每个 ReaderUI 一个实例，独占一个 view module 和一个全屏点按区；
 各功能（X-Ray 实体、微信段评…）经 ``PageMarks.add`` 登记为图层，每帧交出屏上标记，由这里统一绘制、互斥、分发点按。
 
-互斥：同一行文字只归一层。按「原生自有划线 → priority 小的图层 → 同层先交出的标记」依次占位，
-后来者扣掉同行已占的横向区间，只画剩余段；点按只认实际画出的段，因此不存在重叠歧义。
+互斥：同一行文字只归一层。原生自有划线之后，按标记占位宽降序占位——长句优先，同宽再看图层
+priority、提交顺序；后来者扣掉同行已占的横向区间，只画剩余段；点按只认实际画出的段，因此
+不存在重叠歧义。单词实体因此会让位给同行的长句段评，不再把长句剁碎。
 
 点按区不与原生划线点按（readerhighlight_tap）建依赖：KOReader 的 DepGraph 对无依赖的区按登记先后排序，
 原生划线在 ReaderUI 初始化时登记，自己的划线因此始终先于这里；未命中返回 false，继续原生翻页。
@@ -552,9 +553,44 @@ end
 ---@param entry { layer: PageMarkLayer }
 ---@param taken table[]
 ---@param batch table[]
-local function collectLayer(entry, taken, batch)
-    local items = {}
-    for _idx, mark in ipairs(entry.layer:marks()) do
+--- 标记的横向总占位（各框宽度之和）：占位「谁更长」的尺度，长句优先。
+---@param mark PageMark
+---@return number
+local function markWidth(mark)
+    local total = 0
+    for _idx, box in ipairs(mark.boxes) do
+        total = total + (box.w or 0)
+    end
+    return total
+end
+
+--- 收齐所有图层的标记，按占位宽降序占位（长句优先；同宽按图层 priority、提交顺序），
+--- 再按图层分回绘制批次——绘制与自绘层的先后仍是 priority 序，只有占位顺序变了。
+--- 单层 marks() 抛错只停那一层（每层单独 Guard），占位与分组的公共步骤由外层 Guard 兜底。
+---@param layers { id: string, priority: number, layer: PageMarkLayer }[]
+---@param taken table[] 已占位的屏幕框（原生划线起手，就地追加）
+---@param batch table[]
+local function collectMarks(layers, taken, batch)
+    local candidates, groups = {}, {}
+    for order, entry in ipairs(layers) do
+        groups[order] = { entry = entry, items = {} }
+        Guard.paint(entry.id .. ".marks", function()
+            for _idx, mark in ipairs(entry.layer:marks()) do
+                candidates[#candidates + 1] = { order = order, mark = mark }
+            end
+        end)
+    end
+    for seq, cand in ipairs(candidates) do
+        cand.seq, cand.width = seq, markWidth(cand.mark)
+    end
+    table.sort(candidates, function(a, b)
+        if a.width ~= b.width then return a.width > b.width end
+        if a.order ~= b.order then return a.order < b.order end
+        return a.seq < b.seq
+    end)
+    for _idx, cand in ipairs(candidates) do
+        local mark = cand.mark
+        local items = groups[cand.order].items
         if mark.badge then
             items[#items + 1] = { mark = mark, badge = mark.boxes[#mark.boxes] }
         else
@@ -562,7 +598,9 @@ local function collectLayer(entry, taken, batch)
             if #pieces > 0 then items[#items + 1] = { mark = mark, pieces = pieces } end
         end
     end
-    batch[#batch + 1] = { entry = entry, items = items }
+    for order = 1, #layers do
+        batch[#batch + 1] = groups[order]
+    end
 end
 
 ---@param batch table[]
@@ -605,9 +643,7 @@ end
 local function paint(self, bb)
     local taken = highlightBoxes(self.ui)
     local batch = {}
-    for _idx, entry in ipairs(self.layers) do
-        Guard.paint(entry.id .. ".paintTo", collectLayer, entry, taken, batch)
-    end
+    Guard.paint("book_page_marks.collect", collectMarks, self.layers, taken, batch)
     local thick = require("ui/size").line.thick
     local delta = lineDelta(bb, linePieces(batch), thick)
     local painted = {}
@@ -645,7 +681,8 @@ function PageMarks:onTap(ges)
     return false
 end
 
---- 登记标记图层；priority 小的先占位。每个 ReaderUI 首次登记时建实例、挂 view module 与点按区。
+--- 登记标记图层。占位按标记宽度降序（长句优先），priority 只是同宽时的先后：小的在前。
+--- 每个 ReaderUI 首次登记时建实例、挂 view module 与点按区。
 ---@param ui table ReaderUI
 ---@param id string 图层名（也是 guard 标签前缀）
 ---@param priority number

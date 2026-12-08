@@ -381,7 +381,8 @@ function Marks.install(ui)
     ui._book_xray_marks = true
     resetMarks(Marks)
     Marks.ui = ui
-    -- 实体只占一个词，先于段评（priority 20）占位，长句段评在实体处让出。
+    -- 占位按标记宽度降序（长句优先）：一个词的实体让位给同行的长句段评；
+    -- priority 10 只保证同宽（如两个等长词）时实体先占。
     PageMarks.add(ui, "xray", 10, Marks)
     registerHighlight(ui)
 end
