@@ -111,15 +111,20 @@ do -- 有回复数才出现入口；点开把评论 id 交给回复页。回复�
     local openReplies = Sheet.openReplies
     function Sheet.openReplies(_identity, item) opened = item.id end
     local source = { paragraphReviewRepliesAsync = function() end }
-    local reply_card = setmetatable({
+    local reply_sheet = setmetatable({
         theme = theme, inner_w = 500, body_h = 200, cards = {},
         identity = { source = source },
         items = { { id = "c1", author = "甲", content = "hello", likes = 1, time = 1, replies = 3,
             reply_to = "乙" } },
-    }, { __index = Sheet }):card(1)
+    }, { __index = Sheet })
+    local reply_card = reply_sheet:card(1)
     local taps = Kit.taps(reply_card)
-    Assert.len(taps, 1)
+    -- 树序：点赞数（标题行）在前，回复行在后；正文不截断时卡片体没有点击区。
+    Assert.len(taps, 2)
     taps[1]:onTapThemeArea()
+    Assert.eq(reply_sheet.items[1].liked, true, "点按点赞数本地翻转")
+    Assert.eq(reply_sheet.items[1].likes, 2)
+    taps[2]:onTapThemeArea()
     Assert.eq(opened, "c1")
     local prefixed
     for _idx, call in ipairs(box_opts) do
@@ -132,7 +137,7 @@ do -- 有回复数才出现入口；点开把评论 id 交给回复页。回复�
         identity = { source = source },
         items = { { id = "c2", author = "甲", content = "more", likes = 0, time = 1, replies = 8 } },
     }, { __index = Sheet }):card(1)
-    Assert.len(Kit.taps(nested), 0, "回复页不再给下一级入口")
+    Assert.len(Kit.taps(nested), 1, "回复页只剩点赞数点击区，不再给下一级入口")
     Sheet.openReplies = openReplies
 end
 
@@ -203,7 +208,9 @@ local image_card = setmetatable({
     items = { { author = "Reviewer", content = "Short review", likes = 1, time = 1,
         images = { { url = image_url } } } },
 }, { __index = Sheet }):card(1)
-local image_tap = Kit.taps(image_card)[1]
+-- 树序最后一个点击区是配图（点赞数在标题行、排在前面）。
+local image_taps = Kit.taps(image_card)
+local image_tap = image_taps[#image_taps]
 Assert.is_true(image_tap ~= nil, "配图有独立点击入口")
 image_tap:onTapThemeArea()
 -- 原句与正文直接落在面板上，不铺整块底色（真机上会显出一块矩形底）。

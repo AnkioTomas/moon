@@ -208,6 +208,28 @@ function Sheet:saveComment(item)
     require("ui.themes.widgets.toast"):new{ text = text, timeout = 2 }:show()
 end
 
+--- 点按点赞数：先本地翻转并原地更新计数，源实现了 reviewLikeAsync 就同步平台，
+--- 平台报错回滚计数并提示。
+---@param item ParagraphReview|ReviewSheetItem
+---@param text table|nil 点赞计数文字控件（原地更新用）
+function Sheet:toggleLike(item, text)
+    local liked = item.liked == true
+    item.liked = not liked
+    item.likes = math.max(0, (item.likes or 0) + (liked and -1 or 1))
+    if text and text.setText then text:setText(tostring(item.likes)) end
+    local source = self.identity and self.identity.source
+    if not (source and type(source.reviewLikeAsync) == "function") then return end
+    local id = type(item.id) == "string" and item.id or nil
+    if not id or id == "" then return end
+    source:reviewLikeAsync(id, liked, function(ok, err)
+        if ok then return end
+        item.liked = liked
+        item.likes = math.max(0, (item.likes or 0) + (liked and 1 or -1))
+        if text and text.setText then text:setText(tostring(item.likes)) end
+        require("ui.themes.widgets.toast"):new{ text = err or _("点赞失败"), timeout = 2 }:show()
+    end)
+end
+
 --- 第 i 条段评的卡片；正文过长截到可用高度内，点按卡片分页查看完整正文。长按存成笔记。
 ---@param i integer
 ---@param avail number|nil 卡片所在页的可用高度（第一页要先扣掉引用）；缺省按整页算。
@@ -224,8 +246,13 @@ function Sheet:card(i, avail)
         meta[#meta + 1] = Text.line("caption", _("评分") .. " " .. item.grade, { color = t.color.faint })
         meta[#meta + 1] = HorizontalSpan:new{ width = gap }
     elseif item.likes then
-        meta[#meta + 1] = Icon.label{ name = "thumb_up", text = tostring(item.likes), size = t.font.body,
+        -- 点赞数可点按切换（源实现了 reviewLikeAsync 才同步平台）。
+        local like_label = Icon.label{ name = "thumb_up", text = tostring(item.likes), size = t.font.body,
             color = faint, font_size = t.font.caption }
+        local like_text = like_label[3]
+        meta[#meta + 1] = require("ui.themes.widgets.tap").wrap(like_label, function()
+            self:toggleLike(item, like_text)
+        end)
         meta[#meta + 1] = HorizontalSpan:new{ width = gap }
     end
     local value = item.time

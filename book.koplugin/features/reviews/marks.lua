@@ -34,6 +34,7 @@ local RETRY = 60
 ---@field locateHotspots fun(self: ParagraphReviewSource, hotspots: ParagraphReviewHotspot[], html: string): ParagraphReviewSpot[]
 ---@field paragraphReviewPageAsync fun(self: ParagraphReviewSource, identity: BookIdentity, range: string, max_idx: integer|string, cb: fun(page: ParagraphReviewPage|nil, err: string|nil)): { cancel: fun() }
 ---@field paragraphReviewRepliesAsync (fun(self: ParagraphReviewSource, identity: BookIdentity, review_id: string, max_idx: integer|string, cb: fun(page: ParagraphReviewPage|nil, err: string|nil)): { cancel: fun() })|nil
+---@field reviewLikeAsync (fun(self: ParagraphReviewSource, review_id: string, is_unlike: boolean, cb: fun(ok: boolean, err: string|nil)): { cancel: fun() })|nil 点赞 / 取消点赞想法（实现了才同步平台）
 
 ---@class ReviewTarget
 ---@field key string
