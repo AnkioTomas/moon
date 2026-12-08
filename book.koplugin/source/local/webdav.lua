@@ -366,6 +366,98 @@ local function tombstone(stable_id)
     BookDB.markSynced(SOURCE_ID, stable_id)
 end
 
+---@param path string
+---@return boolean
+local function isOpenInReader(path)
+    local ReaderUI = package.loaded["apps/reader/readerui"]
+    local ui = ReaderUI and ReaderUI.instance
+    return ui and ui.document and ui.document.file == path or false
+end
+
+--- 设置「上传本地书到 WebDAV」（默认开）；关了本地书不上传、不因远端删书而删本地文件，也不会被当成待上传。
+local function uploadEnabled()
+    return require("utils.settings").getSource(SOURCE_ID).webdav_upload_local ~= false
+end
+
+--- 保留本地文件并转回纯本地身份（关闭上传后远端删书、或本地仍有文件但云端已是墓碑时），
+--- 避免文件留在盘上却因 webdav:// 被下架而从书架消失。阅读中暂不迁移身份，只恢复在架状态。
+---@param stable_id string
+---@param local_path string
+---@return boolean
+local function keepLocal(stable_id, local_path)
+    local BookDB = require("book.books_db")
+    if isOpenInReader(local_path) then
+        return BookDB.upsertRemote({ source_id = SOURCE_ID, stable_id = stable_id, deleted = 0 })
+    end
+    if lfs.attributes(coverPath(local_path), "mode") ~= "file" then
+        local cover = readFile(coverPath(stable_id))
+        if cover then writeFile(coverPath(local_path), cover) end
+    end
+    if not BookDB.adoptStableId(SOURCE_ID, stable_id, local_path, local_path) then
+        require("utils.log").warn("book webdav keep local failed", stable_id, local_path)
+        return false
+    end
+    return BookDB.upsertRemote({ source_id = SOURCE_ID, stable_id = local_path, deleted = 0 })
+end
+
+--- 远端书目少了书且本地存在原文件时，弹窗列出缺少的书籍让用户确认是否删除本地文件。
+--- 关闭弹窗 / 点外部 / 点保留一律不删（Fail Safe）。
+---@param pending { stable_id: string, rel: string, path: string, title: string|nil }[]
+---@param on_choice fun(confirmed: boolean)
+---@return { cancel: fun() }
+local function confirmLocalDeletes(pending, on_choice, on_cancel)
+    local settled, dialog = false, nil
+    local function settle(confirm)
+        if settled then return end
+        settled = true
+        on_choice(confirm)
+    end
+    local lines = {
+        T(_("以下 %1 本书在 WebDAV 中已不存在，是否同步删除本地文件？"), #pending),
+        "",
+    }
+    for i, item in ipairs(pending) do
+        local label = item.title and item.title ~= "" and item.title ~= stem(item.rel)
+            and string.format("%d. %s (%s)", i, item.title, item.rel)
+            or string.format("%d. %s", i, item.rel)
+        lines[#lines + 1] = label
+    end
+    dialog = require("ui.themes.widgets.text_viewer"):new{
+        title = _("确认删除本地书籍"),
+        text = table.concat(lines, "\n"),
+        fullscreen = false,
+        buttons = {
+            {
+                text = _("保留本地书"),
+                callback = function()
+                    dialog:close()
+                    settle(false)
+                end,
+            },
+            {
+                text = _("确认删除"),
+                variant = "primary",
+                callback = function()
+                    dialog:close()
+                    settle(true)
+                end,
+            },
+        },
+        on_close = function()
+            settle(false)
+        end,
+    }
+    dialog:show()
+    return {
+        cancel = function()
+            if settled then return end
+            settled = true
+            if dialog and dialog.close then dialog:close() end
+            if on_cancel then on_cancel() end
+        end,
+    }
+end
+
 --- 本轮书架成员：books.sync 条目 + 还没推上去的本地新增（脏行）。
 --- 刷新时再按扫描结果合并：条目的文件远端、本地都没有就剔除；远端有文件却不在书目里的补进来。
 ---@param run WebdavRun
@@ -401,7 +493,9 @@ end
 ---@param run WebdavRun
 ---@param done fun(err: string|nil)
 local function pullBooksSync(self, run, done)
+    local fetched_called = false
     local function fetched(raw, err, missing)
+        fetched_called = true
         if run.cancelled then return end
         -- 连不上、认证 / 权限错误：后面每一步都会同样失败，中止整轮把原因报给用户。
         if not raw and not missing then return done(err) end
@@ -477,14 +571,52 @@ local function pullBooksSync(self, run, done)
         end
         local root, member = localRoot(self), {}
         for _idx, rel in ipairs(run.files) do member[rel] = true end
+        local can_delete = uploadEnabled()
+        local pending_deletes = {}
         for stable_id, row in pairs(before) do
             local rel = remoteRelativePath(stable_id)
-            if trusted and root and rel and not member[rel] and row.sync_status == 1 and row.path == root .. "/" .. rel then
-                os.remove(row.path)
-                tombstone(stable_id)
+            if rel and not member[rel] and row.sync_status == 1 then
+                -- 遇到 webdav:// 先检查本地是否真的存在该文件，不存在则无需弹窗也不必删盘。
+                local local_path = root and (root .. "/" .. rel) or nil
+                local has_local = local_path ~= nil and lfs.attributes(local_path, "mode") == "file"
+                if has_local then
+                    if not can_delete then
+                        keepLocal(stable_id, local_path)
+                    elseif trusted then
+                        pending_deletes[#pending_deletes + 1] = {
+                            stable_id = stable_id,
+                            rel = rel,
+                            path = local_path,
+                            title = row.title,
+                        }
+                    end
+                elseif trusted and row.path and row.path ~= "" then
+                    tombstone(stable_id)
+                end
             end
         end
-        done()
+        if #pending_deletes == 0 then return done() end
+        table.sort(pending_deletes, function(a, b) return a.rel < b.rel end)
+        local function restorePending()
+            for _idx, item in ipairs(pending_deletes) do
+                BookDB.upsertRemote({ source_id = SOURCE_ID, stable_id = item.stable_id, deleted = 0 })
+            end
+        end
+        run.active = confirmLocalDeletes(pending_deletes, function(confirmed)
+            if run.cancelled then return end
+            if confirmed then
+                for _idx, item in ipairs(pending_deletes) do
+                    require("utils.log").warn("book webdav remote delete confirmed; remove local file",
+                        item.path, item.stable_id)
+                    os.remove(item.path)
+                    tombstone(item.stable_id)
+                end
+            else
+                require("utils.log").info("book webdav remote delete cancelled; keep local files", #pending_deletes)
+                restorePending()
+            end
+            done()
+        end, restorePending)
     end
     -- 没有书目文件时，书架就是列出来的书。没列过目录不能把空书目当成「远端没有书」。
     local layout = self:layout()
@@ -496,7 +628,8 @@ local function pullBooksSync(self, run, done)
         end
         return fetched(nil, nil, true)
     end
-    run.active = fetchText(self, layout:catalog(self), self:webdavCacheRoot() .. "/.books.sync", fetched)
+    local job = fetchText(self, layout:catalog(self), self:webdavCacheRoot() .. "/.books.sync", fetched)
+    if not fetched_called then run.active = job end
 end
 
 --- 同步步骤：拉进度。文件名和目录由布局给出，mtime 比本地新才下；本地脏行由 upsertRemote 保留。
@@ -640,14 +773,6 @@ local function enrichCached(self, run, done)
     })
 end
 
----@param path string
----@return boolean
-local function isOpenInReader(path)
-    local ReaderUI = package.loaded["apps/reader/readerui"]
-    local ui = ReaderUI and ReaderUI.instance
-    return ui and ui.document and ui.document.file == path or false
-end
-
 --- 本地目录里的文件收编为 webdav 身份：之前按绝对路径登记过（扫盘/从文件管理器打开）就整体并过来，
 --- 进度、笔记、统计跟着走；否则只登记物理路径。
 ---@param item table scanFiles 条目
@@ -666,11 +791,6 @@ local function adoptLocal(item, stable_id)
     local ok = BookDB.adoptStableId(SOURCE_ID, item.path, stable_id, item.path)
     if not ok then require("utils.log").warn("book webdav identity adoption failed", item.path, stable_id) end
     return ok
-end
-
---- 设置「上传本地书到 WebDAV」（默认开）；关了本地书不上传，也不会被当成待上传。
-local function uploadEnabled()
-    return require("utils.settings").getSource(SOURCE_ID).webdav_upload_local ~= false
 end
 
 --- 同步步骤：合并本地书库目录。远端已有的收编身份；远端没有的先在本地入库（按绝对路径登记，用户立刻能读），
@@ -705,6 +825,11 @@ local function indexLocal(self, run, done)
         elseif local_row and local_row.deleted == 1 and local_row.sync_status == 1 then
             -- 书还在书库目录里却已下架（早先版本的书目对账误下架过纯本地书）：同扫盘，在盘上就重新上架。
             if not BookDB.upsertRemote({ source_id = SOURCE_ID, stable_id = paths[i], deleted = 0 }) then
+                return done(_("更新书籍身份失败"))
+            end
+        elseif not uploadEnabled() and row and row.deleted == 1 and row.sync_status == 1 and not local_row then
+            -- 关闭上传后，远端已删但本地盘上仍有文件：转回纯本地身份重新上架，不再被云端墓碑藏起。
+            if not keepLocal(ids[i], paths[i]) then
                 return done(_("更新书籍身份失败"))
             end
         end
@@ -818,7 +943,7 @@ local function uploadLocal(self, run, done)
                         run.files[#run.files + 1] = rel
                     end
                     next_item()
-                end)
+                end, nil, { background = true })
             end)
     end, function()
         if failed > 0 then
@@ -1224,7 +1349,7 @@ function Webdav.openWebdavAsync(self, stable_id, cb)
     ensureParent(target)
     local part = target .. ".part"
     local cancelled = false
-    local job = self.dav:getAsync(self:bookRemoteRoot() .. "/" .. rel, part, nil, function(ok, get_err)
+    local job = self.dav:getAsync(self:bookRemoteRoot() .. "/" .. rel, part, { background = true }, function(ok, get_err)
         if cancelled then return end
         if not ok then
             os.remove(part)
@@ -1354,7 +1479,7 @@ function Webdav.importWebdavAsync(self, temp_path, filename, cb)
                     if not listed then require("utils.log").warn("book webdav import entry failed", name, err) end
                     if not cancelled then cb(true, nil, stable_id) end
                 end)
-            end)
+            end, nil, { background = true })
         end)
     end)
     return { cancel = function()

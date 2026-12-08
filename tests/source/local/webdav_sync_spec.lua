@@ -298,6 +298,22 @@ end
 local function scan(c) return run(c) end
 --- 刷新按钮：另扫远端文件与本地目录合并。
 local function refresh(c) return run(c, { refresh = true }) end
+--- 自动点击同步删书确认弹窗里的「确认删除」（confirm=true）或「保留本地书」（confirm=false）。
+local function withDeleteChoice(confirm, fn)
+    local prev, dialogs = Themed.on_show, {}
+    Themed.on_show = function(dialog)
+        if dialog.kind == "text_viewer" and dialog.buttons then
+            dialogs[#dialogs + 1] = dialog
+            local btn = dialog.buttons[confirm and 2 or 1]
+            if btn and btn.callback then btn.callback() end
+        end
+        if prev then prev(dialog) end
+    end
+    local ok, r1, r2, r3 = pcall(fn)
+    Themed.on_show = prev
+    if not ok then error(r1, 0) end
+    return dialogs, r1, r2, r3
+end
 
 local function remoteEntries(dav)
     local out = {}
@@ -1045,7 +1061,8 @@ do
     Assert.eq(books["webdav://both.epub"].sync_status, 0)
     dav.deleteAsync = delete
     books["webdav://both.epub"].deleted, books["webdav://both.epub"].sync_status = 0, 1
-    Assert.is_true(scan(c))
+    local _keep_dialogs, keep_ok = withDeleteChoice(false, function() return scan(c) end)
+    Assert.is_true(keep_ok)
 
     Assert.is_true(refresh(c))
     Assert.eq(dav.files[ROOT .. "/新书.epub"].data, "new", "本地新书 → 上传")
@@ -1073,12 +1090,15 @@ do
     Assert.eq(opened, L .. "/远端.epub")
     Assert.eq(readFile(opened), "remote")
 
-    -- 别的设备删了新书（书目条目 + 文件）：日常同步下架，本地已下载的那份跟着删，刷新也不会传回去。
+    -- 别的设备删了新书（书目条目 + 文件）：日常同步弹窗确认后下架并删本地文件，刷新也不会传回去。
     local list = {}
     for rel, e in pairs(remoteEntries(dav)) do if rel ~= "新书.epub" then list[#list + 1] = e end end
     putSync(dav, list)
     dav.files[ROOT .. "/新书.epub"] = nil
-    Assert.is_true(scan(c))
+    local del_dialogs, del_ok = withDeleteChoice(true, function() return scan(c) end)
+    Assert.is_true(del_ok)
+    Assert.len(del_dialogs, 1, "删本地书前弹窗确认")
+    Assert.matches(del_dialogs[1].text, "新书%.epub")
     Assert.eq(books["webdav://新书.epub"].deleted, 1)
     Assert.is_false(exists("新书.epub"))
     Assert.is_true(refresh(c))
@@ -1145,18 +1165,24 @@ do
     Assert.eq(remoteEntries(dav)["乙.epub"].syncDevice, "dev-A")
     Assert.eq(recorded(c), "2\ndev-A")
 
-    -- 2) 别的设备删了丁并写出版本 3：比记录新 → 下架 + 删本地文件 + 墓碑
+    -- 2) 别的设备删了丁并写出版本 3：比记录新 → 弹窗确认后下架 + 删本地文件 + 墓碑
     rewrite(dav, "丁.epub", 3, "dev-B")
     dav.files[ROOT .. "/丁.epub"] = nil
-    Assert.is_true(scan(c))
+    local d2, ok2 = withDeleteChoice(true, function() return scan(c) end)
+    Assert.is_true(ok2)
+    Assert.len(d2, 1)
+    Assert.matches(d2[1].text, "丁%.epub")
     Assert.eq(books["webdav://丁.epub"].deleted, 1)
     Assert.is_false(exists("丁.epub"))
     Assert.is_nil(books["webdav://丁.epub"].path, "墓碑")
     Assert.eq(recorded(c), "3\ndev-B")
 
-    -- 3) 静读天下式重写：字段原样保留（同版本同写入者）、删了丙 → 同一谱系，照删文件
+    -- 3) 静读天下式重写：字段原样保留（同版本同写入者）、删了丙 → 同一谱系，弹窗确认后照删文件
     rewrite(dav, "丙.epub")
-    Assert.is_true(scan(c))
+    local d3, ok3 = withDeleteChoice(true, function() return scan(c) end)
+    Assert.is_true(ok3)
+    Assert.len(d3, 1)
+    Assert.matches(d3[1].text, "丙%.epub")
     Assert.is_false(exists("丙.epub"))
     Assert.is_nil(books["webdav://丙.epub"].path)
 
@@ -1184,9 +1210,12 @@ do
     Assert.eq(versions(dav)["甲.epub"], 6)
     Assert.eq(recorded(c), "6\ndev-A")
 
-    -- 6) 没有版本号的书目（静读天下丢了字段 / 旧版插件写的）：按今天的行为，缺的书连文件一起删
+    -- 6) 没有版本号的书目（静读天下丢了字段 / 旧版插件写的）：弹窗确认后连文件一起删
     putSync(dav, { { filename = "甲.epub", bookName = "甲" } })
-    Assert.is_true(scan(c))
+    local d6, ok6 = withDeleteChoice(true, function() return scan(c) end)
+    Assert.is_true(ok6)
+    Assert.len(d6, 1)
+    Assert.matches(d6[1].text, "乙%.epub")
     Assert.is_false(exists("乙.epub"))
     Assert.is_nil(books["webdav://乙.epub"].path)
     Assert.eq(versions(dav)["甲.epub"], 7, "重写时重新盖版本：max(远端 0, 记录 6) + 1")
@@ -2413,5 +2442,171 @@ do
     local body = Json.decode(dav.files[ROOT .. "/bookProgress/" .. legado.progress_filename("凡人修仙传", "忘语")].data)
     Assert.eq(body.name, "凡人修仙传")
     Assert.eq(body.author, "忘语")
+    books = {}
+end
+
+-- 同步删除本地书：
+-- 1) 遇到 webdav:// 先检查本地是否存在文件：本地没有的不弹窗、不删盘；本地有的才列进确认弹窗。
+-- 2) 弹窗点「保留本地书」或直接关闭弹窗（on_close）：不删本地文件，书仍留在书架。
+-- 3) 弹窗点「确认删除」：删本地文件、打墓碑、记录告警日志。
+-- 4) 弹窗打开期间取消同步：关弹窗且不删文件。
+do
+    local L = require("support.config").dir() .. "/webdav-confirm-delete"
+    Paths.ensureDir(L)
+    local function put(name, data)
+        local f = assert(io.open(L .. "/" .. name, "wb"))
+        f:write(data)
+        f:close()
+    end
+    local function exists(name) return readFile(L .. "/" .. name) ~= nil end
+    put("一.epub", "1")
+    put("二.epub", "2")
+    os.remove(L .. "/仅云端.epub")
+    os.remove(L .. "/已不在盘.epub")
+
+    books = {
+        ["webdav://留下.epub"] = { stable_id = "webdav://留下.epub", title = "留下", deleted = 0, sync_status = 1 },
+        ["webdav://一.epub"] = {
+            stable_id = "webdav://一.epub", title = "第一本书", path = L .. "/一.epub", deleted = 0, sync_status = 1,
+        },
+        ["webdav://二.epub"] = {
+            stable_id = "webdav://二.epub", title = "二", path = L .. "/二.epub", deleted = 0, sync_status = 1,
+        },
+        ["webdav://仅云端.epub"] = {
+            stable_id = "webdav://仅云端.epub", title = "仅云端", deleted = 0, sync_status = 1,
+        },
+        ["webdav://已不在盘.epub"] = {
+            stable_id = "webdav://已不在盘.epub", title = "已不在盘", path = L .. "/已不在盘.epub",
+            deleted = 0, sync_status = 1,
+        },
+    }
+    local dav = fakeDav()
+    putSync(dav, { { filename = "留下.epub", bookName = "留下" } })
+    local c = deviceClient(dav, "A", L)
+
+    -- 1) 点「保留本地书」：弹窗只列本地真存在的两本，不列「仅云端」和「已不在盘」；本地文件完好。
+    local dialogs, ok = withDeleteChoice(false, function() return run(c, { dirty_only = true }) end)
+    Assert.is_true(ok)
+    Assert.len(dialogs, 1)
+    Assert.matches(dialogs[1].text, "第一本书 %(一%.epub%)")
+    Assert.matches(dialogs[1].text, "二%.epub")
+    Assert.is_nil(dialogs[1].text:find("仅云端", 1, true), "本地没有的书不进删书弹窗")
+    Assert.is_nil(dialogs[1].text:find("已不在盘", 1, true), "DB 有 path 但盘上无文件时不进删书弹窗")
+    Assert.is_true(exists("一.epub"), "取消后保留本地文件")
+    Assert.is_true(exists("二.epub"), "取消后保留本地文件")
+    Assert.eq(books["webdav://一.epub"].deleted, 0, "取消后书仍留在书架")
+    Assert.eq(books["webdav://二.epub"].deleted, 0)
+    Assert.eq(books["webdav://仅云端.epub"].deleted, 1)
+    Assert.is_nil(books["webdav://已不在盘.epub"].path, "盘上已无文件则清理陈旧 path")
+
+    -- 2) 直接关闭弹窗（on_close）：等同保留，不删文件。
+    local prev, dismissed = Themed.on_show, nil
+    Themed.on_show = function(dialog)
+        if dialog.kind == "text_viewer" and dialog.on_close then
+            dismissed = dialog
+            dialog.on_close()
+        end
+    end
+    local ok_close = run(c, { dirty_only = true })
+    Themed.on_show = prev
+    Assert.is_true(ok_close)
+    Assert.not_nil(dismissed)
+    Assert.is_true(exists("一.epub"))
+    Assert.is_true(exists("二.epub"))
+
+    -- 3) 弹窗打开期间取消同步：关闭弹窗且不删文件。
+    local shown_dialog, cancelled_cb
+    prev = Themed.on_show
+    Themed.on_show = function(dialog)
+        if dialog.kind == "text_viewer" then shown_dialog = dialog end
+    end
+    local handle = c:scanWebdavAsync(function() cancelled_cb = true end, { dirty_only = true })
+    Stubs.flush()
+    Themed.on_show = prev
+    Assert.not_nil(shown_dialog)
+    handle:cancel()
+    Assert.is_true(shown_dialog.closed, "取消同步关闭确认弹窗")
+    Assert.is_nil(cancelled_cb)
+    Assert.is_true(exists("一.epub"))
+    Assert.is_true(exists("二.epub"))
+
+    -- 4) 点「确认删除」：删本地文件、打墓碑、打日志。
+    warns = {}
+    local del_dialogs, ok_del = withDeleteChoice(true, function() return run(c, { dirty_only = true }) end)
+    Assert.is_true(ok_del)
+    Assert.len(del_dialogs, 1)
+    Assert.is_false(exists("一.epub"))
+    Assert.is_false(exists("二.epub"))
+    Assert.eq(books["webdav://一.epub"].deleted, 1)
+    Assert.is_nil(books["webdav://一.epub"].path)
+    Assert.eq(books["webdav://二.epub"].deleted, 1)
+    Assert.is_nil(books["webdav://二.epub"].path)
+    local logged = 0
+    for _, w in ipairs(warns) do
+        if w:find("remove local file", 1, true) then logged = logged + 1 end
+    end
+    Assert.eq(logged, 2, "每删一本本地文件都记录日志")
+
+    -- 5) 本地完全没有文件需要删除时，不再弹任何确认窗。
+    books["webdav://云端2.epub"] = { stable_id = "webdav://云端2.epub", title = "云端2", deleted = 0, sync_status = 1 }
+    local empty_dialogs, ok_empty = withDeleteChoice(true, function() return run(c, { dirty_only = true }) end)
+    Assert.is_true(ok_empty)
+    Assert.len(empty_dialogs, 0, "本地没有对应文件时不弹窗")
+    Assert.eq(books["webdav://云端2.epub"].deleted, 1)
+    books = {}
+end
+
+-- 关闭「上传本地书到 WebDAV」时也关闭删除本地书：
+-- 远端删了书（含高版本 books.sync），不弹窗、不删本地文件，并把 webdav:// 转回纯本地身份留在书架；
+-- 此前已是 webdav:// 墓碑但本地盘上仍有文件的，也一并转回纯本地身份恢复上架。
+do
+    local Settings = require("utils.settings")
+    local L = require("support.config").dir() .. "/webdav-no-upload-no-delete"
+    Paths.ensureDir(L)
+    local function put(name, data)
+        local f = assert(io.open(L .. "/" .. name, "wb"))
+        f:write(data)
+        f:close()
+    end
+    local function exists(name) return readFile(L .. "/" .. name) ~= nil end
+    put("保住.epub", "keep-me")
+    put("旧墓碑.epub", "recover-me")
+
+    local cfg = Settings.getSource("local")
+    cfg.webdav_upload_local = false
+    Settings.saveSource("local", cfg)
+
+    books = {
+        ["webdav://云端保留.epub"] = {
+            stable_id = "webdav://云端保留.epub", title = "云端保留", deleted = 0, sync_status = 1,
+        },
+        ["webdav://保住.epub"] = {
+            stable_id = "webdav://保住.epub", title = "保住", path = L .. "/保住.epub", deleted = 0, sync_status = 1,
+        },
+        ["webdav://旧墓碑.epub"] = {
+            stable_id = "webdav://旧墓碑.epub", title = "旧墓碑", deleted = 1, sync_status = 1,
+        },
+    }
+    local dav = fakeDav()
+    putSync(dav, { { filename = "云端保留.epub", bookName = "云端保留", syncVersion = 9, syncDevice = "dev-B" } })
+    local c = deviceClient(dav, "A", L)
+
+    local dialogs, ok = withDeleteChoice(true, function() return scan(c) end)
+    Assert.is_true(ok)
+    Assert.len(dialogs, 0, "关闭上传本地书时不弹窗删本地书")
+    Assert.is_true(exists("保住.epub"), "关闭上传本地书时不删除本地文件")
+    Assert.is_true(exists("旧墓碑.epub"))
+    Assert.is_nil(books["webdav://保住.epub"], "转回纯本地身份")
+    Assert.eq(books[L .. "/保住.epub"].deleted, 0, "留在书架上")
+    Assert.eq(books[L .. "/保住.epub"].path, L .. "/保住.epub")
+    Assert.is_nil(books["webdav://旧墓碑.epub"], "旧墓碑且本地仍有文件时转回纯本地身份")
+    Assert.eq(books[L .. "/旧墓碑.epub"].deleted, 0, "旧墓碑本地文件恢复上架")
+    Assert.is_nil(dav.files[ROOT .. "/保住.epub"], "不上传回远端")
+    Assert.is_nil(dav.files[ROOT .. "/旧墓碑.epub"], "不上传回远端")
+
+    cfg.webdav_upload_local = nil
+    Settings.saveSource("local", cfg)
+    os.remove(L .. "/保住.epub")
+    os.remove(L .. "/旧墓碑.epub")
     books = {}
 end

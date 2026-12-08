@@ -98,7 +98,7 @@ function Setting.sections(plugin)
         local on = cfg.webdav_upload_local ~= false
         return Row.widget({ width = iw, chevron = false, kind = "toggle", icon = "cloud_upload",
             title = _("上传本地书到 WebDAV"),
-            subtitle = _("关闭后只同步进度、笔记和统计，不上传本地书籍文件"),
+            subtitle = _("关闭后只同步进度、笔记和统计，不上传也不删除本地书籍文件"),
             status = on and _("开") or _("关"), status_on = on,
             callback = function()
                 cfg.webdav_upload_local = not on
