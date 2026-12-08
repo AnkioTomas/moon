@@ -128,6 +128,7 @@ do
                         { 1000 },
                         { 1 },
                         { "/cache/a.epub" },
+                        { 0 },
                         { 1 },
                     }, 1
                 end,
@@ -250,8 +251,8 @@ do
     Assert.is_true(calls[1].sql:find("LEFT JOIN pending_progress p", 1, true) ~= nil, "没进度的书也要计数")
     Assert.is_true(calls[1].sql:find("AND b.deleted=0", 1, true) ~= nil, "最近阅读只列在架书")
     Assert.is_nil(calls[1].sql:find("p.stable_id IS NOT NULL", 1, true), "卷行不靠「有进度」挤进列表")
-    Assert.is_true(calls[2].sql:find("ORDER BY MAX(COALESCE(p.updated_at, 0), b.read_at) DESC, b.inserted_at DESC", 1, true) ~= nil,
-        "按本机 / 云端最近阅读时间排，没读过的按加入时间")
+    Assert.is_true(calls[2].sql:find("ORDER BY b.top DESC, MAX(COALESCE(p.updated_at, 0), b.read_at) DESC, b.inserted_at DESC", 1, true) ~= nil,
+        "置顶优先，其后按本机 / 云端最近阅读时间排，没读过的按加入时间")
     -- 其它排序仍 LEFT JOIN + 只在架：按书名 / 加入时间排要列出全库。
     calls = {}
     Catalog.listBooks("local", { sort = "title" })

@@ -24,6 +24,7 @@ local ACTIONS = {
     download_book = "downloadBook",
     read = "toggleRead",
     unread = "toggleRead",
+    top = "toggleTop",
     clear_cache = "clearCache",
     restore = "restore",
     delete = "deleteBook",

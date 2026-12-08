@@ -234,6 +234,31 @@ function Detail:toggleRead()
     self:reload()
 end
 
+--- 置顶 / 取消置顶：书源能同步平台就先同步（失败不落地），本地随后生效。
+function Detail:toggleTop()
+    local book = self.book
+    local is_top = tonumber(book.top) == 1
+    local function apply()
+        if not require("book.books_db").setTop(book.source_id, book.stable_id, not is_top) then
+            Toast:new{ text = _("更新置顶失败"), timeout = 2 }:show()
+            return
+        end
+        self:reload()
+    end
+    local source = bookOwnerSource(book, self.source)
+    if source and source:configured() and require("ui/network/manager"):isConnected() then
+        source:shelfTopAsync(book, not is_top, function(ok, err)
+            if not ok then
+                Toast:new{ text = err or _("置顶失败"), timeout = 2 }:show()
+                return
+            end
+            apply()
+        end)
+        return
+    end
+    apply()
+end
+
 --- 删除本书：先选软删除（清正文、进度划线可恢复）还是彻底删除。
 function Detail:deleteBook()
     Sheet:new{
@@ -376,6 +401,11 @@ function Detail.actionPlan(book, owner, target)
     end
     if owner and type(owner.bookReviewsAsync) == "function" then
         tools[#tools + 1] = { id = "reviews", icon = "forum", text = _("书评") }
+    end
+    -- 置顶：书源实现了 shelfTopAsync 才给（能同步到平台）；本地排序永远置顶优先。
+    if owner and type(owner.shelfTopAsync) == "function" and book.stable_id then
+        tools[#tools + 1] = { id = "top", icon = "push_pin",
+            text = tonumber(book.top) == 1 and _("取消置顶") or _("置顶") }
     end
     if book.source_id and book.stable_id then
         if tonumber(book.read_state) == 1 then
