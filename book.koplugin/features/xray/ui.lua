@@ -432,8 +432,10 @@ function UI.chapter(ui, identity)
     end))
 end
 
---- 自动预取本章（with_next 时连下一章）的人物（翻页时由 init 的挂点调用）：静默入后台队列，不弹窗不提示。
---- 没网、没配 AI、同本书已有任务时返回 false（调用方下次翻页再试）；没有要做的章也算处理完，返回 true。
+--- 自动预取本章（with_next 时连下一章）的人物（翻页时由 init 的挂点调用）：延后到翻页重绘之后取字并静默入后台队列，不挡翻页刷屏。
+--- 没网、没配 AI、同本书已有任务时返回 false（调用方下次翻页再试）；已排入延后检查返回 true。
+local prefetch_timer
+
 ---@param ui table ReaderUI
 ---@param with_next boolean
 ---@return boolean
@@ -444,10 +446,23 @@ function UI.prefetch(ui, with_next)
         or require("workers.tasks").get(taskKey(identity)) then
         return false
     end
-    local jobs = chapterJobs(ui, identity, with_next)
-    if #jobs > 0 then
-        require("workers.tasks").enqueue(chapterTask(identity, jobs, function() end))
+    local UIManager = require("ui/uimanager")
+    if prefetch_timer then
+        UIManager:unschedule(prefetch_timer)
     end
+    prefetch_timer = require("ui.guard").wrap("xray prefetch", function()
+        prefetch_timer = nil
+        if not ui or not ui.document or currentIdentity() ~= identity then return end
+        if not require("ai").isConfigured() or not require("ui/network/manager"):isConnected()
+            or require("workers.tasks").get(taskKey(identity)) then
+            return
+        end
+        local jobs = chapterJobs(ui, identity, with_next)
+        if #jobs > 0 then
+            require("workers.tasks").enqueue(chapterTask(identity, jobs, function() end))
+        end
+    end)
+    UIManager:scheduleIn(0.05, prefetch_timer)
     return true
 end
 

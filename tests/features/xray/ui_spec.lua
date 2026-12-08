@@ -30,6 +30,7 @@ package.preload["utils.text"] = function()
 end
 package.preload["features.xray.kinds"] = function() return { label = function() return "人物" end } end
 local cleared_removed, reset_result = {}, true
+local done_chapters = {}
 package.preload["features.xray.db"] = function()
     return {
         clearRemoved = function(source_id, stable_id)
@@ -39,6 +40,9 @@ package.preload["features.xray.db"] = function()
         reset = function(source_id, stable_id)
             cleared_removed[#cleared_removed + 1] = "reset\0" .. source_id .. "\0" .. stable_id
             return reset_result
+        end,
+        chapterDone = function(_source_id, _stable_id, idx)
+            return done_chapters[idx] == true
         end,
         list = function() return {} end,
     }
@@ -75,8 +79,12 @@ package.preload["ui/network/manager"] = function()
 end
 
 local identity = { source_id = "moon", stable_id = "book-1" }
+local current_chapter_idx = 1
 package.preload["reader.session"] = function()
-    return { current = function() return { identity = identity } end }
+    return {
+        current = function() return { identity = identity, page = 1 } end,
+        chapterIndex = function() return current_chapter_idx end,
+    }
 end
 
 local captured
@@ -131,8 +139,12 @@ package.preload["features.reflow.extract"] = function()
     return { run = function(_ui, cb) extract_cb = cb; return { cancel = function() end } end }
 end
 local running_task
+local enqueued = {}
 package.preload["workers.tasks"] = function()
-    return { get = function() return running_task end }
+    return {
+        get = function() return running_task end,
+        enqueue = function(spec) enqueued[#enqueued + 1] = spec; return spec end,
+    }
 end
 ---@type { items: { text: string, callback: fun() }[] }|nil
 local sheet
@@ -248,6 +260,30 @@ Assert.is_false(require("features.xray.ui").prefetch(ui, false))
 configured, running_task = true, { key = "x" }
 Assert.is_false(require("features.xray.ui").prefetch(ui, false))
 running_task = nil
+
+-- 自动预取延后到翻页重绘后：prefetch 当场不取字、不阻塞翻页；队列冲刷后才取字入队，连续触发会合并旧定时器
+local chapter_text_calls = 0
+package.preload["reader.context"] = function()
+    return {
+        chapterText = function(_ui, _page, offset)
+            chapter_text_calls = chapter_text_calls + 1
+            return "第" .. tostring(1 + offset) .. "章正文"
+        end,
+    }
+end
+local Stubs = require("support.stubs")
+Stubs.reset()
+local reader_ui = { document = {} }
+Assert.is_true(require("features.xray.ui").prefetch(reader_ui, false))
+Assert.eq(chapter_text_calls, 0, "翻页钩子同步阶段不得抽整章正文")
+Assert.len(enqueued, 0)
+-- 重绘前又翻进后半章：取消前一次定时器，只跑最新一次（本章 + 下一章）
+Assert.is_true(require("features.xray.ui").prefetch(reader_ui, true))
+Assert.eq(chapter_text_calls, 0)
+Stubs.flush()
+Assert.eq(chapter_text_calls, 2, "重绘后才抽取本章与下一章")
+Assert.len(enqueued, 1)
+Assert.eq(enqueued[1].key, "xray\0moon\0book-1")
 
 -- 主菜单中可打开重置项；确认时检查运行任务，成功后清数据并刷新标记。
 local XrayUI = require("features.xray.ui")
