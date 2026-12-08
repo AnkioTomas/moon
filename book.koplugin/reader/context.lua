@@ -7,6 +7,7 @@ AI 阅读上下文：选区所在句子与段落、当前可见页、本章开�
 --]]
 
 local Text = require("utils.text")
+local Perf = require("utils.perf")
 
 local Context = {}
 
@@ -16,6 +17,11 @@ local PARAGRAPH_LIMIT = 4000
 local CHAPTER_TEXT_LIMIT = 64000
 local EMPTY_PAGE_LIMIT = 16
 local PRIOR_EMPTY_LIMIT = 6
+--- 每章取字：开头 / 结尾至少取这么多字节（chapterText 与 chapterTextAsync 共用）。
+local CHAPTER_HEAD, CHAPTER_TAIL = 24000, 12000
+--- 时间片版取字：一批的时长上限与批间让出，和 features/reflow/extract 同一取舍——批间让出输入。
+local BATCH_MS = 280
+local YIELD_S = 0.01
 
 local SENTENCE_STOPS = { "。", "！", "？", "!", "?", ".", "\n" }
 local SENTENCE_CLOSERS = { "”", "」", "』", "）", "\"", "'", ")" }
@@ -146,29 +152,34 @@ end
 ---@param end_page integer
 ---@param head integer|nil 开头至少取这么多字节；nil = 全取
 ---@param tail integer|nil 结尾至少取这么多字节（与 head 一起给）
+---@param slice fun()|nil 每页取字前回调（时间片版在这里 coroutine.yield 让出）；nil 即同步跑完
 ---@return string
-function Context.pagesText(ui, start_page, end_page, head, tail)
+local function pagesTextCore(ui, start_page, end_page, head, tail, slice)
     if end_page <= start_page then
         return ""
+    end
+    local function get(page)
+        if slice then slice() end
+        return pageText(ui, page)
     end
     local first, last = {}, {}
     local lo, hi, used, empty = start_page, end_page - 1, 0, 0
     while lo <= hi and (not head or (used < head and empty < EMPTY_PAGE_LIMIT)) do
-        local text = pageText(ui, lo)
+        local text = get(lo)
         lo = lo + 1
         if text ~= "" then
             first[#first + 1], used, empty = text, used + #text, 0
         else
             empty = empty + 1
             if head and used == 0 and empty == 3 and lo < hi
-                and pageText(ui, math.floor((lo + hi) / 2)) == "" and pageText(ui, hi) == "" then
+                and get(math.floor((lo + hi) / 2)) == "" and get(hi) == "" then
                 return ""
             end
         end
     end
     used, empty = 0, 0
     while lo <= hi and used < (tail or 0) and empty < EMPTY_PAGE_LIMIT do
-        local text = pageText(ui, hi)
+        local text = get(hi)
         hi = hi - 1
         if text ~= "" then
             table.insert(last, 1, text)
@@ -182,30 +193,104 @@ function Context.pagesText(ui, start_page, end_page, head, tail)
     return out .. (lo <= hi and "\n……\n" or "\n\n") .. table.concat(last, "\n\n")
 end
 
---- 整章正文：offset 0 = 当前页所在章，1 = 下一章（含读者没读到的部分，只给按章识别用）。
---- 没有目录时只有 offset 0 且取整份文档；没有下一章、取不到字时 nil。超长章保留开头 CHAPTER_TEXT_LIMIT 字节。
+---@return string
+function Context.pagesText(ui, start_page, end_page, head, tail)
+    return pagesTextCore(ui, start_page, end_page, head, tail)
+end
+
+--- pagesText 的时间片版：同一套逐页循环（协程复用），每满 BATCH_MS 用 scheduleIn 让出一次输入，
+--- 不挡翻页刷屏；文档被关了当空结果收尾，取消时 cb 不调。首批也走 scheduleIn，
+--- 回调必定在句柄返回之后，调用方可以先存句柄再等结果。
+---@param ui table ReaderUI
+---@param start_page integer
+---@param end_page integer
+---@param head integer|nil
+---@param tail integer|nil
+---@param cb fun(text: string) 恰好一次
+---@return table 带 cancel 的句柄
+function Context.pagesTextAsync(ui, start_page, end_page, head, tail, cb)
+    local UIManager = require("ui/uimanager")
+    local document = ui and ui.document
+    local co = coroutine.create(function()
+        return pagesTextCore(ui, start_page, end_page, head, tail, coroutine.yield)
+    end)
+    local cancelled, timer = false, nil
+    local function step()
+        timer = nil
+        if cancelled then return end
+        if not ui.document or ui.document ~= document then return cb("") end
+        local started = Perf.now()
+        while coroutine.status(co) == "suspended" do
+            local ok, text = coroutine.resume(co)
+            if not ok then return end
+            if coroutine.status(co) == "dead" then return cb(text) end
+            if Perf.now() - started >= BATCH_MS then
+                started = Perf.now()
+                timer = UIManager:scheduleIn(YIELD_S, require("ui.guard").wrap("context pages text", step))
+                return
+            end
+        end
+    end
+    timer = UIManager:scheduleIn(YIELD_S, require("ui.guard").wrap("context pages text", step))
+    return { cancel = function()
+        cancelled = true
+        if timer then UIManager:unschedule(timer); timer = nil end
+    end }
+end
+
+--- 一章的起止页（end 为开区间）。offset 0 = page 所在章，1 = 下一章（含读者没读到的部分，只给按章识别用）。
+--- 没有目录时只有 offset 0 且是整份文档；没有下一章时 nil。
+---@param ui table ReaderUI
+---@param page integer
+---@param offset 0|1
+---@return integer|nil start_page, integer|nil end_page
+function Context.chapterRange(ui, page, offset)
+    local document = ui and ui.document
+    local count = document and document:getPageCount() or 0
+    local toc = ui.toc
+    if toc and toc.toc and #toc.toc > 0 then
+        local start = chapterStart(ui, page)
+        if offset == 1 then start = toc:getNextChapter(start) end
+        if not start then return nil end
+        local stop = toc:getNextChapter(start) or count
+        -- CRE 每页取到下一页起点，文档末页没有下一页起点；固定版式要把末页算进去。
+        local last = (stop == count and not ui.rolling) and count + 1 or stop
+        return start, last
+    elseif offset == 0 then
+        return 1, (not ui.rolling) and count + 1 or count
+    end
+    return nil
+end
+
+--- 整章正文：offset 0 = 当前页所在章，1 = 下一章。没有目录时只有 offset 0 且取整份文档；
+--- 没有下一章、取不到字时 nil。超长章保留开头 CHAPTER_TEXT_LIMIT 字节。
 ---@param ui table
 ---@param page integer
 ---@param offset 0|1
 ---@return string|nil
 function Context.chapterText(ui, page, offset)
-    local document = ui.document
-    local count = document:getPageCount()
-    local toc = ui.toc
-    local start, stop = 1, count
-    if toc and toc.toc and #toc.toc > 0 then
-        start = chapterStart(ui, page)
-        if offset == 1 then start = toc:getNextChapter(start) end
-        if not start then return nil end
-        stop = toc:getNextChapter(start) or count
-    elseif offset ~= 0 then
-        return nil
-    end
-    -- CRE 每页取到下一页起点，文档末页没有下一页起点；固定版式要把末页算进去。
-    local last = (stop == count and not ui.rolling) and count + 1 or stop
-    local text = Context.pagesText(ui, start, last, 24000, 12000)
+    local start, last = Context.chapterRange(ui, page, offset)
+    if not start then return nil end
+    local text = Context.pagesText(ui, start, last, CHAPTER_HEAD, CHAPTER_TAIL)
     if text == "" then return nil end
     return Text.truncateUtf8(text, CHAPTER_TEXT_LIMIT)
+end
+
+--- chapterText 的时间片版：同一份文字（同上限、同截断）；cb(text|nil) 恰好一次，取消时不调。
+--- 入参用 chapterRange 给出的起止页：任务入队前只查目录判重，取字挪到任务里分批跑。
+---@param ui table ReaderUI
+---@param start_page integer
+---@param end_page integer
+---@param cb fun(text: string|nil)
+---@return table 带 cancel 的句柄
+function Context.chapterTextAsync(ui, start_page, end_page, cb)
+    return Context.pagesTextAsync(ui, start_page, end_page, CHAPTER_HEAD, CHAPTER_TAIL, function(text)
+        if text == "" then
+            cb(nil)
+        else
+            cb(Text.truncateUtf8(text, CHAPTER_TEXT_LIMIT))
+        end
+    end)
 end
 
 --- 本章开头到当前页之前的正文（不含当前页），超过 limit 字节保留末尾。

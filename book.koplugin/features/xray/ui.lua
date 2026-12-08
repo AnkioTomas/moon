@@ -348,12 +348,13 @@ function UI.resetBook(ui, identity)
     }:show()
 end
 
---- 本章（可选含下一章）里还没识别过的章：{ idx, text }。没有目录的书只有「整本」一份，章号记 0。
+--- 本章（可选含下一章）里还没识别过的章：{ idx, start_page, end_page }[]。没有目录的书只有「整本」一份，章号记 0。
+--- 只查目录与库判重（毫秒级），取字推迟到任务里时间片分批跑；章起止页在此拍快照，翻页不影响在跑的章。
 ---@param ui table ReaderUI
 ---@param identity BookIdentity
 ---@param with_next boolean
 ---@param force boolean|nil 已识别过的也重做
----@return { idx: integer, text: string }[]
+---@return { idx: integer, start_page: integer, end_page: integer }[]
 local function chapterJobs(ui, identity, with_next, force)
     local Session = require("reader.session")
     local snapshot = Session.current()
@@ -362,19 +363,22 @@ local function chapterJobs(ui, identity, with_next, force)
     for offset = 0, with_next and 1 or 0 do
         local chapter = idx and idx + offset or (offset == 0 and 0 or nil)
         if chapter and (force or not XrayDB.chapterDone(identity.source_id, identity.stable_id, chapter)) then
-            local text = require("reader.context").chapterText(ui, snapshot and snapshot.page or 0, offset)
-            if text then jobs[#jobs + 1] = { idx = chapter, text = text } end
+            local start_page, end_page = require("reader.context").chapterRange(ui, snapshot and snapshot.page or 0, offset)
+            if start_page then jobs[#jobs + 1] = { idx = chapter, start_page = start_page, end_page = end_page } end
         end
     end
     return jobs
 end
 
 --- 逐章识别的任务（ai 类，可重跑：做完的章记在 xray_chapter，重跑跳过）。
+--- 每章先在主线程时间片分批取字（批间让出输入，不挡翻页刷屏），取到再交 AI；
+--- 取不到字的章跳过，全部取不到按失败处理（可重试）。句柄始终指向当前阶段。
+---@param ui table ReaderUI
 ---@param identity BookIdentity
----@param jobs { idx: integer, text: string }[]
+---@param jobs { idx: integer, start_page: integer, end_page: integer }[]
 ---@param on_done fun(result: table)
 ---@return table
-local function chapterTask(identity, jobs, on_done)
+local function chapterTask(ui, identity, jobs, on_done)
     local finished = {}
     return {
         key = taskKey(identity),
@@ -383,20 +387,27 @@ local function chapterTask(identity, jobs, on_done)
         restartable = true,
         retryable = function() return true end,
         run = function(report, done)
-            local position, handle = 0, nil
+            local position, handle, marked = 0, nil, 0
             local function nextJob()
                 position = position + 1
                 while jobs[position] and finished[jobs[position].idx] do position = position + 1 end
                 local job = jobs[position]
-                if not job then done({ ok = true }); return end
+                if not job then
+                    done({ ok = marked > 0, err = marked > 0 and nil or _("取不到本章正文") })
+                    return
+                end
                 report(_("正在识别章节人物"), position - 1, #jobs)
-                handle = require("features.xray.fetch").chapter(identity, job.text, function(result, err)
-                    if not result then done({ ok = false, err = err }); return end
-                    XrayDB.markChapter(identity.source_id, identity.stable_id, job.idx)
-                    finished[job.idx] = true
-                    require("features.xray.marks").invalidate()
-                    refreshMainTab(main_holder)
-                    nextJob()
+                handle = require("reader.context").chapterTextAsync(ui, job.start_page, job.end_page, function(text)
+                    if not text then nextJob(); return end
+                    handle = require("features.xray.fetch").chapter(identity, text, function(result, err)
+                        if not result then done({ ok = false, err = err }); return end
+                        XrayDB.markChapter(identity.source_id, identity.stable_id, job.idx)
+                        finished[job.idx] = true
+                        marked = marked + 1
+                        require("features.xray.marks").invalidate()
+                        refreshMainTab(main_holder)
+                        nextJob()
+                    end)
                 end)
             end
             nextJob()
@@ -423,7 +434,7 @@ function UI.chapter(ui, identity)
         return
     end
     XrayDB.clearRemoved(identity.source_id, identity.stable_id)
-    require("workers.ui.task_dialog").start(chapterTask(identity, jobs, function(result)
+    require("workers.ui.task_dialog").start(chapterTask(ui, identity, jobs, function(result)
         if result.ok then
             info(_("本章 X-Ray 已更新"))
         else
@@ -432,10 +443,9 @@ function UI.chapter(ui, identity)
     end))
 end
 
---- 自动预取本章（with_next 时连下一章）的人物（翻页时由 init 的挂点调用）：延后到翻页重绘之后取字并静默入后台队列，不挡翻页刷屏。
---- 没网、没配 AI、同本书已有任务时返回 false（调用方下次翻页再试）；已排入延后检查返回 true。
-local prefetch_timer
-
+--- 自动预取本章（with_next 时连下一章）的人物（翻页时由 init 的挂点调用）：
+--- 同步阶段只查目录与库判重（毫秒级），取字推迟到任务里时间片分批跑，不挡翻页刷屏。
+--- 没网、没配 AI、同本书已有任务时返回 false（调用方下次翻页再试）；已入队（或无事可做）返回 true。
 ---@param ui table ReaderUI
 ---@param with_next boolean
 ---@return boolean
@@ -446,23 +456,11 @@ function UI.prefetch(ui, with_next)
         or require("workers.tasks").get(taskKey(identity)) then
         return false
     end
-    local UIManager = require("ui/uimanager")
-    if prefetch_timer then
-        UIManager:unschedule(prefetch_timer)
+    if not ui or not ui.document then return true end
+    local jobs = chapterJobs(ui, identity, with_next)
+    if #jobs > 0 then
+        require("workers.tasks").enqueue(chapterTask(ui, identity, jobs, function() end))
     end
-    prefetch_timer = require("ui.guard").wrap("xray prefetch", function()
-        prefetch_timer = nil
-        if not ui or not ui.document or currentIdentity() ~= identity then return end
-        if not require("ai").isConfigured() or not require("ui/network/manager"):isConnected()
-            or require("workers.tasks").get(taskKey(identity)) then
-            return
-        end
-        local jobs = chapterJobs(ui, identity, with_next)
-        if #jobs > 0 then
-            require("workers.tasks").enqueue(chapterTask(identity, jobs, function() end))
-        end
-    end)
-    UIManager:scheduleIn(0.05, prefetch_timer)
     return true
 end
 

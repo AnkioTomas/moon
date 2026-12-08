@@ -88,4 +88,67 @@ local frontmatter_ui = {
 }
 Assert.eq(Context.pagesText(frontmatter_ui, 1, 20, 8, 8), "正文6\n\n正文7\n……\n正文19")
 
+-- 章起止页：有目录时按章切；固定版式末章算上末页；无目录 = 整本。
+local toc_ui = {
+    document = { getPageCount = function() return 12 end },
+    toc = {
+        toc = { { title = "a" }, { title = "b" } },
+        isChapterStart = function(_self, page) return page == 1 or page == 6 or page == 10 end,
+        getPreviousChapter = function(_self, page)
+            if page < 6 then return 1 end
+            if page < 10 then return 6 end
+            return 10
+        end,
+        getNextChapter = function(_self, page)
+            if page == 1 then return 6 end
+            if page == 6 then return 10 end
+        end,
+    },
+}
+local rs, re
+rs, re = Context.chapterRange(toc_ui, 7, 0)
+Assert.eq(rs, 6, "第 7 页所在章从第 6 页起")
+Assert.eq(re, 10)
+rs, re = Context.chapterRange(toc_ui, 7, 1)
+Assert.eq(rs, 10, "下一章从第 10 页起")
+Assert.eq(re, 13, "末章到文档末页之后（固定版式含末页）")
+Assert.is_nil(Context.chapterRange(toc_ui, 11, 1), "最后一章没有下一章")
+rs, re = Context.chapterRange(scanned_ui, 3, 0)
+Assert.eq(rs, 1, "无目录 = 整本")
+Assert.eq(re, 209, "固定版式含末页")
+
+-- 时间片版：首批走 scheduleIn，回调必在句柄返回之后；冲刷后与同步版同一份文字。
+local Stubs = require("support.stubs")
+local async_ui = {
+    document = {
+        getTextBoxes = function(_doc, page) return { { { word = "p" .. page } } } end,
+    },
+}
+local got
+local handle = Context.pagesTextAsync(async_ui, 1, 4, nil, nil, function(text) got = text end)
+Assert.is_nil(got, "首批不同步跑，句柄先返回")
+Stubs.flush()
+Assert.eq(got, "p1\n\np2\n\np3")
+
+local got2
+local h2 = Context.pagesTextAsync(async_ui, 1, 4, nil, nil, function(text) got2 = text end)
+h2.cancel()
+Stubs.flush()
+Assert.is_nil(got2, "取消后不再回调")
+
+-- chapterTextAsync：无文字层的扫描版给 nil（与 chapterText 同语义）。
+local async_nil
+Context.chapterTextAsync(scanned_ui, 1, 209, function(text) async_nil = text end)
+Stubs.flush()
+Assert.is_nil(async_nil, "扫描版无文字层给 nil")
+
+-- 文档被关了：当空结果收尾（chapterTextAsync 归一成 nil），不让调用方永远等。
+local closed_ui = { document = { getTextBoxes = function() return { { { word = "x" } } } end } }
+local closed_cb
+local closed_handle = Context.chapterTextAsync(closed_ui, 1, 3, function(text) closed_cb = text end)
+closed_ui.document = nil
+Stubs.flush()
+Assert.is_nil(closed_cb)
+Assert.is_true(type(closed_handle.cancel) == "function")
+
 return true
