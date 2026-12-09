@@ -516,16 +516,23 @@ local none = Image.widget{ width = 40, height = 60, fallback = fb_none }
 Assert.eq(none[1][1], fb_none, "没有来源直接显示兜底控件")
 none:free()
 
--- 保比例（stretch）：大图不得按目标框拉满解码，交给 ImageWidget scale_factor=0。
+-- 保比例（stretch）：大图按等比目标尺寸解码进本模块缓存，再交给 ImageWidget scale_factor=0。
+-- 不得再走 file= + ImageCache（全尺寸 pixmap 塞不进 8MiB 会 assert/泄漏）。
 do
     local before = #renders
-    local fit = Image.widget{ src = image_path, width = big(), height = 200, stretch = true }
+    local fit_w = big()
+    local fit = Image.widget{ src = image_path, width = fit_w, height = 200, stretch = true }
     Stubs.flush()
-    Assert.len(renders, before, "保比例大图不走 renderImageFile(w,h)")
+    Assert.is_true(#renders > before, "保比例大图也要按目标尺寸解码")
+    local last = renders[#renders]
+    Assert.eq(last.path, image_path)
+    Assert.eq(last.w, fit_w, "读不出原尺寸时退回目标框宽")
+    Assert.eq(last.h, 200)
     local iw = image_widgets[#image_widgets]
-    Assert.eq(iw.file, image_path)
+    Assert.is_nil(iw.file, "大图不得走 ImageWidget file 缓存")
+    Assert.is_true(iw.image ~= nil)
     Assert.eq(iw.scale_factor, 0, "按比例缩进")
-    Assert.is_nil(iw.image)
+    Assert.is_false(iw.file_do_cache)
     fit:free()
 end
 

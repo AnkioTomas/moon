@@ -22,6 +22,7 @@
 
 位图按「路径 + 尺寸 + 铺法 + 透明度」留最近两张。只留一张时，两个作用面来回切会把刚解好的
 扔掉再解一整屏，切页就卡一下。改设置经 invalidate 丢掉。
+解码按目标尺寸缩（并预检原图像素内存）；超大主题 PNG 不够内存时失败占位，不硬解到被系统杀掉。
 白天跟画布走，彩屏保留颜色。夜间彩屏压成灰度：整屏 RGB32 再叠反色太贵，
 阅读页另按文档的图片反色设置补偿。
 背景不透明的图在夜间再压暗（大约留两成亮度），白底不再铺满屏幕；带透明通道的图保持原亮度。
@@ -357,7 +358,27 @@ local function decodeSurface(path, w, h, bpp, contain, opacity, dim, keepColors)
     ---@type BlitBuffer|nil
     local bb
     local ok, err = pcall(function()
-        local source = require("ui/renderimage"):renderImageFile(path, false)
+        -- MuPDF 解 PNG 仍会先分配全图像素；按原图尺寸预检，不够就失败，别把进程撑到被杀。
+        local nw, nh = Image.dimensions(path)
+        if nw and nh and nw > 0 and nh > 0 then
+            local afford, mem_err = require("utils.mem").canAfford(nw * nh * 4)
+            if not afford then error(mem_err or "memory insufficient", 0) end
+        end
+        -- 尽量按铺满/装入后的目标尺寸解码，缩短缩放后的常驻位图；PNG 峰值仍可能到原图像素。
+        local dw, dh = w, h
+        if nw and nh and nw > 0 and nh > 0 then
+            local scale = (contain and math.min or math.max)(w / nw, h / nh)
+            dw = math.max(1, math.ceil(nw * scale))
+            dh = math.max(1, math.ceil(nh * scale))
+            -- 极端宽高比的 cover 会解出远超一屏的图；限制在约 3 屏像素内。
+            local cap = w * h * 3
+            if dw * dh > cap then
+                local shrink = math.sqrt(cap / (dw * dh))
+                dw = math.max(1, math.floor(dw * shrink))
+                dh = math.max(1, math.floor(dh * shrink))
+            end
+        end
+        local source = require("ui/renderimage"):renderImageFile(path, false, dw, dh)
         if not source then error("cannot decode wallpaper: " .. tostring(path)) end
         local iw, ih = source:getWidth(), source:getHeight()
         if not iw or not ih or iw <= 0 or ih <= 0 then

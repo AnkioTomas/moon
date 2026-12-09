@@ -23,7 +23,10 @@ local pixels, backgrounds = {}, 0
 package.loaded["device"] = { screen = screen }
 package.loaded["utils.night"] = { on = function() return false end }
 package.loaded["utils.settings"] = { get = function() return conf end }
-package.loaded["utils.image"] = { ok = function() return true end }
+package.loaded["utils.image"] = {
+    ok = function() return true end,
+    dimensions = function() return 2, 2 end,
+}
 package.loaded["utils.paths"] = {
     ensureCacheRoot = function() end,
     cacheDir = function() return require("support.config").dir() .. "/.moon/cache" end,

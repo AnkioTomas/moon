@@ -31,7 +31,9 @@ UI 图标请用 ui.themes.widgets.icon（Material Icons 字体），不要走本
 
 下载单独限流，解码不 fork。
 小图（目标面积且文件都小）当场解，走 ImageWidget（file=，自带 BB 缓存）。
-封面这种大图走本模块位图缓存：命中则拼页时直接出图；未命中排队，每拍按时间预算连续解，超预算才让出输入轮询。
+封面 / 壁纸缩略图这种大图走本模块位图缓存（含 stretch 保比例：先按等比目标尺寸解码），
+不进 KOReader 8MiB ImageCache；命中则拼页时直接出图；未命中排队，每拍按时间预算连续解，超预算才让出输入轮询。
+MuPDF 解 PNG 仍会先分配全图像素，解码前用 utils.mem 预检，不够则失败占位，避免进程被系统 Killed。
 
 @module koplugin.book.ui.themes.widgets.image.core
 --]]
@@ -102,6 +104,39 @@ local function dropBitmap(key)
     bitmaps[key] = nil
 end
 
+--- 目标框内等比缩放后的解码尺寸。读不出原图尺寸时退回目标框（仍带宽高，避免全尺寸 pixmap）。
+---@param path string
+---@param w number
+---@param h number
+---@return number, number
+local function fitDecodeSize(path, w, h)
+    local nw, nh = require("utils.image").dimensions(path)
+    if not (nw and nh and nw > 0 and nh > 0) then
+        return w, h
+    end
+    local scale = math.min(w / nw, h / nh)
+    if scale <= 0 then
+        return w, h
+    end
+    if scale >= 1 then
+        return nw, nh
+    end
+    return math.max(1, math.floor(nw * scale + 0.5)), math.max(1, math.floor(nh * scale + 0.5))
+end
+
+--- MuPDF 对 PNG 仍会先解出全图像素再缩；解码前按原图像素预检，不够就失败给占位，避免被系统 Killed。
+---@param path string
+local function ensureDecodeBudget(path)
+    local nw, nh = require("utils.image").dimensions(path)
+    if not (nw and nh and nw > 0 and nh > 0) then
+        return
+    end
+    local ok, err = require("utils.mem").canAfford(nw * nh * 4)
+    if not ok then
+        error(err or "memory insufficient", 0)
+    end
+end
+
 --- 取缓存位图，未命中就解码入缓存；超预算按最久未用淘汰。
 ---@param path string
 ---@param w number
@@ -115,6 +150,7 @@ local function bitmap(path, w, h)
         hit.used = bitmap_tick
         return hit.bb
     end
+    ensureDecodeBudget(path)
     local bb = assert(require("ui/renderimage"):renderImageFile(path, false, w, h), "render failed")
     local bytes = tonumber(bb.stride) * bb.h
     bitmaps[key] = { path = path, bb = bb, bytes = bytes, used = bitmap_tick }
@@ -476,25 +512,34 @@ local function asyncBox(src, headers, w, h, alpha, fb, on_ready, fallback_src, i
     end
 
     --- 解这一张。getSize 会触发 ImageWidget:_render。
-    --- 拉满框的大图位图归本模块缓存，ImageWidget 不得 free；保比例时不走该缓存
-    --- （缓存是按目标框拉满解的，比例已破坏）。
+    --- 大图位图归本模块缓存，ImageWidget 不得 free。
+    --- 保比例（stretch）也必须先按等比目标尺寸解码：ImageWidget + scale_factor=0 会解全图
+    --- 再塞进只有 8MiB 的全局 ImageCache，大 PNG 直接 assert / 泄漏，Kindle 易被 OOM 杀掉。
     ---@param path string 图片或书籍的本地文件路径
     function box:_applyFile(path)
         local widget
         local ok, err = pcall(function()
             local w, h = self._inner_w, self._inner_h
-            -- _stretch：按比例缩进（ImageWidget scale_factor=0）。位图缓存 / 替换路径的
-            -- renderImageFile(w,h) 会拉满框，保比例时必须绕开，交给 ImageWidget 自己缩。
             local image
-            if not self._stretch then
-                image = self._big and bitmap(path, w, h)
-                    or replaced[path] and assert(require("ui/renderimage"):renderImageFile(path, false, w, h))
+            if self._big or replaced[path] then
+                local dw, dh = w, h
+                if self._stretch then
+                    dw, dh = fitDecodeSize(path, w, h)
+                end
+                if self._big then
+                    image = bitmap(path, dw, dh)
+                else
+                    ensureDecodeBudget(path)
+                    image = assert(require("ui/renderimage"):renderImageFile(path, false, dw, dh))
+                end
             end
             local cached = image ~= nil and self._big
             widget = ImageWidget:new{
                 file = not image and path or nil,
                 image = image or nil,
                 image_disposable = not cached,
+                -- 小图仍可走 ImageCache；大图已走 image=，这里再关缓存只是双保险。
+                file_do_cache = not self._big,
                 width = self._inner_w,
                 height = self._inner_h,
                 alpha = self._alpha and true or false,
