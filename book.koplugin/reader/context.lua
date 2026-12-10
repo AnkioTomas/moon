@@ -222,7 +222,11 @@ function Context.pagesTextAsync(ui, start_page, end_page, head, tail, cb)
         local started = Perf.now()
         while coroutine.status(co) == "suspended" do
             local ok, text = coroutine.resume(co)
-            if not ok then return end
+            if not ok then
+                -- 取字中途抛错：契约是 cb 恰好一次，当空结果收尾，不让任务挂到超时。
+                require("utils.log").warn("book.context pages text failed", text)
+                return cb("")
+            end
             if coroutine.status(co) == "dead" then return cb(text) end
             if Perf.now() - started >= BATCH_MS then
                 started = Perf.now()

@@ -549,10 +549,6 @@ local function section(bb, box, mark, body_size)
     return { x = box.x, y = box.y, w = box.w, h = gap + dimen.h + gap }
 end
 
---- 占位，先不画。下划线的垂直位置要等本帧所有行框都齐了再量。
----@param entry { layer: PageMarkLayer }
----@param taken table[]
----@param batch table[]
 --- 标记的横向总占位（各框宽度之和）：占位「谁更长」的尺度，长句优先。
 ---@param mark PageMark
 ---@return number
