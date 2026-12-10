@@ -221,6 +221,7 @@ function Sheet:toggleLike(item, text)
     if not (source and type(source.reviewLikeAsync) == "function") then return end
     local id = type(item.id) == "string" and item.id or nil
     if not id or id == "" then return end
+    -- 第二个参数是翻转前的旧状态（is_unlike）：旧值 true = 这次是取消点赞。
     source:reviewLikeAsync(id, liked, function(ok, err)
         if ok then return end
         item.liked = liked
