@@ -13,41 +13,14 @@ local T = require("ffi/util").template
 
 local Cards = {}
 
-local PERIODS = {
-    { 5, 8, _("清晨") },
-    { 9, 11, _("上午") },
-    { 12, 13, _("午间") },
-    { 14, 17, _("下午") },
-    { 18, 21, _("晚上") },
-    { 22, 4, _("深夜") },
-}
-
----@param book table
----@return string
-local function bookTitle(book)
-    if type(book.title) == "string" and book.title ~= "" then
-        return book.title
-    end
-    local id = tostring(book.stable_id or "")
-    return id:match("([^/]+)$") or id
-end
-
 ---@param hours table<integer, number>|nil
 ---@return string|nil label
 ---@return number seconds
 local function peakPeriod(hours)
-    if type(hours) ~= "table" then return nil, 0 end
     local best_label, best_sec = nil, 0
-    for _idx, span in ipairs(PERIODS) do
-        local sec = 0
-        if span[1] <= span[2] then
-            for h = span[1], span[2] do sec = sec + (hours[h] or 0) end
-        else
-            for h = span[1], 23 do sec = sec + (hours[h] or 0) end
-            for h = 0, span[2] do sec = sec + (hours[h] or 0) end
-        end
-        if sec > best_sec then
-            best_label, best_sec = span[3], sec
+    for _idx, p in ipairs(Stats.periodPoints(hours)) do
+        if p.value > best_sec then
+            best_label, best_sec = p.label, p.value
         end
     end
     return best_label, best_sec
@@ -120,7 +93,7 @@ function Cards.keyword(d)
         local pct = math.floor((top.seconds or 0) * 100 / total + 0.5)
         return {
             word = _("深耕"),
-            note = T(_("把 %1% 的时间留给了《%2》，喜欢沉下心把一本书读透。"), pct, bookTitle(top)),
+            note = T(_("把 %1% 的时间留给了《%2》，喜欢沉下心把一本书读透。"), pct, Stats.bookTitle(top)),
         }
     end
     return {
@@ -169,7 +142,7 @@ function Cards.build(year_data)
         local lines = {}
         for i, b in ipairs(year_data.books) do
             if i > 6 then break end
-            lines[#lines + 1] = string.format("%s · %s", bookTitle(b), Catalog.formatDuration(b.seconds or 0))
+            lines[#lines + 1] = string.format("%s · %s", Stats.bookTitle(b), Catalog.formatDuration(b.seconds or 0))
         end
         add{
             id = "books",
@@ -185,7 +158,7 @@ function Cards.build(year_data)
         for i, b in ipairs(year_data.finished) do
             if i > 6 then break end
             local when = os.date("%m-%d", tonumber(b.last_time) or 0)
-            lines[#lines + 1] = when .. "  " .. bookTitle(b)
+            lines[#lines + 1] = when .. "  " .. Stats.bookTitle(b)
         end
         add{
             id = "finished",
@@ -269,12 +242,11 @@ function Cards.build(year_data)
     return cards
 end
 
---- 一站式：scope + year → 卡片；不够门槛返回空 cards + need_seconds。
----@param preferred_id string|nil
+--- 一站式：活跃源 scope + year → 卡片；不够门槛返回空 cards + need_seconds。
 ---@param year number|nil
 ---@return table payload { year, years, cards, year_data?, need_seconds? }
-function Cards.load(preferred_id, year)
-    local scope = Stats.scope(preferred_id)
+function Cards.load(year)
+    local scope = Stats.scope()
     local years = Stats.availableYears(scope)
     year = tonumber(year) or Stats.defaultYear(scope)
     if not year then

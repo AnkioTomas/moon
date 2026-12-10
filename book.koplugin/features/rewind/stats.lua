@@ -11,8 +11,52 @@ require("l10n").apply()
 local Calc = require("book.insight_calc")
 local Catalog = require("book.catalog")
 local StatsDB = require("book.stats_db")
+local _ = require("gettext")
 
 local Stats = {}
+
+--- 六个阅读时段（最后一段跨午夜回绕）。cards 提炼关键词与 ui 画节律图共用这一份。
+Stats.PERIODS = {
+    { 5, 8, _("清晨") },
+    { 9, 11, _("上午") },
+    { 12, 13, _("午间") },
+    { 14, 17, _("下午") },
+    { 18, 21, _("晚上") },
+    { 22, 4, _("深夜") },
+}
+
+--- 书目的展示名：没有标题就取 stable_id 末段。cards 与 ui 共用。
+---@param book table
+---@return string
+function Stats.bookTitle(book)
+    if type(book.title) == "string" and book.title ~= "" then
+        return book.title
+    end
+    local id = tostring(book.stable_id or "")
+    return id:match("([^/]+)$") or id
+end
+
+--- 按 Stats.PERIODS 把逐小时秒数归并成各时段用量。
+---@param hours table<integer, number>|nil
+---@return table[] points { label: string, value: number }[]（与 PERIODS 同序）
+---@return number total
+function Stats.periodPoints(hours)
+    local out, total = {}, 0
+    for _idx, span in ipairs(Stats.PERIODS) do
+        local sec = 0
+        if type(hours) == "table" then
+            if span[1] <= span[2] then
+                for h = span[1], span[2] do sec = sec + (hours[h] or 0) end
+            else
+                for h = span[1], 23 do sec = sec + (hours[h] or 0) end
+                for h = 0, span[2] do sec = sec + (hours[h] or 0) end
+            end
+        end
+        total = total + sec
+        out[#out + 1] = { label = span[3], value = sec }
+    end
+    return out, total
+end
 
 --- 一年至少这么多秒才生成回顾（约 10 分钟）。
 Stats.MIN_YEAR_SECONDS = 10 * 60
@@ -29,11 +73,9 @@ function Stats.yearBounds(year)
     return start_ts, end_ts
 end
 
----@param preferred_id string|nil
 ---@return string|string[]
-function Stats.scope(preferred_id)
-    local id = preferred_id or require("source.registry").activeId()
-    return Catalog.libraryScope(id)
+function Stats.scope()
+    return Catalog.libraryScope(require("source.registry").activeId())
 end
 
 --- 有阅读记录的年份（升序），只含达到门槛的。

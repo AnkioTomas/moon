@@ -32,17 +32,9 @@ local Catalog = require("book.catalog")
 local Paths = require("utils.paths")
 local spread = require("utils.spread")
 local Cards = require("features.rewind.cards")
+local Stats = require("features.rewind.stats")
 local _ = require("gettext")
 local T = require("ffi/util").template
-
-local PERIOD_LABELS = {
-    { 5, 8, _("清晨") },
-    { 9, 11, _("上午") },
-    { 12, 13, _("午间") },
-    { 14, 17, _("下午") },
-    { 18, 21, _("晚上") },
-    { 22, 4, _("深夜") },
-}
 
 local WEEKDAY_NAMES = {
     [0] = _("周日"), [1] = _("周一"), [2] = _("周二"), [3] = _("周三"),
@@ -79,9 +71,12 @@ local PALETTES = {
         color = { bg = 0x102420, ink = 0xF5FBF8, sub = 0x9BB8B0, accent = 0x5ED3A6, card = 0x1A3630, track = 0x284C44 },
         gray  = { bg = 0x1A,     ink = 0xFF,     sub = 0xBB,     accent = 0xFF,     card = 0x2C,     track = 0x48 },
     },
+    -- ticket：票根卡（暖纸底）内部的文字颜色，与外层画布的 ink/sub/accent 不同色域。
     summary = {
-        color = { bg = 0x111318, ink = 0xFFFFFF, sub = 0x9AA1B0, accent = 0xF5B942, card = 0xFAF7F0, track = 0x262B36 },
-        gray  = { bg = 0x18,     ink = 0xFF,     sub = 0xBB,     accent = 0xFF,     card = 0xFF,     track = 0x44 },
+        color = { bg = 0x111318, ink = 0xFFFFFF, sub = 0x9AA1B0, accent = 0xF5B942, card = 0xFAF7F0, track = 0x262B36,
+            ticket = { ink = 0x1A1816, sub = 0x6E675F, acc = 0xC84B31, rule = 0xDDD4C6 } },
+        gray  = { bg = 0x18,     ink = 0xFF,     sub = 0xBB,     accent = 0xFF,     card = 0xFF,     track = 0x44,
+            ticket = { ink = 0x00, sub = 0x55, acc = 0x00, rule = 0xBB } },
     },
 }
 
@@ -103,16 +98,6 @@ local function paletteFor(id)
     return Theme.colorful() and entry.color or entry.gray
 end
 
----@param book table
----@return string
-local function bookTitle(book)
-    if type(book.title) == "string" and book.title ~= "" then
-        return book.title
-    end
-    local id = tostring(book.stable_id or "")
-    return id:match("([^/]+)$") or id
-end
-
 ---@param size number 物理像素
 ---@return table
 local function moonLogo(size)
@@ -123,27 +108,6 @@ local function moonLogo(size)
         style = {},
         alpha = true,
     }
-end
-
----@param hours table<integer, number>|nil
----@return table[]
----@return number total
-local function periodPoints(hours)
-    local out, total = {}, 0
-    for _idx, span in ipairs(PERIOD_LABELS) do
-        local sec = 0
-        if type(hours) == "table" then
-            if span[1] <= span[2] then
-                for h = span[1], span[2] do sec = sec + (hours[h] or 0) end
-            else
-                for h = span[1], 23 do sec = sec + (hours[h] or 0) end
-                for h = 0, span[2] do sec = sec + (hours[h] or 0) end
-            end
-        end
-        total = total + sec
-        out[#out + 1] = { label = span[3], value = sec }
-    end
-    return out, total
 end
 
 --- 顶部 Stories 分段进度条。
@@ -298,6 +262,24 @@ local function hBar(width, ratio, pal)
     }
 end
 
+---@param bb table
+---@param x number
+---@param y number
+---@param w number
+---@param h number
+---@param col any
+---@param rad number|nil
+local function fillRect(bb, x, y, w, h, col, rad)
+    rad = rad or 0
+    if Blitbuffer.isColor8(col) then
+        if rad > 0 then bb:paintRoundedRect(x, y, w, h, col, rad)
+        else bb:paintRect(x, y, w, h, col) end
+    else
+        if rad > 0 then bb:paintRoundedRectRGB32(x, y, w, h, col, rad)
+        else bb:paintRectRGB32(x, y, w, h, col) end
+    end
+end
+
 --- 全年 53 周 × 7 天阅读热力图（自绘格子，零 365 控件开销）。
 ---@param daily table[]|nil
 ---@param year integer
@@ -353,37 +335,10 @@ local function yearHeatmap(daily, year, width)
     function HM:paintTo(bb, x, y)
         local rad = cell >= 6 and 2 or 0
         for _i, pt in ipairs(cells) do
-            local cx = x + pt[1] * (cell + gap)
-            local cy = y + pt[2] * (cell + gap)
-            local col = colors[pt[3]]
-            if Blitbuffer.isColor8(col) then
-                if rad > 0 then bb:paintRoundedRect(cx, cy, cell, cell, col, rad)
-                else bb:paintRect(cx, cy, cell, cell, col) end
-            else
-                if rad > 0 then bb:paintRoundedRectRGB32(cx, cy, cell, cell, col, rad)
-                else bb:paintRectRGB32(cx, cy, cell, cell, col) end
-            end
+            fillRect(bb, x + pt[1] * (cell + gap), y + pt[2] * (cell + gap), cell, cell, colors[pt[3]], rad)
         end
     end
     return HM:new{}
-end
-
----@param bb table
----@param x number
----@param y number
----@param w number
----@param h number
----@param col any
----@param rad number|nil
-local function fillRect(bb, x, y, w, h, col, rad)
-    rad = rad or 0
-    if Blitbuffer.isColor8(col) then
-        if rad > 0 then bb:paintRoundedRect(x, y, w, h, col, rad)
-        else bb:paintRect(x, y, w, h, col) end
-    else
-        if rad > 0 then bb:paintRoundedRectRGB32(x, y, w, h, col, rad)
-        else bb:paintRectRGB32(x, y, w, h, col) end
-    end
 end
 
 ---@param bb table
@@ -606,7 +561,7 @@ local function storyMoments(self, d, cw, pal)
         cards_added = cards_added + 1
         rows[#rows + 1] = momentCard(
             T(_("序章 · %1"), d.first_moment.ymd),
-            T(_("《%1》"), bookTitle(d.first_moment.book)),
+            T(_("《%1》"), Stats.bookTitle(d.first_moment.book)),
             _("这一年翻开的第一本书"),
             d.first_moment.book
         )
@@ -616,14 +571,14 @@ local function storyMoments(self, d, cw, pal)
         cards_added = cards_added + 1
         rows[#rows + 1] = momentCard(
             T(_("深夜 · %1  %2"), d.latest_night.ymd, d.latest_night.time_text),
-            T(_("《%1》"), bookTitle(d.latest_night.book)),
+            T(_("《%1》"), Stats.bookTitle(d.latest_night.book)),
             _("这一年最晚还在翻书的时刻"),
             d.latest_night.book
         )
     end
     if d.best_day and (d.best_day_seconds or 0) > 0 then
         if cards_added > 0 then rows[#rows + 1] = VerticalSpan:new{ width = Theme.px(12) } end
-        local btitle = d.best_day_book and T(_("《%1》"), bookTitle(d.best_day_book)) or (d.best_day_text or "—")
+        local btitle = d.best_day_book and T(_("《%1》"), Stats.bookTitle(d.best_day_book)) or (d.best_day_text or "—")
         local sub = d.best_day_book
             and T(_("这一天一共沉浸了 %1"), d.best_day_text or "—")
             or _("全年读得最忘我的一天")
@@ -656,7 +611,7 @@ local function storyBooks(self, d, cw, pal)
             or T(_("一共读了 %1"), Catalog.formatDuration(top.seconds or 0))
         rows[#rows + 1] = Book.cover(nil, nil, top, cov_w, cov_h, { badge = false, show_parent = self })
         rows[#rows + 1] = VerticalSpan:new{ width = Theme.px(14) }
-        rows[#rows + 1] = Text.box("hero", bookTitle(top), cw, {
+        rows[#rows + 1] = Text.box("hero", Stats.bookTitle(top), cw, {
             align = "center", color = pal.ink, transparent = true,
             face = Text.face("hero", 30), max_lines = 2,
         })
@@ -694,7 +649,7 @@ local function storyBooks(self, d, cw, pal)
                 align = "center",
                 Book.cover(nil, nil, b, scw, sch, { badge = false, show_parent = self }),
                 VerticalSpan:new{ width = Theme.px(4) },
-                Text.line("caption", bookTitle(b), { width = col_w, color = pal.ink }),
+                Text.line("caption", Stats.bookTitle(b), { width = col_w, color = pal.ink }),
                 Text.line("caption", Catalog.formatDuration(b.seconds or 0), { width = col_w, color = pal.sub }),
             }
         end
@@ -740,8 +695,8 @@ local function storyFinished(self, d, cw, pal)
         local d1 = os.date("%m-%d", tonumber(f1.last_time) or 0)
         local dn = os.date("%m-%d", tonumber(fn.last_time) or 0)
         local note = #finished > 1
-            and T(_("首本 %1《%2》 · 末本 %3《%4》"), d1, bookTitle(f1), dn, bookTitle(fn))
-            or T(_("完成于 %1 ·《%2》"), d1, bookTitle(f1))
+            and T(_("首本 %1《%2》 · 末本 %3《%4》"), d1, Stats.bookTitle(f1), dn, Stats.bookTitle(fn))
+            or T(_("完成于 %1 ·《%2》"), d1, Stats.bookTitle(f1))
         rows[#rows + 1] = VerticalSpan:new{ width = Theme.px(16) }
         rows[#rows + 1] = Text.line("caption", note, { width = cw, color = pal.sub })
     end
@@ -793,7 +748,7 @@ end
 
 --- Story 5：阅读节律（星夜靛蓝 + 6 时段柱状图 + 3 项习惯指标）。
 local function storyRhythm(_self, d, card, cw, pal)
-    local pts, total = periodPoints(d.hours)
+    local pts, total = Stats.periodPoints(d.hours)
     local peak_val = 0
     for _i, p in ipairs(pts) do
         if p.value > peak_val then peak_val = p.value end
@@ -883,10 +838,7 @@ end
 --- Story 7：年度纪念票根（曜石暗底 + 暖纸典藏票根：Logo + 年度关键词 + 解释 + 封面条）。
 ---@param for_export boolean|nil 为真时隐藏底部操作按钮
 local function storySummary(self, d, card, cw, pal, for_export)
-    local ink = Theme.colorful() and 0x1A1816 or 0x00
-    local sub = Theme.colorful() and 0x6E675F or 0x55
-    local acc = Theme.colorful() and 0xC84B31 or 0x00
-    local rule_c = Theme.colorful() and 0xDDD4C6 or 0xBB
+    local ink, sub, acc, rule_c = pal.ticket.ink, pal.ticket.sub, pal.ticket.acc, pal.ticket.rule
     local pad = Theme.px(20)
     local pw = math.max(1, cw - pad * 2)
     local half = math.floor(pw * 0.65)
@@ -1049,7 +1001,7 @@ end
 function RewindUI:init()
     Modal.init(self)
     if type(self.payload) ~= "table" then
-        self.payload = Cards.load(nil, self.year)
+        self.payload = Cards.load(self.year)
     end
     self.year = self.payload.year
     self.index = 1
@@ -1251,6 +1203,7 @@ function RewindUI:exportShareImage(out_path)
         },
     }
 
+    ---@type BlitBuffer
     local bb = Blitbuffer.new(w, h, Theme.colorful() and Blitbuffer.TYPE_BBRGB32 or Blitbuffer.TYPE_BB8)
     poster:paintTo(bb, 0, 0)
     local ok, err = pcall(bb.writePNG, bb, path)
@@ -1302,7 +1255,7 @@ function RewindUI:pickYear()
             text = T(_("%1 年"), y),
             checked = y == self.year,
             callback = function()
-                self.payload = Cards.load(nil, y)
+                self.payload = Cards.load(y)
                 self.year = self.payload.year
                 self.index = 1
                 self.ai_kw = nil

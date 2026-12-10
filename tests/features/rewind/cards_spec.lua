@@ -25,6 +25,10 @@ end
 
 local year_data
 package.preload["features.rewind.stats"] = function()
+    local periods = {
+        { 5, 8, "清晨" }, { 9, 11, "上午" }, { 12, 13, "午间" },
+        { 14, 17, "下午" }, { 18, 21, "晚上" }, { 22, 4, "深夜" },
+    }
     return {
         MIN_YEAR_SECONDS = 600,
         scope = function() return "local" end,
@@ -34,6 +38,28 @@ package.preload["features.rewind.stats"] = function()
             if year_data then return year_data end
             return nil, 600
         end,
+        bookTitle = function(book)
+            if type(book.title) == "string" and book.title ~= "" then return book.title end
+            local id = tostring(book.stable_id or "")
+            return id:match("([^/]+)$") or id
+        end,
+        periodPoints = function(hours)
+            local out, total = {}, 0
+            for _idx, span in ipairs(periods) do
+                local sec = 0
+                if type(hours) == "table" then
+                    if span[1] <= span[2] then
+                        for h = span[1], span[2] do sec = sec + (hours[h] or 0) end
+                    else
+                        for h = span[1], 23 do sec = sec + (hours[h] or 0) end
+                        for h = 0, span[2] do sec = sec + (hours[h] or 0) end
+                    end
+                end
+                total = total + sec
+                out[#out + 1] = { label = span[3], value = sec }
+            end
+            return out, total
+        end,
     }
 end
 
@@ -42,7 +68,7 @@ local Cards = require("features.rewind.cards")
 
 do -- 空数据
     year_data = nil
-    local payload = Cards.load(nil, 2024)
+    local payload = Cards.load(2024)
     Assert.eq(#payload.cards, 0)
     Assert.eq(payload.need_seconds, 600)
 end

@@ -73,7 +73,7 @@ end
 function Rewind.open(year)
     local Cards = require("features.rewind.cards")
     local UI = require("features.rewind.ui")
-    UI.open(Cards.load(nil, year))
+    UI.open(Cards.load(year))
 end
 
 --- 静默异步请求 AI 关键词（不弹任务窗，返回可取消句柄）；cb({ word, note }|nil, err)。
