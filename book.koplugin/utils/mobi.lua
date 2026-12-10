@@ -35,7 +35,11 @@ function Mobi.encrypted(path)
 end
 
 local function u16(s, o) local a, b = s:byte(o + 1, o + 2); return a * 256 + b end
-local function u32(s, o) local a, b, c, d = s:byte(o + 1, o + 4); return ((a * 256 + b) * 256 + c) * 256 + d end
+local function u32(s, o)
+    local a, b, c, d = s:byte(o + 1, o + 4)
+    if not d then error("truncated u32", 0) end
+    return ((a * 256 + b) * 256 + c) * 256 + d
+end
 
 --- EXTH 201（封面在图片记录里的偏移）指向的那条记录。
 --- crengine 自己也读 MOBI 封面，但只认 JFIF（FF D8 FF E0）的 JPEG：EXIF / 量化表开头（FF D8 FF E1 / DB）
