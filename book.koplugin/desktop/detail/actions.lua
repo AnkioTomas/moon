@@ -234,29 +234,24 @@ function Detail:toggleRead()
     self:reload()
 end
 
---- 置顶 / 取消置顶：书源能同步平台就先同步（失败不落地），本地随后生效。
+--- 置顶 / 取消置顶：本地先落地（本地优先）；书源能同步平台就当场同步，平台失败回滚。
 function Detail:toggleTop()
     local book = self.book
     local is_top = tonumber(book.top) == 1
-    local function apply()
-        if not require("book.books_db").setTop(book.source_id, book.stable_id, not is_top) then
-            Toast:new{ text = _("更新置顶失败"), timeout = 2 }:show()
-            return
-        end
-        self:reload()
+    if not require("book.books_db").setTop(book.source_id, book.stable_id, not is_top) then
+        Toast:new{ text = _("更新置顶失败"), timeout = 2 }:show()
+        return
     end
+    self:reload()
     local source = bookOwnerSource(book, self.source)
     if source and source:configured() and require("ui/network/manager"):isConnected() then
         source:shelfTopAsync(book, not is_top, function(ok, err)
-            if not ok then
-                Toast:new{ text = err or _("置顶失败"), timeout = 2 }:show()
-                return
-            end
-            apply()
+            if ok then return end
+            require("book.books_db").setTop(book.source_id, book.stable_id, is_top)
+            Toast:new{ text = err or _("置顶失败"), timeout = 2 }:show()
+            self:reload()
         end)
-        return
     end
-    apply()
 end
 
 --- 删除本书：先选软删除（清正文、进度划线可恢复）还是彻底删除。
