@@ -1366,7 +1366,8 @@ function Webdav.openWebdavAsync(self, stable_id, cb)
     return { cancel = function()
         cancelled = true
         if job and job.cancel then job:cancel() end
-        os.remove(part)
+        -- 不删 .part：子进程可能在 cancel 之后才落完改名，先删会留孤儿；
+        -- 残留的 .part 无害，下次下载同一本书时覆盖。
     end }
 end
 
