@@ -29,6 +29,7 @@ notes 表只存原书坐标：远端同步只认原书。衍生版和原书结�
 local JSON = require("json")
 local NoteDB = require("book.note_db")
 local Normalize = require("book.note.normalize")
+local _ = require("gettext")
 
 local DerivedNote = {}
 
@@ -359,6 +360,34 @@ end
 function DerivedNote.last(origin)
     local file = require("docsettings"):open(origin):readSetting(LAST_KEY)
     if file and require("libs/libkoreader-lfs").attributes(file, "mode") == "file" then return file end
+end
+
+--- 衍生版 / 切回原书的公共切书骨架：确认目标存在 → 开新 sidecar → feature 写自己的定位键
+--- （prepare）→ 落盘 → 记「上次读的版本」→ 切文档。排版设置的搬移、touch 登记等语义差异留在各 feature 的 prepare 里。
+---@param ui table ReaderUI
+---@param target string
+---@param prepare fun(ui: table, settings: table)
+---@param touch { identity: BookIdentity, opts: table }|nil 给了就原地登记身份（不记衍生身份）；touch 失败提示且不切文档
+function DerivedNote.switchTo(ui, target, prepare, touch)
+    local Toast = require("ui.themes.widgets.toast")
+    if require("libs/libkoreader-lfs").attributes(target, "mode") ~= "file" then
+        Toast:new{ text = _("文件不存在") }:show()
+        return
+    end
+    local settings = require("docsettings"):open(target)
+    prepare(ui, settings)
+    settings:flush()
+    if touch then
+        local ok, err = require("book.store").touch(target, touch.identity, touch.opts)
+        if not ok then
+            Toast:new{ text = err }:show()
+            return
+        end
+    else
+        local origin = DerivedNote.originOf(ui.document.file) or ui.document.file
+        DerivedNote.remember(ui, origin, target ~= origin and target or nil)
+    end
+    ui:switchDocument(target)
 end
 
 return DerivedNote

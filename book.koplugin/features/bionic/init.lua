@@ -179,22 +179,14 @@ end
 ---@param ui table ReaderUI
 ---@param target string
 ---@param fraction number 全书进度 0..1
----@param origin string
-local function switchTo(ui, target, fraction, origin)
-    local Toast = require("ui.themes.widgets.toast")
-    if require("libs/libkoreader-lfs").attributes(target, "mode") ~= "file" then
-        Toast:new{ text = _("文件不存在") }:show()
-        return
-    end
-    local settings = require("docsettings"):open(target)
-    local Prefs = require("reader.prefs")
-    local prefs = Prefs.capture(ui)
-    if prefs then Prefs.write(settings, prefs) end
-    settings:delSetting("last_xpointer")
-    settings:saveSetting("last_percent", fraction)
-    settings:flush()
-    DerivedNote.remember(ui, origin, target ~= origin and target or nil)
-    ui:switchDocument(target)
+local function switchTo(ui, target, fraction)
+    DerivedNote.switchTo(ui, target, function(ui, settings)
+        local Prefs = require("reader.prefs")
+        local prefs = Prefs.capture(ui)
+        if prefs then Prefs.write(settings, prefs) end
+        settings:delSetting("last_xpointer")
+        settings:saveSetting("last_percent", fraction)
+    end)
 end
 
 ---@param identity BookIdentity
@@ -247,7 +239,7 @@ local function start(ui, identity)
                 text = _("仿生版已生成，现在打开？"),
                 ok_text = _("打开"),
                 ok_callback = function()
-                    switchTo(reader, result.file, require("reader.session").current().fraction, origin)
+                    switchTo(reader, result.file, require("reader.session").current().fraction)
                 end,
             }:show()
         end,
@@ -272,19 +264,13 @@ local function toggleChapter(ui, identity)
             return
         end
         if target == ui.document.file then return end
-        local settings = require("docsettings"):open(target)
-        local Prefs = require("reader.prefs")
-        local prefs = Prefs.capture(ui)
-        if prefs then Prefs.write(settings, prefs) end
-        settings:delSetting("last_xpointer")
-        settings:saveSetting("last_percent", ui.rolling:getLastPercent())
-        settings:flush()
-        local ok, err = require("book.store").touch(target, identity, { chapter_idx = idx })
-        if not ok then
-            Toast:new{ text = err }:show()
-            return
-        end
-        ui:switchDocument(target)
+        DerivedNote.switchTo(ui, target, function(ui, settings)
+            local Prefs = require("reader.prefs")
+            local prefs = Prefs.capture(ui)
+            if prefs then Prefs.write(settings, prefs) end
+            settings:delSetting("last_xpointer")
+            settings:saveSetting("last_percent", ui.rolling:getLastPercent())
+        end, { identity = identity, opts = { chapter_idx = idx } })
     end
     if Bionic.chapterOn(identity) then return flip() end
     require("ui.themes.widgets.confirm"):new{
@@ -302,7 +288,7 @@ function Bionic.show(ui)
     if identity.source.type == "chapter" then return toggleChapter(ui, identity) end
     local meta = readMeta(workDir(identity))
     if meta and ui.document.file == meta.file then
-        switchTo(ui, meta.origin, fraction, meta.origin)
+        switchTo(ui, meta.origin, fraction)
         return
     end
     local running = require("workers.tasks").get(taskKey(identity))
@@ -325,7 +311,7 @@ function Bionic.show(ui)
     end
     if not has then return generate() end
     require("ui.themes.widgets.sheet"):new{ title = _("仿生阅读"), items = {
-        { text = _("打开仿生版"), callback = function() switchTo(ui, meta.file, fraction, meta.origin) end },
+        { text = _("打开仿生版"), callback = function() switchTo(ui, meta.file, fraction) end },
         { text = _("重新生成"), callback = generate },
     } }:show()
 end

@@ -578,29 +578,13 @@ end
 ---@param xpointer string
 ---@param touch_opts table|nil 章节：{ chapter_idx }
 local function switchTo(ui, identity, target, xpointer, touch_opts)
-    local Toast = require("ui.themes.widgets.toast")
-    if require("libs/libkoreader-lfs").attributes(target, "mode") ~= "file" then
-        Toast:new{ text = _("文件不存在") }:show()
-        return
-    end
-    local Prefs = require("reader.prefs")
-    local settings = require("docsettings"):open(target)
-    local prefs = Prefs.capture(ui)
-    if prefs then Prefs.write(settings, prefs) end
-    settings:saveSetting("last_xpointer", xpointer)
-    settings:saveSetting("cre_dom_version", ui.doc_settings:readSetting("cre_dom_version"))
-    settings:flush()
-    if touch_opts then
-        local ok, err = require("book.store").touch(target, identity, touch_opts)
-        if not ok then
-            Toast:new{ text = err }:show()
-            return
-        end
-    else
-        local origin = DerivedNote.originOf(ui.document.file) or ui.document.file
-        DerivedNote.remember(ui, origin, target ~= origin and target or nil)
-    end
-    ui:switchDocument(target)
+    DerivedNote.switchTo(ui, target, function(ui, settings)
+        local Prefs = require("reader.prefs")
+        local prefs = Prefs.capture(ui)
+        if prefs then Prefs.write(settings, prefs) end
+        settings:saveSetting("last_xpointer", xpointer)
+        settings:saveSetting("cre_dom_version", ui.doc_settings:readSetting("cre_dom_version"))
+    end, touch_opts and { identity = identity, opts = touch_opts })
 end
 
 --- 双语版里的位置落在译文上时退到所在段落：译文元素原书里没有。
