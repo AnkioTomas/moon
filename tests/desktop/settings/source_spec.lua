@@ -254,4 +254,52 @@ Assert.is_true(found)
 enabled[#enabled] = nil
 enabled_map["ext.demo"] = nil
 
+-- 账号二级页「清理本源全部缓存」（#210）：本地书之外的源有，本地书没有。
+local account_rows = src:configSections{ desktop = desktop, plugin = nil }[1].rows
+local wechat_row, local_row
+for _idx, row_fn in ipairs(account_rows) do
+    local opts = row_fn(300)
+    if opts.title == "微信读书" then wechat_row = opts
+    elseif opts.title == "本地书籍" then local_row = opts end
+end
+Assert.not_nil(wechat_row)
+wechat_row.callback()
+local cache_sec
+for _idx, sec in ipairs(desktop.settings_overlay.spec.sections()) do
+    if sec.title == "缓存" then cache_sec = sec end
+end
+Assert.not_nil(cache_sec, "非本地源的二级页有缓存分节")
+Assert.len(cache_sec.rows, 1)
+local cache_opts = cache_sec.rows[1](300)
+Assert.eq(cache_opts.title, "清理本源全部缓存")
+if local_row then
+    local_row.callback()
+    for _idx, sec in ipairs(desktop.settings_overlay.spec.sections()) do
+        Assert.is_true(sec.title ~= "缓存", "本地书就是文件本身，不附缓存分节")
+    end
+end
+
+-- 清理流程：逐本走 Store、toast、通知书库刷新。
+local cleared, events = {}, {}
+desktop.onEvent = function(_self, ev) events[#events + 1] = ev end
+local old_db, old_store = package.loaded["book.books_db"], package.loaded["book.store"]
+package.loaded["book.books_db"] = {
+    stableIdsBySource = function(source_id)
+        Assert.eq(source_id, "wechat")
+        return { "w1", "w2" }
+    end,
+}
+package.loaded["book.store"] = {
+    clearCache = function(source_id, stable_id)
+        cleared[#cleared + 1] = source_id .. ":" .. stable_id
+    end,
+}
+cache_opts.callback()
+Assert.eq(Themed.last("confirm").text, "清理《微信读书》的全部缓存？书籍信息、进度与划线保留。")
+Themed.last("confirm").ok_callback()
+Assert.eq(table.concat(cleared, ","), "wechat:w1,wechat:w2")
+Assert.eq(Themed.last("toast").text, "已清理本源缓存")
+Assert.eq(events[1], "shelf_changed")
+package.loaded["book.books_db"], package.loaded["book.store"] = old_db, old_store
+
 return true

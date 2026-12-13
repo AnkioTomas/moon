@@ -179,17 +179,59 @@ local function configurable(mod)
     return mod ~= nil and (type(mod.rows) == "function" or type(mod.open) == "function")
 end
 
---- 源自己的设置。有 sections 用它的分组，否则一整节，标题是源名。
----@param mod table|nil
----@param plugin table|nil
----@param title string
----@return table[]
-local function accountSections(mod, plugin, title)
-    if mod and type(mod.sections) == "function" then return mod.sections(plugin) end
-    if mod and type(mod.rows) == "function" then
-        return { { title = title, rows = mod.rows(plugin) } }
+--- 清空一个源的全部缓存：逐本走 Store（保留 .sdr 边车与书籍信息；进度与划线在各自的库，不受影响），
+--- 已下载的内容需要时可重新下载。清完通知书库刷新「已下载」状态。
+---@param source_id string
+---@param desktop table|nil
+function Source.clearSourceCache(source_id, desktop)
+    local BookDB = require("book.books_db")
+    local Store = require("book.store")
+    for _idx, stable_id in ipairs(BookDB.stableIdsBySource(source_id)) do
+        Store.clearCache(source_id, stable_id)
     end
-    return {}
+    Toast:new{ text = _("已清理本源缓存"), timeout = 2 }:show()
+    if desktop then desktop:onEvent("shelf_changed") end
+end
+
+--- 源二级页的「清理本源全部缓存」行（#210）：确认后代清本源缓存。
+---@param ctx table
+---@return fun(iw: number): table
+local function sourceCacheRow(ctx)
+    return function(iw)
+        return Row.widget({
+            width = iw, icon = "cleaning_services", title = _("清理本源全部缓存"),
+            subtitle = _("书籍信息、进度与划线保留，已下载的内容需要时可重新下载"),
+            callback = function()
+                require("ui.themes.widgets.confirm"):new{
+                    text = T(_("清理《%1》的全部缓存？书籍信息、进度与划线保留。"), ctx.title),
+                    ok_text = _("清理"),
+                    ok_callback = function()
+                        Source.clearSourceCache(ctx.source_id, ctx.desktop)
+                    end,
+                }:show()
+            end,
+        })
+    end
+end
+
+--- 源自己的设置。有 sections 用它的分组，否则一整节，标题是源名。
+--- 本地书之外的源末尾追加「缓存」一节：清理本源全部缓存（#210）；本地书就是文件本身，没有内容缓存。
+---@param mod table|nil
+---@param ctx { plugin: table|nil, title: string, source_id: string|nil, desktop: table|nil }
+---@return table[]
+local function accountSections(mod, ctx)
+    local sections
+    if mod and type(mod.sections) == "function" then
+        sections = mod.sections(ctx.plugin)
+    elseif mod and type(mod.rows) == "function" then
+        sections = { { title = ctx.title, rows = mod.rows(ctx.plugin) } }
+    else
+        sections = {}
+    end
+    if ctx.source_id and ctx.source_id ~= "local" then
+        sections[#sections + 1] = { title = _("缓存"), rows = { sourceCacheRow(ctx) } }
+    end
+    return sections
 end
 
 --- 账号页上的一行：点开二级页面（模块有 rows），只有 open 的直接调 open。
@@ -217,7 +259,9 @@ local function entryRow(desktop, plugin, mod, title, icon, source_id)
                     docs = docs,
                     source_id = source_id,
                     sections = function()
-                        return accountSections(mod, plugin, title)
+                        return accountSections(mod, {
+                            plugin = plugin, title = title, source_id = source_id, desktop = desktop,
+                        })
                     end,
                 })
             end,
@@ -302,7 +346,9 @@ function Source.openAccount(desktop, source_id)
         docs = require("utils.docs").source(source_id),
         source_id = source_id,
         sections = function()
-            return accountSections(mod, desktop.plugin, title)
+            return accountSections(mod, {
+                plugin = desktop.plugin, title = title, source_id = source_id, desktop = desktop,
+            })
         end,
     })
 end
