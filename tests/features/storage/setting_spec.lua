@@ -190,7 +190,9 @@ Assert.eq(dump_row.status, "没有这类文件")
 Assert.is_nil(dump_row.callback)
 
 -- 9. 自动清理开关行：跟诊断行同组，默认开；点一下写回 false 并刷新设置叠层。
-local toggle_cfg, saved_toggle = {}, nil
+local toggle_cfg = {}
+---@type table<string, any>|nil
+local saved_toggle
 package.loaded["utils.settings"] = {
     get = function(owner)
         Assert.eq(owner, "features.storage")

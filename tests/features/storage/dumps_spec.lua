@@ -161,9 +161,9 @@ do
     local attr_calls = 0
     os.remove = function() return nil, "eperm" end
     -- verify 用第一次真实 attributes；remove 后再查时假装文件已「看不见」
-    lfs.symlinkattributes = function(path)
+    lfs.symlinkattributes = function(path, name)
         attr_calls = attr_calls + 1
-        if attr_calls == 1 then return real_attrs(path) end
+        if attr_calls == 1 then return real_attrs(path, name) end
         return nil
     end
     local ok, err = Dumps.remove(item)

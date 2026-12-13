@@ -217,6 +217,7 @@ function Sheet:toggleLike(item, text)
     item.liked = not liked
     item.likes = math.max(0, (item.likes or 0) + (liked and -1 or 1))
     if text and text.setText then text:setText(tostring(item.likes)) end
+    ---@type table|nil 提供 reviewLikeAsync 的源（ParagraphReviewSource）才有点赞同步
     local source = self.identity and self.identity.source
     if not (source and type(source.reviewLikeAsync) == "function") then return end
     local id = type(item.id) == "string" and item.id or nil

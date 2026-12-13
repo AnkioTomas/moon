@@ -44,10 +44,10 @@ Assert.eq(#lists, 0, "关着不列 sdr")
 
 book_settings = true
 lists = {}
-result = nil
 -- syncSdr 会按源列目录；空目录也算走过 SDR。
-Run.reading({}, dav, "/root", function() end, function(ok, err) result = { ok = ok, err = err } end)
-Assert.is_true(result.ok, result.err)
+local result2
+Run.reading({}, dav, "/root", function() end, function(ok, err) result2 = { ok = ok, err = err } end)
+Assert.is_true(result2.ok, result2.err)
 local saw_sdr = false
 for _idx, path in ipairs(lists) do
     if path:find("/sdr", 1, true) then saw_sdr = true end

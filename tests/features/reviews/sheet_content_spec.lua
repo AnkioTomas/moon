@@ -115,7 +115,7 @@ do -- 有回复数才出现入口；点开把评论 id 交给回复页。回复�
         theme = theme, inner_w = 500, body_h = 200, cards = {},
         identity = { source = source },
         items = { { id = "c1", author = "甲", content = "hello", likes = 1, time = 1, replies = 3,
-            reply_to = "乙" } },
+            reply_to = "乙", liked = false } },
     }, { __index = Sheet })
     local reply_card = reply_sheet:card(1)
     local taps = Kit.taps(reply_card)

@@ -20,6 +20,20 @@ local logger = require("utils.log")
 
 local RETRY = 60
 
+--- 段评 / 想法条目（平台返回的形态，由源映射）。liked 是本地点赞标记，不落盘。
+---@class ParagraphReview
+---@field id string|nil 评论 id（点赞 / 回复要用）
+---@field author string|nil
+---@field content string|nil
+---@field time integer|string|nil
+---@field likes number|nil
+---@field liked boolean|nil
+---@field grade number|nil
+---@field reply_to string|nil
+---@field replies number|nil 回复条数
+---@field images string[]|nil
+---@field inline_images table|nil
+
 --- 提供段评的源（书源实现）。
 ---@class ParagraphReviewSource : BookSource
 ---@field id string
