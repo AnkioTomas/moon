@@ -85,6 +85,7 @@ package.preload["source.registry"] = function()
     }
 end
 local set_read, db_row, upserted, hidden_set, membership_set
+local top_sets, top_ok = {}, true
 local upsert_ok = true
 local downloaded = {} -- stable_id → true
 package.preload["book.books_db"] = function()
@@ -96,6 +97,10 @@ package.preload["book.books_db"] = function()
             return true
         end,
         isDownloaded = function(_source_id, stable_id) return downloaded[stable_id] == true end,
+        setTop = function(source_id, stable_id, value)
+            top_sets[#top_sets + 1] = { source_id, stable_id, value }
+            return top_ok
+        end,
         setRead = function(source_id, stable_id, value)
             set_read = { source_id, stable_id, value }
             return true
@@ -146,7 +151,7 @@ local chapter_src = {
 local unread = { source_id = "local", stable_id = "b1", title = "书一", read_state = 0, percent = 12 }
 downloaded.b1 = true
 local tools, primary = Detail.actionPlan(unread, local_src)
-Assert.eq(ids(tools), "edit,scrape,read,delete", "本地原书已有文件：无下载")
+Assert.eq(ids(tools), "edit,scrape,top,read,delete", "本地原书已有文件：无下载")
 Assert.eq(primary.id, "open")
 Assert.eq(primary.text, "继续阅读")
 unread.percent = 0
@@ -155,24 +160,24 @@ Assert.eq(primary.text, "开始阅读")
 
 local read_book = { source_id = "wechat", stable_id = "w1", title = "微信书", read_state = 1, percent = 100 }
 tools, primary = Detail.actionPlan(read_book, chapter_src)
-Assert.eq(ids(tools), "download,unread,delete")
+Assert.eq(ids(tools), "download,top,unread,delete")
 Assert.eq(primary.text, "开始阅读")
 read_book.cached = true
 tools = Detail.actionPlan(read_book, chapter_src)
-Assert.eq(ids(tools), "download,clear_cache,unread,delete", "章节源已缓存仍可继续缓存后面的章")
+Assert.eq(ids(tools), "download,clear_cache,top,unread,delete", "章节源已缓存仍可继续缓存后面的章")
 
 -- 整本书源：没登记文件给下载（WebDAV / moon 未下载），离线副本在 cache 内给清理，已在本地书库目录两者都没有
 local online_book_src = setmetatable({ id = "moon", type = "book" }, SourceDefaults)
 local moon_book = { source_id = "moon", stable_id = "m1", read_state = 0 }
 tools = Detail.actionPlan(moon_book, online_book_src)
-Assert.eq(ids(tools), "download_book,read,delete")
+Assert.eq(ids(tools), "download_book,top,read,delete")
 moon_book.cached = true
 tools = Detail.actionPlan(moon_book, online_book_src)
-Assert.eq(ids(tools), "clear_cache,read,delete")
+Assert.eq(ids(tools), "clear_cache,top,read,delete")
 local dav_book = { source_id = "local", stable_id = "webdav://a.epub", read_state = 0 }
-Assert.eq(ids(Detail.actionPlan(dav_book, local_src)), "edit,scrape,download_book,read,delete")
+Assert.eq(ids(Detail.actionPlan(dav_book, local_src)), "edit,scrape,download_book,top,read,delete")
 downloaded["webdav://a.epub"] = true
-Assert.eq(ids(Detail.actionPlan(dav_book, local_src)), "edit,scrape,read,delete", "已下载到本地书库目录")
+Assert.eq(ids(Detail.actionPlan(dav_book, local_src)), "edit,scrape,top,read,delete", "已下载到本地书库目录")
 
 --- 模拟桌面：记录 updateView / onEvent。
 local function newDesktop()
@@ -219,8 +224,8 @@ local menu = Themed.last("list")
 Assert.is_true(menu.centered, "贴按钮的窄下拉，不是全屏列表")
 local menu_texts = {}
 for i, item in ipairs(menu.items) do menu_texts[i] = item.text end
-Assert.eq(table.concat(menu_texts, ","), "编辑,刮削,已读,删除")
-menu.items[4].callback()
+Assert.eq(table.concat(menu_texts, ","), "编辑,刮削,置顶,已读,删除")
+menu.items[5].callback()
 Assert.eq(Themed.last("sheet").title, "删除", "菜单项走详情页同名动作")
 
 -- 返回键关窗：清引用，数据没变只重画桌面。
@@ -1043,3 +1048,77 @@ desktop.detail._dirty = true
 desktop.updates = 0
 desktop.detail:close()
 Assert.eq(desktop.updates, 0)
+
+-- 置顶：本地态，源没实现 shelfTopAsync（现有源都没有）也要给入口；身份不全或源解析不到都不影响。
+do
+    local plain = { source_id = "local", stable_id = "b1", title = "书一", read_state = 0 }
+    local plan = Detail.actionPlan(plain, local_src)
+    Assert.matches(ids(plan), "top", "无 shelfTopAsync 的源也显示置顶")
+    local top_item
+    for _i, item in ipairs(plan) do if item.id == "top" then top_item = item end end
+    Assert.eq(top_item.text, "置顶")
+    plan = Detail.actionPlan({ source_id = "local", stable_id = "b1", top = 1 }, local_src)
+    for _i, item in ipairs(plan) do if item.id == "top" then top_item = item end end
+    Assert.eq(top_item.text, "取消置顶")
+    Assert.matches(ids(Detail.actionPlan(plain, nil)), "top", "属主源解析不到也显示置顶")
+    Assert.is_nil(ids(Detail.actionPlan({ source_id = "local" }, local_src)):find("top", 1, true), "没有 stable_id 不给置顶")
+
+    local online_now = true
+    package.loaded["ui/network/manager"] = { isConnected = function() return online_now end }
+    local desk = newDesktop()
+
+    -- 源没有 shelfTopAsync：在线也只写本地，不报错、不回滚
+    resolved = { id = "local", configured = function() return true end }
+    db_row = nil
+    top_sets = {}
+    Detail.open(desk, "library", { source_id = "local", stable_id = "b1", title = "书一", top = 0 })
+    local ok_call, call_err = pcall(function() desk.detail:toggleTop() end)
+    Assert.is_true(ok_call, tostring(call_err))
+    Assert.len(top_sets, 1, "无 shelfTopAsync 不回滚")
+    Assert.eq(top_sets[1][1], "local")
+    Assert.eq(top_sets[1][2], "b1")
+    Assert.is_true(top_sets[1][3])
+    desk.detail:close()
+
+    -- 假源实现了 shelfTopAsync 且同步失败：回滚本地置顶并提示
+    local sync_calls = {}
+    resolved = {
+        id = "wechat",
+        configured = function() return true end,
+        shelfTopAsync = function(_self, book, want, cb)
+            sync_calls[#sync_calls + 1] = { book.stable_id, want }
+            cb(false, "平台拒绝")
+        end,
+    }
+    top_sets = {}
+    Detail.open(desk, "library", { source_id = "wechat", stable_id = "w2", title = "书一", top = 0 })
+    desk.detail:toggleTop()
+    Assert.len(sync_calls, 1)
+    Assert.is_true(sync_calls[1][2])
+    Assert.len(top_sets, 2, "同步失败回滚")
+    Assert.is_true(top_sets[1][3])
+    Assert.is_false(top_sets[2][3])
+    Assert.eq(Themed.last("toast").text, "平台拒绝")
+
+    -- 同步成功：不回滚
+    resolved.shelfTopAsync = function(_self, _book, _want, cb) cb(true) end
+    top_sets = {}
+    desk.detail:toggleTop()
+    Assert.len(top_sets, 1, "同步成功不回滚")
+    desk.detail:close()
+
+    -- 离线：不同步
+    online_now = false
+    local offline_sync = 0
+    resolved.shelfTopAsync = function() offline_sync = offline_sync + 1 end
+    top_sets = {}
+    Detail.open(desk, "library", { source_id = "wechat", stable_id = "w2", title = "书一", top = 1 })
+    desk.detail:toggleTop()
+    Assert.eq(offline_sync, 0)
+    Assert.len(top_sets, 1)
+    Assert.is_false(top_sets[1][3])
+    desk.detail:close()
+    package.loaded["ui/network/manager"] = nil
+    resolved = local_src
+    db_row = nil
+end

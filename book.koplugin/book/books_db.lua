@@ -806,7 +806,7 @@ function BookDB.setRead(source_id, stable_id, is_read)
     end) == true
 end
 
---- 置顶 / 取消置顶（本地态；书源实现了 shelfTopAsync 时详情页会同步到平台）。
+--- 置顶 / 取消置顶（本地态；详情页在书源实现了 shelfTopAsync 且在线时才顺带同步到平台）。
 ---@param source_id string
 ---@param stable_id string
 ---@param is_top boolean

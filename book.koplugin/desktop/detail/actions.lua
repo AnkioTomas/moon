@@ -234,7 +234,7 @@ function Detail:toggleRead()
     self:reload()
 end
 
---- 置顶 / 取消置顶：本地先落地（本地优先）；书源能同步平台就当场同步，平台失败回滚。
+--- 置顶 / 取消置顶：本地先落地（本地优先）；书源实现了 shelfTopAsync 且在线时当场同步平台，平台失败回滚。
 function Detail:toggleTop()
     local book = self.book
     local is_top = tonumber(book.top) == 1
@@ -244,7 +244,9 @@ function Detail:toggleTop()
     end
     self:reload()
     local source = bookOwnerSource(book, self.source)
-    if source and source:configured() and require("ui/network/manager"):isConnected() then
+    -- 源没实现 shelfTopAsync 就只做本地置顶，不能因此报错或回滚。
+    if source and type(source.shelfTopAsync) == "function"
+        and source:configured() and require("ui/network/manager"):isConnected() then
         source:shelfTopAsync(book, not is_top, function(ok, err)
             if ok then return end
             require("book.books_db").setTop(book.source_id, book.stable_id, is_top)
@@ -404,8 +406,8 @@ function Detail.actionPlan(book, owner, target)
     if owner and type(owner.bookReviewsAsync) == "function" then
         tools[#tools + 1] = { id = "reviews", icon = "forum", text = _("书评") }
     end
-    -- 置顶：书源实现了 shelfTopAsync 才给（能同步到平台）；本地排序永远置顶优先。
-    if owner and type(owner.shelfTopAsync) == "function" and book.stable_id then
+    -- 置顶是本地态（books.top，图书馆排序永远置顶优先），身份完整就给，不依赖书源是否能同步平台。
+    if book.source_id and book.stable_id then
         tools[#tools + 1] = { id = "top", icon = "push_pin",
             text = tonumber(book.top) == 1 and _("取消置顶") or _("置顶") }
     end
