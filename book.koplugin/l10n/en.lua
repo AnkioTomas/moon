@@ -2175,6 +2175,7 @@ return {
     ["正在识别章节人物"] = "Recognizing chapter characters",
     ["取不到本章正文"] = "Could not read this chapter's text",
     ["本章 X-Ray 已更新"] = "X-Ray updated for this chapter",
+    ["书籍已关闭或更换"] = "The book was closed or replaced",
     ["识别本章人物"] = "Recognize this chapter",
     ["X-Ray 标记"] = "X-Ray marks",
     ["开关 X-Ray 标记"] = "Toggle X-Ray marks",

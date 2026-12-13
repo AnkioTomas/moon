@@ -342,6 +342,33 @@ empty_ctx(nil)
 Assert.is_false(empty_done.ok)
 Assert.eq(empty_done.err, "取不到本章正文")
 
+-- 换书保护：任务排队 / 断网回 waiting 期间用户已换书（ReaderUI 复用实例，document 被换掉），
+-- 继续跑会拿旧书页码抽新书的正文并按旧身份落库——必须当场止住，且不重试（重开书会重新入队）。
+started = nil
+local stale_ui = { document = {} }
+require("features.xray.ui").chapter(stale_ui, identity)
+---@cast started +BookTask
+stale_ui.document = {}
+local stale_done
+started.run(function() end, function(r) stale_done = r end)
+Assert.is_false(stale_done.ok)
+Assert.is_true(stale_done.stale)
+Assert.eq(stale_done.err, "书籍已关闭或更换")
+Assert.is_false(started.retryable(stale_done), "换书不重试")
+
+-- 显式刷新同款保护：document 换了就不再发起 comprehensive。
+local captured_before = captured
+started = nil
+local ref_ui = { document = {} }
+require("features.xray.ui").refresh(ref_ui, identity)
+---@cast started +BookTask
+ref_ui.document = {}
+local ref_done
+started.run(function() end, function(r) ref_done = r end)
+Assert.is_false(ref_done.ok)
+Assert.is_true(ref_done.stale)
+Assert.eq(captured, captured_before, "换了书不再发起 comprehensive")
+
 -- 主菜单中可打开重置项；确认时检查运行任务，成功后清数据并刷新标记。
 local XrayUI = require("features.xray.ui")
 XrayUI.openMain(ui)

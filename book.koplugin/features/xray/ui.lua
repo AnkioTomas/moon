@@ -213,7 +213,13 @@ end
 ---@param make fun(path: string): fun(report: function, done: function): table|nil
 ---@return fun(report: function, done: function): table
 local function withText(ui, make)
+    local doc = ui and ui.document
     return function(report, done)
+        -- 同 chapterTask：任务可能断网回 waiting 后才跑，换了书 extract 会读错文档。
+        if ui.document ~= doc then
+            done({ ok = false, stale = true, err = _("书籍已关闭或更换") })
+            return nil
+        end
         local inner, path_held
         local function drop()
             if path_held then
@@ -256,12 +262,18 @@ function UI.refresh(ui, identity)
     local key = taskKey(identity)
     if followRunning(key) or not ensureReady() then return end
     XrayDB.clearRemoved(identity.source_id, identity.stable_id)
+    local doc = ui.document
     require("workers.ui.task_dialog").start{
         key = key,
         kind = "ai",
         title = bookTitle(identity),
         restartable = true,
         run = function(report, done)
+            -- 断网回 waiting 后换了书就别再跑：comprehensive 读的是当前 document。
+            if ui.document ~= doc then
+                done({ ok = false, stale = true, err = _("书籍已关闭或更换") })
+                return
+            end
             report(_("正在重新生成 X-Ray…"))
             return require("features.xray.fetch").comprehensive(ui, identity, function(result, err)
                 done({ ok = result ~= nil, data = result, err = err })
@@ -296,7 +308,7 @@ function UI.scanBook(ui, identity)
             title = bookTitle(identity),
             restartable = true,
             run = withText(ui, function(path) return require("features.xray.fetch").scanBook(identity, path) end),
-            retryable = function() return true end,
+            retryable = function(result) return not (result and result.stale) end,
             on_done = function(result)
                 if not result.ok then
                     -- 中途段已落库时 progressed 为真：强调续跑，别说成「整次失败」。
@@ -373,6 +385,8 @@ end
 --- 逐章识别的任务（ai 类，可重跑：做完的章记在 xray_chapter，重跑跳过）。
 --- 每章先在主线程时间片分批取字（批间让出输入，不挡翻页刷屏），取到再交 AI；
 --- 取不到字的章跳过，全部取不到按失败处理（可重试）。句柄始终指向当前阶段。
+--- ReaderUI 是复用实例：入队时拍下 document，任务排队 / 断网回 waiting 期间换了书，
+--- 旧页码区间会读到新书的正文并按旧身份落库——每章开跑前比对，不一致即止（不重试，重开书会重新入队）。
 ---@param ui table ReaderUI
 ---@param identity BookIdentity
 ---@param jobs { idx: integer, start_page: integer, end_page: integer }[]
@@ -380,12 +394,13 @@ end
 ---@return table
 local function chapterTask(ui, identity, jobs, on_done)
     local finished = {}
+    local doc = ui and ui.document
     return {
         key = taskKey(identity),
         kind = "ai",
         title = bookTitle(identity),
         restartable = true,
-        retryable = function() return true end,
+        retryable = function(result) return not (result and result.stale) end,
         run = function(report, done)
             local position, handle, marked = 0, nil, 0
             local function nextJob()
@@ -394,6 +409,15 @@ local function chapterTask(ui, identity, jobs, on_done)
                 local job = jobs[position]
                 if not job then
                     done({ ok = marked > 0, err = marked > 0 and nil or _("取不到本章正文") })
+                    return
+                end
+                if ui.document ~= doc then
+                    -- 已完成的章落库了就算成功，剩下的等重开书再预取；一章没做则失败且不重试。
+                    if marked > 0 then
+                        done({ ok = true })
+                    else
+                        done({ ok = false, stale = true, err = _("书籍已关闭或更换") })
+                    end
                     return
                 end
                 report(_("正在识别章节人物"), position - 1, #jobs)
