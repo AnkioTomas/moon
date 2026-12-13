@@ -431,6 +431,26 @@ do
     end)
 end
 
+-- 7b. Blocking.upload：传输成功但 HTTP 非 2xx 与 download 一样 ok = false，code / headers / body 仍带回。
+do
+    local src = dir .. "/upload.epub"
+    withFakeHttp({
+        { code = 507, headers = { ["content-type"] = "text/plain" }, body = "insufficient storage" },
+        { code = 204, headers = {}, body = "" },
+    }, function()
+        local res = Blocking.upload({ url = "https://dav.example.com/books/a.epub", method = "PUT", body_file = src })
+        Assert.is_false(res.ok, "非 2xx 上传不算成功")
+        Assert.eq(res.code, 507)
+        Assert.eq(res.err, "HTTP 507")
+        Assert.eq(res.body, "insufficient storage")
+        Assert.eq(res.headers["content-type"], "text/plain")
+        res = Blocking.upload({ url = "https://dav.example.com/books/a.epub", method = "PUT", body_file = src })
+        Assert.is_true(res.ok, "204 仍是成功")
+        Assert.eq(res.code, 204)
+        Assert.is_nil(res.err)
+    end)
+end
+
 -- 8. 旧内核（socket.http 无 response_headers 钩子）：body 灌进 reqt.sink，
 --    降级路径必须照样流式落盘、改名、报错码；206 续传走 append。
 do

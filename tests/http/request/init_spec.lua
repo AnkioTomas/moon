@@ -733,6 +733,39 @@ do
     Assert.eq(up_res.code, 201)
     Assert.eq(up_res.headers.etag, '"1"')
 
+    -- 非 2xx：Blocking.upload 记 ok = false 但带 code；调用方仍要拿到 { code, body }，
+    -- 否则 WebDAV 分不清传输失败与服务器拒绝，relay 读不到错误响应体。
+    up_res, up_err = nil, nil
+    Request.request({
+        url = "https://dav.example.test/books/big.epub",
+        method = "PUT",
+        body_file = dest,
+        body_size = 1024,
+        background = true,
+    }, function(res, err)
+        up_res, up_err = res, err
+    end)
+    captured_opts.on_done({ ok = false, code = 507, headers = {}, body = '{"error":"quota"}', err = "HTTP 507" })
+    Assert.is_nil(up_err, "服务器拒绝不是传输层错误")
+    Assert.not_nil(up_res)
+    Assert.eq(up_res.code, 507)
+    Assert.eq(up_res.body, '{"error":"quota"}')
+
+    -- 传输层失败没有 code：照旧 cb(nil, err)。
+    up_res, up_err = "unset", nil
+    Request.request({
+        url = "https://dav.example.test/books/big.epub",
+        method = "PUT",
+        body_file = dest,
+        body_size = 1024,
+        background = true,
+    }, function(res, err)
+        up_res, up_err = res, err
+    end)
+    captured_opts.on_done({ ok = false, err = "timeout" })
+    Assert.is_nil(up_res)
+    Assert.eq(up_err, "timeout")
+
     package.preload["workers.job"] = nil
     package.loaded["workers.job"] = nil
     Stubs.flush()

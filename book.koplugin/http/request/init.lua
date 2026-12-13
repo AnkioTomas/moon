@@ -166,7 +166,10 @@ function Request.request(opts, cb)
             end or nil,
             on_done = function(result)
                 if state.cancelled then return end
-                if result and result.ok then
+                -- 服务器回了状态码（含非 2xx）就把 { code, headers, body } 交给调用方，由调用方看 code；
+                -- 只有传输层失败才 cb(nil, err)。这样 Blocking.upload 把非 2xx 记为 ok = false 后，
+                -- WebDAV 仍拿得到状态码（区分传输失败与服务器拒绝），relay 仍读得到错误响应体。
+                if result and (result.ok or result.code ~= nil) then
                     local res = { code = result.code, headers = result.headers, body = result.body }
                     if jar then jar:absorb(opts.url, Request.headerAll(res, "Set-Cookie"), jar_seq) end
                     cb(res, nil)

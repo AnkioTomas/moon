@@ -461,11 +461,15 @@ function Blocking.upload(opts, progress, default_timeout)
     end
     if progress then progress({ bytes = sent, total = size }) end
     logger.dbg("book.http blocking upload done", opts.url, "code", code_or_err, "bytes", sent)
+    -- 与 download 对齐：传输成功但 HTTP 非 2xx 也算失败；code / headers / body 照样带回。
+    local code = tonumber(code_or_err)
+    local http_ok = require("http.request.fetch").ok(code)
     return {
-        ok = true,
-        code = tonumber(code_or_err),
+        ok = http_ok,
+        code = code,
         headers = resp_headers or {},
         body = table.concat(resp_chunks),
+        err = not http_ok and ("HTTP " .. tostring(code)) or nil,
     }
 end
 
