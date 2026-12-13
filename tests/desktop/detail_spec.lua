@@ -84,7 +84,7 @@ package.preload["source.registry"] = function()
         end,
     }
 end
-local set_read, db_row, upserted, hidden_set
+local set_read, db_row, upserted, hidden_set, membership_set
 local upsert_ok = true
 local downloaded = {} -- stable_id → true
 package.preload["book.books_db"] = function()
@@ -102,6 +102,10 @@ package.preload["book.books_db"] = function()
         end,
         setHidden = function(source_id, stable_id, value)
             hidden_set = { source_id, stable_id, value }
+            return true
+        end,
+        setLibraryMembership = function(source_id, stable_id, on_shelf)
+            membership_set = { source_id, stable_id, on_shelf }
             return true
         end,
         get = function() return db_row end,
@@ -366,6 +370,18 @@ Assert.is_nil(ids(Detail.actionPlan({ source_id = "wechat", stable_id = "w2" }, 
 Detail.open(desktop, "library", { source_id = "wechat", stable_id = "w2", title = "书一", hidden = 1 })
 desktop.detail:restore()
 Assert.eq(hidden_set[3], false)
+desktop.detail:close()
+
+-- 书源墓碑（deleted=1）：书架行不带 deleted，详情从 books 行补上才看得到「恢复」；
+-- 恢复走 setLibraryMembership，重新上架交回源同步收口
+Assert.matches(ids(Detail.actionPlan({ source_id = "wechat", stable_id = "w2", deleted = 1 }, resolved)), "restore")
+db_row = { deleted = 1 }
+Detail.open(desktop, "library", { source_id = "wechat", stable_id = "w2", title = "书一", deleted = 0 })
+Assert.eq(desktop.detail.book.deleted, 1, "详情从 books 行补上 deleted")
+desktop.detail:restore()
+Assert.eq(membership_set[1], "wechat")
+Assert.eq(membership_set[2], "w2")
+Assert.is_true(membership_set[3])
 desktop.detail:close()
 
 -- 书架行不带 hidden：详情从 books 行补上，筛选「软删除」才能看到「恢复」

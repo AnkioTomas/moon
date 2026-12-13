@@ -1154,13 +1154,14 @@ function BookDB.downloadedCountBySource(source_id, chapter_sources)
     return tonumber(DB.rowexec("SELECT COUNT(*) FROM books b WHERE " .. where .. ";", unpack(args))) or 0
 end
 
---- 软删除书架数（deleted=0 且 hidden=1）。
+--- 「软删除」筛选里的书数：软删除（hidden=1）+ 可恢复的书源墓碑（deleted=1，local/webdav 除外）。
 ---@param source_id string|string[]
 ---@return integer
 function BookDB.hiddenCountBySource(source_id)
     local where, args = DB.sourceClause("source_id", source_id)
-    return tonumber(DB.rowexec("SELECT COUNT(*) FROM books WHERE " .. where .. " AND deleted=0 AND hidden=1;",
-        unpack(args))) or 0
+    -- 与「软删除」筛选同口径：软删除 + 可恢复的书源墓碑（local/webdav 的墓碑归各自同步管，不计）。
+    return tonumber(DB.rowexec("SELECT COUNT(*) FROM books WHERE " .. where
+        .. " AND (hidden=1 OR (deleted=1 AND source_id<>'local'));", unpack(args))) or 0
 end
 
 --- 软删除 / 恢复：只改本地 hidden 列，不碰同步状态。

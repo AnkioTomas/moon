@@ -263,13 +263,13 @@ do
     Assert.is_true(calls[1].sql:find("LEFT JOIN pending_progress", 1, true) ~= nil)
     Assert.is_true(calls[1].sql:find("b.deleted=0", 1, true) ~= nil)
 
-    -- 软删除：默认隐藏，hidden 筛选只列软删除的书。
+    -- 软删除：默认只列在架未隐藏；hidden 筛选连同可恢复的书源墓碑一起列（#206），local/webdav 墓碑除外。
     calls = {}
     Catalog.listBooks("local", {})
-    Assert.is_true(calls[1].sql:find("b.hidden=0", 1, true) ~= nil)
+    Assert.is_true(calls[1].sql:find("b.deleted=0 AND b.hidden=0", 1, true) ~= nil)
     calls = {}
     Catalog.listBooks("local", { hidden = true })
-    Assert.is_true(calls[1].sql:find("b.hidden=1", 1, true) ~= nil)
+    Assert.is_true(calls[1].sql:find("(b.hidden=1 OR (b.deleted=1 AND b.source_id<>'local'))", 1, true) ~= nil)
 
     -- 书架缓存标记：只认声明 shelf_cache 的源给出的 mark，按行身份透传成 cache_mark。
     shelf_caps, shelf_projection = true, {

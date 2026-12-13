@@ -357,9 +357,16 @@ function Detail:softDelete()
     }:show()
 end
 
---- 恢复软删除的书：重新出现在书架，文档需要时再下载。
+--- 恢复：软删除的书直接取消隐藏；书源墓碑（deleted=1）恢复在架，重新上架由源的同步推送收口。
 function Detail:restore()
-    if not require("book.books_db").setHidden(self.book.source_id, self.book.stable_id, false) then
+    local BookDB = require("book.books_db")
+    local ok
+    if tonumber(self.book.deleted) == 1 then
+        ok = BookDB.setLibraryMembership(self.book.source_id, self.book.stable_id, true)
+    else
+        ok = BookDB.setHidden(self.book.source_id, self.book.stable_id, false)
+    end
+    if not ok then
         Toast:new{ text = _("恢复失败"), timeout = 2 }:show()
         return
     end
@@ -408,7 +415,7 @@ function Detail.actionPlan(book, owner, target)
         else
             tools[#tools + 1] = { id = "read", icon = "done_all", text = _("已读") }
         end
-        if tonumber(book.hidden) == 1 then
+        if tonumber(book.hidden) == 1 or tonumber(book.deleted) == 1 then
             tools[#tools + 1] = { id = "restore", icon = "restore_from_trash", text = _("恢复") }
         end
         tools[#tools + 1] = { id = "delete", icon = "delete", text = _("删除") }

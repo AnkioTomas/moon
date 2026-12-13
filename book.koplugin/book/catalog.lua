@@ -511,8 +511,13 @@ function Catalog.listBooks(source_id, opts)
     -- 所有排序都只列在架书。「最近阅读」只是排序，不是「有进度的都算」：
     -- 卷行（Kavita seriesId:chapterId）是进度身份、不是书架成员，它的最近阅读时间由
     -- 源写在容器行上（Kavita 系列行），列表里出现的是系列（点开再选卷）。
-    where = where .. " AND b.deleted=0"
-    where = where .. (opts.hidden and " AND b.hidden=1" or " AND b.hidden=0")
+    if opts.hidden then
+        -- 软删除筛选：连同可恢复的书源墓碑（deleted=1）一起列出，删掉的书能从详情恢复（#206）；
+        -- local / webdav 的墓碑归各自同步流程管，不在这里列。
+        where = where .. " AND (b.hidden=1 OR (b.deleted=1 AND b.source_id<>'local'))"
+    else
+        where = where .. " AND b.deleted=0 AND b.hidden=0"
+    end
     if type(opts.source_id) == "string" and opts.source_id ~= "" then
         where = where .. " AND b.source_id=?"
         args[#args + 1] = opts.source_id
