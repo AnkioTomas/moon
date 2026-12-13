@@ -603,7 +603,11 @@ local function pullBooksSync(self, run, done)
             end
         end
         run.active = confirmLocalDeletes(pending_deletes, function(confirmed)
-            if run.cancelled then return end
+            if run.cancelled then
+                -- 弹窗期间同步被取消：用户没确认过删除，Fail Safe 恢复在架，别把书留在已删状态。
+                restorePending()
+                return
+            end
             if confirmed then
                 for _idx, item in ipairs(pending_deletes) do
                     require("utils.log").warn("book webdav remote delete confirmed; remove local file",

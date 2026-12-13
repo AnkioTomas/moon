@@ -11,6 +11,7 @@ local BottomContainer = require("ui/widget/container/bottomcontainer")
 local CenterContainer = require("ui/widget/container/centercontainer")
 local GestureRange = require("ui/gesturerange")
 local Geom = require("ui/geometry")
+local Guard = require("ui.guard")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan = require("ui/widget/horizontalspan")
 local LeftContainer = require("ui/widget/container/leftcontainer")
@@ -930,13 +931,13 @@ local function storySummary(self, d, card, cw, pal, for_export)
         pill(_("生成分享图"), {
             bg = pal.card, color = ink, icon = "share", role = "body",
             pad_x = 18, pad_y = 10,
-            callback = function() self:share() end,
+            callback = Guard.wrap("rewind share", function() self:share() end),
         }),
         HorizontalSpan:new{ width = Theme.px(12) },
         pill(self.ai_kw and _("换一个") or _("AI 提炼"), {
             bg = pal.bg, color = pal.ink, border = pal.sub, icon = "auto_awesome", role = "body",
             pad_x = 18, pad_y = 10,
-            callback = function() self:requestKeyword() end,
+            callback = Guard.wrap("rewind keyword", function() self:requestKeyword() end),
         }),
     }
 
@@ -1095,7 +1096,7 @@ function RewindUI:updateView()
                 dimen = Geom:new{ w = icon_box, h = icon_box },
                 Icon.widget{ name = "share", size = 20, color = Theme.color(pal.ink) },
             },
-            function() self:share() end
+            Guard.wrap("rewind share", function() self:share() end)
         )
         right_ctrl = HorizontalGroup:new{
             align = "center",
@@ -1109,7 +1110,7 @@ function RewindUI:updateView()
     if #years > 1 and self.year then
         left_ctrl = pill(T(_("%1 ▾"), self.year), {
             bg = pal.track, color = pal.ink, pad_x = 12, pad_y = 6,
-            callback = function() self:pickYear() end,
+            callback = Guard.wrap("rewind year", function() self:pickYear() end),
         })
     elseif self.year then
         left_ctrl = Text.line("caption", tostring(self.year), { color = pal.sub, bold = true })
@@ -1203,7 +1204,14 @@ function RewindUI:exportShareImage(out_path)
         },
     }
 
+    -- 整屏 RGB32 约 11MB：和壁纸 / 封面解码同一策略，先预检内存，别等 OOM 抛穿崩溃框。
+    local afford, mem_err = require("utils.mem").canAfford(w * h * 4)
+    if not afford then
+        require("utils.log").warn("book rewind export out of memory", mem_err)
+        return nil, _("内存不足，无法生成分享图")
+    end
     ---@type BlitBuffer
+    ---@diagnostic disable-next-line: assign-type-mismatch
     local bb = Blitbuffer.new(w, h, Theme.colorful() and Blitbuffer.TYPE_BBRGB32 or Blitbuffer.TYPE_BB8)
     poster:paintTo(bb, 0, 0)
     local ok, err = pcall(bb.writePNG, bb, path)

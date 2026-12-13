@@ -170,6 +170,8 @@ function Dumps.autoCleanAsync(cb, roots)
         return { removed = removed, bytes = bytes }
     end, {
         name = "storage.dumps.auto", kind = "light",
+        -- 活儿很轻（列目录 + unlink）；FUSE 卡死时别让这个槽永远挂着。
+        timeout = 300,
         on_done = cb,
         on_failed = function(err)
             require("utils.log").warn("book storage dumps auto-clean failed", err)

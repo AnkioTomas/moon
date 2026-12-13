@@ -99,7 +99,7 @@ function Icon.widget(opts)
 end
 
 ---@param opts table 见模块头
----@return table 横排 / 竖排组
+---@return table 横排 / 竖排组；group.text_widget 是文字控件（原地更新用，别按下标掏）
 function Icon.label(opts)
     local color = opts.color or Theme.color(Theme.current().color.accent)
     local column = opts.direction == "column"
@@ -115,6 +115,9 @@ function Icon.label(opts)
     group[1] = opts.trailing and text or icon
     group[2] = (column and VerticalSpan or HorizontalSpan):new{ width = opts.gap or Theme.px(4) }
     group[3] = opts.trailing and icon or text
+    -- 具名引用：调用方要原地更新文字（点赞数之类）时用，trailing / 布局一变下标就错。
+    ---@diagnostic disable-next-line: inject-field
+    group.text_widget = text
     return group
 end
 

@@ -342,6 +342,14 @@ function Blocking.download(opts, dest, progress, default_timeout)
                 abort_err = req_status or ("HTTP " .. tostring(code))
             end
             if resume_from > 0 and code == 206 then append = true end
+            if resume_from > 0 and code == 200 and file then
+                -- 旧内核认不出 200 是弃 Range：fallback_sink 已把整包 append 进旧 .part，
+                -- 内容是脏的、尺寸校验必炸；删掉让下次续传从头下，别让 .part 越滚越长。
+                file:close()
+                file = nil
+                os.remove(tmp)
+                return fail("server ignored Range", resp_code, resp_headers)
+            end
         end
         if not redirected then break end
     end

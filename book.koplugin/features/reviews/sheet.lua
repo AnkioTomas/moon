@@ -251,7 +251,7 @@ function Sheet:card(i, avail)
         -- 点赞数可点按切换（源实现了 reviewLikeAsync 才同步平台）。
         local like_label = Icon.label{ name = "thumb_up", text = tostring(item.likes), size = t.font.body,
             color = faint, font_size = t.font.caption }
-        local like_text = like_label[3]
+        local like_text = like_label.text_widget
         meta[#meta + 1] = require("ui.themes.widgets.tap").wrap(like_label, function()
             self:toggleLike(item, like_text)
         end)
