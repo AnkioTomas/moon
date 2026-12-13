@@ -68,6 +68,22 @@ Assert.is_true(Catalog.isNewer("1.0.0-rc.1", "1.0.0-beta.9"))
 Assert.is_false(Catalog.isNewer("1.0.0+abc", "1.0.0"))
 Assert.is_false(Catalog.isNewer("2026.05.01", "2026.04.01"))
 Assert.is_false(Catalog.isNewer("2026.05", "2026.04"))
+-- catalog 的版本比较委托 utils.version：两边结论必须一致，stripV 也同源
+do
+    local Version = require("utils.version")
+    local samples = { "1.0.0", "v1.0.1", "V2.0", "1.2", "1.0.0-beta.1", "1.0.0-beta.2", "1.0.0-rc.1+build",
+        "0.0.0-dev", "2026.05.01", "unknown", "" }
+    for _i, remote in ipairs(samples) do
+        for _j, installed in ipairs(samples) do
+            Assert.eq(Catalog.isNewer(remote, installed), Version.compare(remote, installed) == 1,
+                remote .. " vs " .. installed)
+        end
+    end
+    Assert.is_true(Catalog.isNewer("v1.1.0", "V1.0.0"))
+    Assert.eq(Catalog.stripV("v1.2.3"), Version.stripV("v1.2.3"))
+    Assert.eq(Catalog.stripV(nil), "")
+    Assert.is_false(Catalog.isNewer(1.1, "1.0"), "非字符串不算更新")
+end
 
 -- release_asset 优先用于推断插件目录名
 Assert.eq(Installed.pluginDir({ repo = "koreader-my-repo", release_asset = "stats.koplugin-1.0.0.zip" }), "stats.koplugin")

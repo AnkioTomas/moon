@@ -6,6 +6,7 @@
 --]]
 
 local DB = require("utils.db")
+local Version = require("utils.version")
 local Client = require("features.marketplace.client")
 local Meta = require("features.marketplace.meta")
 local Installed = require("features.marketplace.installed")
@@ -85,60 +86,20 @@ local function decodePayload(text)
     return (ok and type(data) == "table") and data or nil
 end
 
---- 解析语义化版本：支持两段（X.Y）或三段（X.Y.Z），可选 -prerelease 与 +build，排除 4 位年份日期型。
-local function parseVersion(value)
-    if type(value) ~= "string" or value == "" or value:match("^%d%d%d%d%.") then return nil end
-    local core = value:match("^([^+]+)")
-    if not core then return nil end
-    local nums, pre = core:match("^(%d+%.%d+%.?%d*)%-([%w%.%-]+)$")
-    nums = nums or core
-    local a, b, c = nums:match("^(%d+)%.(%d+)%.(%d+)$")
-    if not a then
-        a, b = nums:match("^(%d+)%.(%d+)$")
-        c = "0"
-    end
-    if not a then return nil end
-    return tonumber(a), tonumber(b), tonumber(c), pre
-end
-
-local function comparePrerelease(a, b)
-    if a == b then return 0 end
-    if a == nil then return 1 end
-    if b == nil then return -1 end
-    local pa, pb = {}, {}
-    for seg in a:gmatch("[^.]+") do pa[#pa + 1] = seg end
-    for seg in b:gmatch("[^.]+") do pb[#pb + 1] = seg end
-    for i = 1, math.min(#pa, #pb) do
-        local sa, sb = pa[i], pb[i]
-        if sa ~= sb then
-            local na, nb = sa:match("^%d+$") and tonumber(sa), sb:match("^%d+$") and tonumber(sb)
-            if na and nb then return na > nb and 1 or -1 end
-            if na or nb then return na and -1 or 1 end
-            return sa > sb and 1 or -1
-        end
-    end
-    return #pa == #pb and 0 or (#pa > #pb and 1 or -1)
-end
-
+--- 版本解析与比较统一走 utils.version（features 可以依赖 utils），catalog 不再留一份私有实现。
 ---@param tag any
 ---@return string
 function Catalog.stripV(tag)
-    return (tostring(tag or ""):gsub("^[vV]", ""))
+    return Version.stripV(tag)
 end
 
---- 两边都能解析为版本且远端严格更新时才算「有更新」；未知版本不算更新。
+--- 两边都能解析为版本且远端严格更新时才算「有更新」；未知版本、非字符串不算更新。
 ---@param remote string|nil
 ---@param installed string|nil
 ---@return boolean
 function Catalog.isNewer(remote, installed)
     if type(remote) ~= "string" or type(installed) ~= "string" then return false end
-    local a1, a2, a3, ap = parseVersion(Catalog.stripV(remote))
-    local b1, b2, b3, bp = parseVersion(Catalog.stripV(installed))
-    if not a1 or not b1 then return false end
-    if a1 ~= b1 then return a1 > b1 end
-    if a2 ~= b2 then return a2 > b2 end
-    if a3 ~= b3 then return a3 > b3 end
-    return comparePrerelease(ap, bp) == 1
+    return Version.compare(remote, installed) == 1
 end
 
 ---@param item table|nil
