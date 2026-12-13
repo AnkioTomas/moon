@@ -4,7 +4,9 @@ Kindle 用户存储根目录上的崩溃转储与 Indexer 诊断文件。
 手工列表：只扫 `Device.home_dir`（官方为 `/mnt/us`）顶层的 Indexer 诊断与
 完整命名的 cvm 崩溃转储，列出后由用户选择删除。
 自动清理（`autoScan` / `autoCleanAsync`）：范围更宽——用户存储根与 documents
-顶层所有 `cvm_` 开头的文件直接删，不列给用户看；由桌面打开 1 分钟后的定时器触发。
+顶层已知命名的 cvm 崩溃转储（`.core`、`_crash*.tgz` / `_crash*.txt`、`.sdr`）直接删，不列给用户看；
+只看 `cvm_` 前缀会误删用户自建的同前缀文件 / 目录，所以按后缀收紧。
+由桌面打开 1 分钟后的定时器触发。
 
 两者都不递归子目录、不跟随符号链接、不把普通 `*.txt` / `*.core` 算进来。
 目录、越界路径和已替换的文件都不能删。测试可注入 roots，避免碰到真实设备。
@@ -26,12 +28,16 @@ function Dumps.isDumpName(name)
     return name:match("^Indexer_Dump_%d+%.txt$") ~= nil or name:match("^cvm_%d+_[%w._%-]+%.core$") ~= nil
 end
 
---- 自动清理只认 cvm_ 前缀：崩溃转储家族（.core / _crash_*.tgz / _crash_*.txt）
---- 比手工列表宽，crash 边车文件也归它管。
+--- 自动清理只认已知的 cvm 崩溃转储命名，不认任意 cvm_ 前缀：
+--- 用户在 /mnt/us 或 documents 顶层自建的 cvm_ 文件 / 目录不能被静默删掉。
+--- 收：cvm_*.core（含 .core 目录）、cvm_*_crash*.tgz / cvm_*_crash*.txt 边车、对应的 cvm_*.sdr 目录。
+--- 比手工列表的完整 .core 名宽，crash 边车文件也归它管。
 ---@param name string
 ---@return boolean
 function Dumps.isCvmName(name)
-    return name:match("^cvm_") ~= nil
+    if type(name) ~= "string" or not name:match("^cvm_.") then return false end
+    if name:match("%.core$") or name:match("%.sdr$") then return true end
+    return name:match("_crash.*%.tgz$") ~= nil or name:match("_crash.*%.txt$") ~= nil
 end
 
 ---@param path string
@@ -70,7 +76,7 @@ end
 
 ---@param path string
 ---@param root string
----@param allow_cvm boolean|nil 自动清理范围：cvm_ 前缀即可，不必是完整 .core 名
+---@param allow_cvm boolean|nil 自动清理范围：已知命名的 cvm 转储即可，不必是完整 .core 名
 ---@return boolean
 function Dumps.isInsideRoot(path, root, allow_cvm)
     path, root = trimSlash(path), trimSlash(root)
@@ -118,7 +124,7 @@ function Dumps.scan(roots)
     return { items = items, total = total, count = #items }
 end
 
---- 同步扫描自动清理范围：各根顶层 cvm_ 开头的普通文件与目录（.sdr 边车整目录删），
+--- 同步扫描自动清理范围：各根顶层已知命名的 cvm 转储文件与目录（.sdr 边车整目录删），
 --- 跳过符号链接。
 ---@param roots string[]|nil
 ---@return { items: table[], total: number, count: number }

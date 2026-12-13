@@ -2596,8 +2596,8 @@ return {
     ["%1 个，共 %2"] = "%1 file(s), %2 total",
     ["Kindle 崩溃转储和 Indexer 诊断，可选择后删除。"] = "Kindle crash dumps and Indexer diagnostics. You can select them and delete.",
     ["自动清理崩溃转储"] = "Auto-clean crash dumps",
-    ["打开桌面 1 分钟后，直接删掉用户存储根与 documents 下 cvm_ 开头的文件与目录。"] =
-        "One minute after opening the desktop, delete files and folders starting with cvm_ under the user store root and documents, without listing them.",
+    ["打开桌面 1 分钟后，直接删掉用户存储根与 documents 下的 cvm 崩溃转储文件与目录。"] =
+        "One minute after opening the desktop, delete cvm crash dump files and folders under the user store root and documents, without listing them.",
     ["没有这类文件"] = "None found",
     ["%1 个 · %2"] = "%1 file(s) · %2",
     ["诊断文件清理"] = "Diagnostic file cleanup",

@@ -4,7 +4,7 @@
 封面缓存、书库与日志都落在数据目录；分区写满后 sqlite 写入会报 disk is full，所以要在写满之前告诉用户。
 
 cvm 崩溃转储自动清理：桌面打开后加 1 分钟定时器，到点在子进程里直接删掉
-用户存储根与 documents 顶层 cvm_ 开头的文件（开关 `features.storage` 的
+用户存储根与 documents 顶层已知命名的 cvm 崩溃转储（开关 `features.storage` 的
 crash_auto_clean，默认开；每个进程只清一次，删掉了才弹 Toast）。
 
 @module koplugin.book.features.storage

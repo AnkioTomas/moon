@@ -515,7 +515,7 @@ local function sections(desktop)
             return Row.widget({
                 width = iw, chevron = false, kind = "toggle", icon = "auto_delete",
                 title = _("自动清理崩溃转储"),
-                subtitle = _("打开桌面 1 分钟后，直接删掉用户存储根与 documents 下 cvm_ 开头的文件与目录。"),
+                subtitle = _("打开桌面 1 分钟后，直接删掉用户存储根与 documents 下的 cvm 崩溃转储文件与目录。"),
                 status = on and _("开") or _("关"), status_on = on,
                 callback = function()
                     cfg.crash_auto_clean = not on
