@@ -716,10 +716,19 @@ local function installedSection(desktop)
         local status = disabled and _("已停用")
             or (Catalog.isNewer(Catalog.catalogVersion(current.plugin), current.local_plugin.version)
                 and _("更新") or _("已安装"))
+        -- 版本号跟在名字后，一眼确认装的是哪版（#208）；解析不出版本就不附。
+        local ver = current.local_plugin.version
+        if type(ver) ~= "string" or ver == "" then
+            ver = nil
+        elseif not ver:match("^[vV]") then
+            ver = "v" .. ver
+        end
+        local title = current.local_plugin.title or Catalog.displayTitle(current.plugin)
+        if ver then title = title .. "  " .. ver end
         rows[#rows + 1] = function(iw)
             return Row.widget{
                 width = iw,
-                title = current.local_plugin.title or Catalog.displayTitle(current.plugin),
+                title = title,
                 subtitle = desc,
                 status = status,
                 callback = function() Page.manage(desktop, current, locals) end,

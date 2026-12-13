@@ -338,7 +338,8 @@ Installed.scan = function(p)
 end
 Page.setTab("installed", inst_desktop)
 local inst_w = Page.sections(inst_desktop)[1].rows[1](100)
-Assert.eq(inst_w.title, "阅读统计")
+-- 已安装行标题带本地版本号（#208），版本来自 _meta / version.lua / 安装记录。
+Assert.eq(inst_w.title, "阅读统计  v0.9.0")
 Assert.eq(inst_w.status, "更新")
 Assert.eq(scan_calls, 1)
 inst_w.callback()
