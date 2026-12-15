@@ -12,6 +12,8 @@ return {
         -- 天气数据源：空 = 接口默认；auto / open-meteo / wttr / 7timer / met。
         home_weather_source = "",
         home_clock_weather_order = "weather_left",
+        -- 时钟「时间↔日期」间距（物理像素）；负值让两行重叠更紧，可在时钟组件设置里调。与 clock.lua 的 GAP_BASE 一致。
+        home_clock_gap = -36,
         home_recent_list_rows = 2,
         home_recent_list_cols = 4,
         home_recent_list_show_title = true,

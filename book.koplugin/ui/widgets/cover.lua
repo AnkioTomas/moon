@@ -83,7 +83,7 @@ end
 ---@param show_status boolean|nil 是否显示书籍状态信息，缺省显示
 ---@param show_title boolean|nil 是否在封面下显示书名，缺省显示
 ---@param show_author boolean|nil 是否在书名下显示作者，缺省不显示
----@param lib table|nil CoverCell.libraryConf() 的结果；缺省为首页 / 书城的固定样式。首页组件传 home=true。
+---@param lib table|nil CoverCell.libraryConf() 的结果；缺省为首页 / 书城的固定样式。首页组件传 home=true，最近阅读列表另传 no_bottom_marks=true。
 ---@return table, number
 function CoverCell.build(ctx, book, slot_w, cw, ch, on_open, show_status, show_title, show_author, lib)
     local status = show_status ~= false
@@ -101,6 +101,11 @@ function CoverCell.build(ctx, book, slot_w, cw, ch, on_open, show_status, show_t
         more = status and CoverCell.moreAction(ctx, book, lib and lib.more),
         show_parent = ctx.desktop,
     }
+    if lib and lib.no_bottom_marks then
+        -- 首页「最近阅读列表」：只去掉封面底部的两个圆（下载 / 缓存状态、更多），
+        -- 右上角进度徽标、已读缎带、来源标签保持不变。其它页面不传此标记，行为不变。
+        opts.download, opts.cached, opts.more = false, false, false
+    end
     if lib and lib.kobo then
         -- Kobo：封面上不留东西，下载 / 缓存状态、进度、更多都收到封面下一行。
         opts.badge, opts.ribbon, opts.download, opts.cached, opts.more, opts.source_tag = false, false, false, false, false, false

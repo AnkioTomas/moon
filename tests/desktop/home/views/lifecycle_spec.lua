@@ -116,13 +116,14 @@ end
 do -- 统计：按构建上下文的源读；stats_changed 数值变了才重建
     local comp, slot = mount("stats")
     Assert.eq(scope, "owner")
-    Assert.matches(texts(slot), "10|总阅读")
+    Assert.matches(texts(slot), "0页|今日阅读页", "今日页数按 daily.pages 口径")
+    Assert.matches(texts(slot), "10|总阅读分钟")
     local dirty = #Kit.dirty
     comp:onEvent("stats_changed")
     Assert.eq(#Kit.dirty, dirty, "数值未变不刷新")
     seconds = 40
     comp:onEvent("stats_changed")
-    Assert.matches(texts(slot), "40|总阅读")
+    Assert.matches(texts(slot), "40|总阅读分钟")
     Assert.eq(#Kit.dirty, dirty + 1, "只刷自己的矩形")
     Assert.eq(Kit.dirty[#Kit.dirty].region.y, 30)
     comp:destroy()

@@ -107,7 +107,7 @@ local function lightSteps(kind)
             kind = kind,
             min = min,
             max = max,
-            floor = math.min(max, min + 1),
+            floor = min,
             value = tonumber(powerd:frontlightIntensity()) or min,
         }
     end
@@ -168,7 +168,7 @@ function Panel.setLevel(kind, fraction)
     if kind == "brightness" then
         local min, max = tonumber(powerd.fl_min) or 0, tonumber(powerd.fl_max) or 100
         local native = math.floor(min + fraction * (max - min) + 0.5)
-        -- fraction 0 是自动亮度的「关灯」。调节块不会传 0，正比例再小也停在最低开灯档。
+        -- fraction 0 来自滑块最左端，走 turnOffFrontlight() 真正关灯。
         if fraction <= 0 then
             powerd:turnOffFrontlight()
         elseif native <= min then

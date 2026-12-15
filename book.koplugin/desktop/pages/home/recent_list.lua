@@ -13,7 +13,6 @@ local Shelf = require("desktop.pages.home.shelf")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
 local Theme = require("ui.themes")
-local Pager = require("ui.themes.widgets.pager")
 local Text = require("ui.themes.widgets.text")
 local _ = require("gettext")
 local T = require("ffi/util").template
@@ -22,7 +21,6 @@ local MIN_ROWS, MAX_ROWS, DEFAULT_ROWS = 1, 2, 2
 local MIN_COLS, MAX_COLS, DEFAULT_COLS = 3, 8, 4
 
 ---@class BookHomeRecentList : BookHomeComponent
----@field page number|nil 当前页码
 local M = {
     id = "recent_list",
     label = _("最近阅读列表"),
@@ -180,13 +178,14 @@ end
 local function gridMetrics(width, area_h)
     local cols = M.cols()
     local extra = Book.captionExtra(M.showTitle(), M.showAuthor(), CoverCell.libraryConf().kobo)
-    -- 单行时宽度决定封面尺寸；用剩余高度压缩会留下无意义的横向空隙。
-    -- 多行才需要受区域高度约束，避免整组网格溢出。
+    -- 单行时宽度决定封面的自然尺寸；分配高度不足仍要压缩（见下方统一夹取），
+    -- 否则自定义高度 / 页面挤压把槽调矮后，网格照旧画原尺寸并溢出槽位。
     local max_h = M.rows() == 1 and math.huge or CoverCell.gridCoverMaxH(area_h)
     local slot_w, cw, ch, gap, row_gap, cell_h = Shelf.metrics(width, cols, extra, max_h)
-    area_h = area_h or 0
+    -- 分配高度是硬约束：一行 / 两行都要塞进 grid_h，高度减小时封面跟着缩小。
+    area_h = math.max(0, math.floor(tonumber(area_h) or 0))
     local rows = M.rows()
-    if area_h > 0 and rows > 1 then
+    if area_h > 0 then
         local gaps = row_gap * math.max(0, rows - 1)
         local need = cell_h * rows + gaps
         if need > area_h then
@@ -201,45 +200,40 @@ end
 
 local sectionHeight = Shelf.headerHeight
 
---- 按所选行列计算内容高度。分页条始终占位：单页也画出按钮，底部才不是一条空的。
+--- 按所选行列计算内容高度。
 ---@param _ctx table 构建上下文
 ---@param opts table 布局尺寸、样式及行为选项；缺省项使用组件默认值
 ---@return table
 function M:heightRange(_ctx, opts)
     local _slot_w, _cw, _ch, _cols, _gap, row_gap, cell_h = gridMetrics(opts.width)
-    local pager = Theme.px(Theme.current().control.height)
-    local h = sectionHeight() + pager + cell_h + (M.rows() - 1) * (row_gap + cell_h)
+    local h = sectionHeight() + cell_h + (M.rows() - 1) * (row_gap + cell_h)
     -- 封面网格会按分配高度缩小；页放不下时压这里，别压时钟 / 统计那种固定内容。
     return { height = h, shrink = true }
 end
 
---- 按当前分页选取书籍并组装封面网格，返回布局和分页信息。
+--- 取前 `行数 × 每行数量` 本组装封面网格，超出部分不可达（无组件内分页）。
 ---@param ctx BookDesktopCtx 构建上下文，提供尺寸、数据源和桌面宿主
 ---@param books Book[] 按展示顺序排列的书籍列表
 ---@param width number 目标宽度，单位像素
 ---@param grid_h number 网格区域高度，单位像素
----@param page number 当前页码，从 1 开始
 ---@param on_open fun(book: Book, cover: table, cw: number, ch: number)
 ---@return table grid
----@return number page
----@return number pages
-local function buildGrid(ctx, books, width, grid_h, page, on_open)
+local function buildGrid(ctx, books, width, grid_h, on_open)
     local slot_w, cw, ch, cols, gap, row_gap = gridMetrics(width, grid_h)
     local lib = CoverCell.libraryConf()
     lib.home, lib.title, lib.author = true, M.showTitle(), M.showAuthor()
+    -- 封面底部两个圆（下载 / 缓存状态、更多）不画；右上角进度徽标保留。
+    lib.no_bottom_marks = true
     local rows = M.rows()
     local page_size = cols * rows
-    local pages = math.max(1, math.ceil(#books / page_size))
-    page = math.max(1, math.min(page, pages))
-    local first = (page - 1) * page_size + 1
     local grid = require("desktop.pages.library").buildGrid(ctx,
-        { unpack(books, first, math.min(#books, first + page_size - 1)) }, {
+        { unpack(books, 1, math.min(#books, page_size)) }, {
         rows = rows, cols = cols, pad = 0, gap = gap, row_gap = row_gap, slot_w = slot_w, cw = cw, ch = ch,
     }, on_open, true, lib)
-    return grid, page, pages
+    return grid
 end
 
---- 根据可用空间组装最近阅读封面网格和分页条。
+--- 根据可用空间组装最近阅读封面网格。
 ---@return table
 function M:createWidget()
     local ctx, opts = self.ctx, self.opts
@@ -247,17 +241,15 @@ function M:createWidget()
     local w, h = opts.width, opts.height
     local recent, reading = self:shelf()
     local books = listBooks(recent, reading)
-    local pager_h = Theme.px(t.control.height)
     local section_h = sectionHeight()
-    local grid_h = math.max(1, h - section_h - pager_h)
-    local page, pages = 1, 1
+    local grid_h = math.max(1, h - section_h)
     local content
     if #books > 0 then
         local grid
         ctx.on_detail = function(book)
             require("desktop.detail").open(ctx.desktop, "library", book)
         end
-        grid, page, pages = buildGrid(ctx, books, w, grid_h, self.page or 1, CoverCell.opener(self, ctx, require("desktop.open").book))
+        grid = buildGrid(ctx, books, w, grid_h, CoverCell.opener(self, ctx, require("desktop.open").book))
         -- 按格子真实高度留白。用 cell_h 记账会在格子更高时再垫一行，整列就高出分配高度。
         content = VerticalGroup:new{ align = "left", grid, VerticalSpan:new{ width = math.max(0, grid_h - grid:getSize().h) } }
     else
@@ -266,7 +258,6 @@ function M:createWidget()
             Text.line("caption", _("没有在读的书"), { color = t.color.muted }),
         }
     end
-    self.page = page
 
     local label = #books > 0 and T(_("最近阅读 · %1"), #books) or _("最近阅读")
     local col = VerticalGroup:new{
@@ -275,22 +266,8 @@ function M:createWidget()
             color = Theme.chrome(), bold = true }),
         VerticalSpan:new{ width = Theme.px(t.space.xs) },
         content,
-        Pager.widget({
-            width = w,
-            page = page,
-            pages = pages,
-            keys = false,
-            on_page = function(target) self.page = target; self:refresh() end,
-        }),
     }
     return col
-end
-
---- 换源回到第一页。分页条始终在，书架变化只重建自己。
----@param event string|table 从父视图转发的事件标识或事件对象
-function M:onEvent(event)
-    if event == "source_changed" then self.page = nil end
-    require("desktop.pages.home.base").onEvent(self, event)
 end
 
 return M
