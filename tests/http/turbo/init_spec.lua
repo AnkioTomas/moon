@@ -38,6 +38,8 @@ do
     local client_fail_msgs = {}
     local HTTPClient = {}
     function HTTPClient:_handle_connect() end
+    -- 真 turbo 在这里把 self.hostname 写进 Host 头；桩直接回 Host 值。
+    function HTTPClient:_prepare_http_request() return self.hostname end
     function HTTPClient:_handle_connect_fail(strerr)
         client_fail_msgs[#client_fail_msgs + 1] = "Could not connect: " .. tostring(strerr or "")
     end
@@ -101,6 +103,20 @@ do
     crypto.ssl_do_handshake({ _ssl = fake_sock, _ssl_hostname = "2001:db8::1" })
     Assert.eq(#sni_hosts, 1)
     Assert.eq(handshake_calls, 4)
+
+    -- Host 头：非默认端口带 :port，IPv6 带方括号；调完 hostname 原样还回去（connect / DNS 还要用）。
+    local function host_header(schema, hostname, port)
+        local c = { schema = schema, hostname = hostname, port = port }
+        local value = HTTPClient._prepare_http_request(c)
+        Assert.eq(c.hostname, hostname)
+        return value
+    end
+    Assert.eq(host_header("http", "10.0.0.2", 25601), "10.0.0.2:25601")
+    Assert.eq(host_header("http", "nas.local", 80), "nas.local")
+    Assert.eq(host_header("https", "api.example.com", 443), "api.example.com")
+    Assert.eq(host_header("https", "api.example.com", 8443), "api.example.com:8443")
+    Assert.eq(host_header("http", "2001:db8::1", 80), "[2001:db8::1]")
+    Assert.eq(host_header("http", "2001:db8::1", 8080), "[2001:db8::1]:8080")
 
     local iostream = require("turbo.iostream")
     do

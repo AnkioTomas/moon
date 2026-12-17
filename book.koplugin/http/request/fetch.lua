@@ -141,6 +141,12 @@ end
 ---@param opts HttpRequest
 ---@param timeout_ratio number
 ---@return table
+-- "user@[::1]:8080" / "Example.com:80" → "::1" / "example.com"
+function Fetch.hostOnly(authority)
+    local host = tostring(authority or ""):gsub("^.*@", ""):lower()
+    return host:match("^%[(.*)%]") or host:gsub(":%d+$", "")
+end
+
 function Fetch.options(opts, timeout_ratio)
     local user = opts.auth_username
     local auth = user and user ~= "" and {
@@ -149,7 +155,7 @@ function Fetch.options(opts, timeout_ratio)
     local user_agent = Fetch.getHeader(opts.headers, "User-Agent")
     -- 超时 = 「网络超时」× 倍率（调用方已换算的原样用），规则见 http/timeout.lua。
     local request_timeout, connect_timeout = require("http.timeout").resolve(opts, timeout_ratio)
-    local origin_host = (opts.url:match("^%a[%w+.-]*://([^/?#]*)") or ""):gsub("^.*@", ""):gsub(":%d+$", ""):lower()
+    local origin_host = Fetch.hostOnly(opts.url:match("^%a[%w+.-]*://([^/?#]*)"))
     return {
         method = opts.method or "GET",
         body = opts.body,
@@ -161,7 +167,8 @@ function Fetch.options(opts, timeout_ratio)
         on_headers = function(headers)
             if opts.body_size then headers:add("Content-Length", opts.body_size) end
             addHeaders(headers, opts.headers)
-            if auth and tostring(headers:get("Host", true) or ""):lower() == origin_host then
+            -- Host 头可能带 :port / IPv6 方括号（见 http/turbo/patch.lua），比主机名即可。
+            if auth and Fetch.hostOnly(headers:get("Host", true)) == origin_host then
                 addHeaders(headers, auth)
             end
         end,
