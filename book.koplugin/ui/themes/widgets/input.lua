@@ -95,6 +95,13 @@ function Input:init()
             body[#body + 1] = Text.line("caption", field.label, { width = inner, color = t.color.muted })
             body[#body + 1] = VerticalSpan:new{ width = Theme.px(t.space.xs) }
         end
+        -- 部分安卓双屏设备（如 Yota3 墨水屏面）报告 NOTOUCH 且无 keyboard_layout，
+        -- KOReader InputText 会误走 PhysicalKeyboard 并在 ipairs(Device.keyboard_layout) 崩掉；
+        -- 兜底回落到 VirtualKeyboard。
+        local Device = require("device")
+        local fallback_vk = not (Device.isTouchDevice and Device:isTouchDevice())
+            and not (Device.hasDPad and Device:hasDPad())
+            and type(Device.keyboard_layout) ~= "table"
         local input = InputText:new{
             text = field.text or "",
             hint = field.hint or "",
@@ -109,6 +116,13 @@ function Input:init()
             margin = 0,
             focused = i == 1,
             parent = self,
+            initKeyboard = fallback_vk and function(it)
+                it.key_events = {}
+                it.keyboard = require("ui/widget/virtualkeyboard"):new{
+                    keyboard_layer = it.input_type == "number" and 4 or 2,
+                    inputbox = it,
+                }
+            end or nil,
         }
         local frame = Box:new{
             style = {
