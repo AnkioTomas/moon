@@ -115,4 +115,43 @@ do -- year 聚合：多作者拆分 + 跨书会话不串台
     Assert.eq(#data.finished, 1)
 end
 
+do -- 同步来的整天 page_rollup（固定 12:00 占位）不污染时段与深夜瞬间，且纯 rollup 可降级
+    local noon1 = os.time{ year = 2025, month = 4, day = 1, hour = 12, min = 0, sec = 0 }
+    local noon2 = os.time{ year = 2025, month = 4, day = 2, hour = 12, min = 0, sec = 0 }
+    local night = os.time{ year = 2025, month = 4, day = 3, hour = 23, min = 15, sec = 0 }
+    fake.summary = { total_seconds = 9000, pages = 100, book_count = 1 }
+    fake.daily = {
+        { ymd = "2025-04-01", seconds = 3600 },
+        { ymd = "2025-04-02", seconds = 3600 },
+        { ymd = "2025-04-03", seconds = 1800 },
+    }
+    fake.books = {
+        { source_id = "local", stable_id = "a", title = "A", authors = "Alice", seconds = 9000 },
+    }
+    -- 仅 12:00 占位 page_rollup：hours 全为 0、无深夜瞬间、首本与最忘我一天照常生成
+    fake.sessions = {
+        { start_time = noon1, duration = 3600, pages = 40, source_id = "local", stable_id = "a", record_type = "page_rollup", last_time = 0 },
+        { start_time = noon2, duration = 3600, pages = 40, source_id = "local", stable_id = "a", record_type = "page_rollup", last_time = noon2 },
+    }
+    fake.progress = {}
+    local only_rollup = Stats.year("local", 2025)
+    local _pts, h_total = Stats.periodPoints(only_rollup.hours)
+    Assert.eq(h_total, 0, "纯 12:00 占位 rollup 不计入时段分布")
+    Assert.is_nil(only_rollup.latest_night, "纯 12:00 占位 rollup 不伪造深夜瞬间")
+    Assert.eq(only_rollup.longest_session_seconds, 0, "纯整天 rollup 不当作最长单次")
+    Assert.eq(only_rollup.first_moment.ymd, "2025-04-01", "序章第一本仍保留")
+    Assert.eq(only_rollup.best_month, 4)
+
+    -- 混有真实逐页记录时：12:00 占位不污染午间，真实深夜记录正常入时段与深夜瞬间
+    fake.sessions[#fake.sessions + 1] = {
+        start_time = night, duration = 1800, pages = 20, source_id = "local", stable_id = "a", record_type = "page",
+    }
+    local mixed = Stats.year("local", 2025)
+    Assert.eq(mixed.hours[12], 0, "占位 12:00 不污染午间")
+    Assert.eq(mixed.hours[23], 1800, "真实深夜记录计入 23 点")
+    Assert.not_nil(mixed.latest_night, "真实深夜记录生成深夜瞬间")
+    Assert.eq(mixed.latest_night.time_text, "23:15")
+    Assert.eq(mixed.longest_session_seconds, 1800)
+end
+
 print("features/rewind/stats_spec OK")

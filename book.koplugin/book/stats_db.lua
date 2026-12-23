@@ -718,21 +718,6 @@ function StatsDB.hourlyBySource(source_id)
     return out
 end
 
---- 云端单书累计快照：stable_id → 秒（判断哪些书需要重拉按日明细）。
----@param source_id string
----@return table<string, number>
-function StatsDB.bookTotals(source_id)
-    local result, nrows = DB.query(
-        "SELECT stable_id, duration FROM reading_stats WHERE source_id=? AND record_type='book_total';",
-        source_id
-    )
-    local out = {}
-    for i = 1, nrows do
-        out[result[1][i]] = tonumber(result[2][i]) or 0
-    end
-    return out
-end
-
 --- 按（书，天）合并云端 book_day 与本地逐页记录，产出 CTE
 --- ``bd(source_id, stable_id, day, seconds, pages, max_page, max_total_pages)``：
 --- 某书某天有云端值 = 云端 + 这本书拉取后本地新读 / 未上传的；否则只有本地。
@@ -1029,7 +1014,8 @@ function StatsDB.sessionRows(source_id, from_ts)
     local src, args = DB.sourceClause("r.source_id", source_id)
     args[#args + 1] = tonumber(from_ts) or 0
     local result, nrows = DB.query(
-        [[SELECT r.source_id, r.stable_id, r.start_time, r.duration, r.event_count
+        [[SELECT r.source_id, r.stable_id, r.start_time, r.duration, r.event_count,
+                 r.record_type, r.last_time
           FROM reading_stats r
           WHERE ]] .. src .. [[ AND r.start_time>=?
             AND (r.record_type IN ('page','page_rollup')
@@ -1051,6 +1037,8 @@ function StatsDB.sessionRows(source_id, from_ts)
             start_time = tonumber(result[3][i]) or 0,
             duration = tonumber(result[4][i]) or 0,
             pages = tonumber(result[5][i]) or 0,
+            record_type = result[6][i],
+            last_time = tonumber(result[7][i]) or 0,
         }
     end
     return rows

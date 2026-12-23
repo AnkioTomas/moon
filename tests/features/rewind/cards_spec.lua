@@ -125,4 +125,38 @@ do -- keyword 命中「长跑」与兜底「从容」
     Assert.eq(kw2.word, "从容")
 end
 
+do -- 无逐小时数据时，节奏卡降级为最活跃月份
+    local zero_hours = {}
+    for h = 0, 23 do zero_hours[h] = 0 end
+    local cards = Cards.build({
+        year = 2025,
+        total_seconds = 7200,
+        total_pages = 80,
+        book_count = 1,
+        active_days = 5,
+        books = { { stable_id = "a", title = "A", seconds = 7200 } },
+        finished = {},
+        hours = zero_hours,
+        streak = 2,
+        best_day = "2025-04-01",
+        best_day_seconds = 3600,
+        best_day_text = "60分钟",
+        best_month = 4,
+        best_month_seconds = 7200,
+        best_month_text = "120分钟",
+        longest_session_seconds = 0,
+        top_authors = {},
+        total_text = "120分钟",
+    })
+    local rhythm, moments
+    for _i, c in ipairs(cards) do
+        if c.id == "rhythm" then rhythm = c end
+        if c.id == "moments" then moments = c end
+    end
+    Assert.not_nil(rhythm)
+    Assert.eq(rhythm.value, "4 月")
+    Assert.is_true((rhythm.body or ""):find("120分钟", 1, true) ~= nil)
+    Assert.is_nil(moments, "无序章和深夜锚点时不生成瞬间卡")
+end
+
 print("features/rewind/cards_spec OK")

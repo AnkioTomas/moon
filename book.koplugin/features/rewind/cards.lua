@@ -198,7 +198,9 @@ function Cards.build(year_data)
             id = "rhythm",
             title = _("阅读节律"),
             value = peak_label or T(_("%1 月"), year_data.best_month or 1),
-            body = peak_label and T(_("最常在%1阅读（累计 %2）"), peak_label, Catalog.formatDuration(peak_sec)) or nil,
+            body = peak_label and T(_("最常在%1阅读（累计 %2）"), peak_label, Catalog.formatDuration(peak_sec))
+                or ((year_data.best_month_seconds or 0) > 0 and year_data.best_month_text
+                    and T(_("全年最活跃的月份（累计 %1）"), year_data.best_month_text) or nil),
             items = #rhythm_items > 0 and rhythm_items or nil,
         }
     end

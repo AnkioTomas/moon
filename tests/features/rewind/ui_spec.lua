@@ -298,4 +298,47 @@ do -- 设置显隐窗口（12/15 ~ 1/15）与 always_show 开关
     Assert.eq(entries[2].id, "rewind")
 end
 
+do -- 瞬间标题随实际数量动态变化 + 无逐小时数据时节奏卡按月降级渲染
+    Assert.eq(RewindUI.momentsTitle(1), "这一年的一个瞬间")
+    Assert.eq(RewindUI.momentsTitle(2), "这一年的两个瞬间")
+    Assert.eq(RewindUI.momentsTitle(3), "这一年的三个瞬间")
+    Assert.eq(RewindUI.momentsTitle(0), "这一年的瞬间")
+
+    local zero_hours = {}
+    for h = 0, 23 do zero_hours[h] = 0 end
+    local months = {}
+    for m = 1, 12 do months[m] = m == 4 and 7200 or 0 end
+    RewindUI.open({
+        year = 2025,
+        years = { 2025 },
+        cards = {
+            { id = "moments", title = "这一年的瞬间" },
+            { id = "rhythm", title = "阅读节律", value = "4 月", body = "全年最活跃的月份（累计 120分钟）" },
+        },
+        year_data = {
+            year = 2025,
+            total_seconds = 7200,
+            total_text = "120分钟",
+            book_count = 1,
+            active_days = 3,
+            books = { { source_id = "local", stable_id = "a", title = "A", seconds = 7200 } },
+            finished = {},
+            first_moment = { ymd = "2025-04-01", book = { source_id = "local", stable_id = "a", title = "A" } },
+            latest_night = nil,
+            hours = zero_hours,
+            months = months,
+            best_day = "2025-04-01",
+            best_day_seconds = 3600,
+            best_day_text = "60分钟",
+            best_month = 4,
+            best_month_seconds = 7200,
+            best_month_text = "120分钟",
+            longest_session_seconds = 0,
+        },
+    })
+    Assert.is_true(shown_widget ~= nil)
+    Assert.is_true(shown_widget:onSwipeCard(nil, { direction = "west" }))
+    Assert.eq(shown_widget.index, 2)
+end
+
 print("features/rewind/ui_spec OK")

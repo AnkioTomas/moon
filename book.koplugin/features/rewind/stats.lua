@@ -174,30 +174,80 @@ function Stats.year(scope, year)
         if not book_map[key] then book_map[key] = b end
     end
 
+    local raw_rows = StatsDB.sessionRows(scope, start_ts) or {}
+    local in_year_rows = {}
+    local rollup_days, rollup_day_count, all_rollups_noon = {}, 0, true
+    for _idx, r in ipairs(raw_rows) do
+        if (tonumber(r.start_time) or 0) < end_ts then
+            in_year_rows[#in_year_rows + 1] = r
+            if r.record_type == "page_rollup" then
+                local dt = os.date("*t", r.start_time)
+                if dt then
+                    local ymd = string.format("%04d-%02d-%02d", dt.year, dt.month, dt.day)
+                    if not rollup_days[ymd] then
+                        rollup_days[ymd] = true
+                        rollup_day_count = rollup_day_count + 1
+                    end
+                    if dt.hour ~= 12 or dt.min ~= 0 or dt.sec ~= 0 then
+                        all_rollups_noon = false
+                    end
+                end
+            end
+        end
+    end
+    -- 同步来的整天 page_rollup 没有真实时段，常以当天 12:00:00 占位（last_time 为空/等于 start_time，
+    -- 或整年多天的 page_rollup 全部落在 12:00:00）。它们仍计入首本与最忘我一天，但不污染时段与深夜瞬间。
+    local treat_noon_rollups_as_placeholder = rollup_day_count >= 2 and all_rollups_noon
+    local timed_rows = {}
+    for _idx, r in ipairs(in_year_rows) do
+        local is_placeholder = false
+        if r.record_type == "page_rollup" then
+            local dt = os.date("*t", r.start_time)
+            if dt and dt.hour == 12 and dt.min == 0 and dt.sec == 0 then
+                local last = tonumber(r.last_time) or 0
+                if treat_noon_rollups_as_placeholder or last == 0 or last == r.start_time then
+                    is_placeholder = true
+                end
+            end
+        end
+        if not is_placeholder then
+            timed_rows[#timed_rows + 1] = r
+        end
+    end
+
     local sessions = {}
     local hours, weekdays = {}, {}
     for i = 0, 23 do hours[i] = 0 end
     for i = 0, 6 do weekdays[i] = 0 end
     local longest, first_moment, latest_night = nil, nil, nil
     local latest_night_score = -1
-    for _idx, s in ipairs(Calc.sessions(StatsDB.sessionRows(scope, start_ts) or {})) do
+    for _idx, s in ipairs(Calc.sessions(in_year_rows)) do
         if s.start < end_ts then
             sessions[#sessions + 1] = s
-            local dt = os.date("*t", s.start)
-            if dt then
-                hours[dt.hour] = hours[dt.hour] + s.seconds
-                local bkey = tostring(s.source_id or "") .. "\0" .. tostring(s.stable_id or "")
-                local book = book_map[bkey] or { source_id = s.source_id, stable_id = s.stable_id }
-                if not first_moment then
+            if not first_moment then
+                local dt = os.date("*t", s.start)
+                if dt then
+                    local bkey = tostring(s.source_id or "") .. "\0" .. tostring(s.stable_id or "")
+                    local book = book_map[bkey] or { source_id = s.source_id, stable_id = s.stable_id }
                     first_moment = {
                         ymd = string.format("%04d-%02d-%02d", dt.year, dt.month, dt.day),
                         book = book,
                     }
                 end
+            end
+        end
+    end
+    for _idx, s in ipairs(Calc.sessions(timed_rows)) do
+        if s.start < end_ts then
+            local dt = os.date("*t", s.start)
+            if dt then
+                hours[dt.hour] = hours[dt.hour] + s.seconds
                 if dt.hour >= 22 or dt.hour <= 4 then
                     local score = (dt.hour < 5 and dt.hour + 24 or dt.hour) * 60 + dt.min
                     if score > latest_night_score then
                         latest_night_score = score
+                        local bkey = tostring(s.source_id or "") .. "\0" .. tostring(s.stable_id or "")
+                        local book = book_map[bkey] or { source_id = s.source_id, stable_id = s.stable_id }
                         latest_night = {
                             ymd = string.format("%04d-%02d-%02d", dt.year, dt.month, dt.day),
                             time_text = string.format("%02d:%02d", dt.hour, dt.min),

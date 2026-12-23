@@ -1,5 +1,7 @@
 --[[--
-年度回顾全屏故事流（Stories 风格）：顶部进度条 + 7 章沉浸主题色画布 + Logo + 年度热力图 + 海报截图分享。
+年度回顾全屏故事流（Stories 风格）：顶部进度条 + 7 章画布 + Logo + 年度热力图 + 海报截图分享。
+彩色屏每章一套深/暖色氛围底；黑白墨水屏不铺底色：纯白底（夜间纯黑底）+ 黑色排版 + 细边框/分割线分层，
+卡片、徽标、按钮都不填灰底，避免灰底抖动与残影。
 
 @module koplugin.book.features.rewind.ui
 --]]
@@ -42,44 +44,55 @@ local WEEKDAY_NAMES = {
     [4] = _("周四"), [5] = _("周五"), [6] = _("周六"),
 }
 
---- 每章故事的独立视觉氛围（彩色屏用高质感深/暖色系，黑白墨水屏自动降级高对比灰度）。
+--- 彩色屏每章故事的独立视觉氛围（高质感深/暖色系）。黑白墨水屏见下方 PLAIN_*。
 local PALETTES = {
     overview = {
         color = { bg = 0x101B2E, ink = 0xFFFFFF, sub = 0x9FB2CC, accent = 0xF5B942, card = 0x1A2942, track = 0x263A59 },
-        gray  = { bg = 0x18,     ink = 0xFF,     sub = 0xBB,     accent = 0xFF,     card = 0x2A,     track = 0x48 },
     },
     moments = {
         color = { bg = 0x1B1628, ink = 0xFAF7FF, sub = 0xB4A9CC, accent = 0xE8B468, card = 0x28213A, track = 0x3A3152 },
-        gray  = { bg = 0x1A,     ink = 0xFF,     sub = 0xCC,     accent = 0xFF,     card = 0x2C,     track = 0x4A },
     },
     books = {
         color = { bg = 0x231815, ink = 0xFFF8F0, sub = 0xC8B5A6, accent = 0xE89B5B, card = 0x33241F, track = 0x4A362F },
-        gray  = { bg = 0x1C,     ink = 0xFF,     sub = 0xCC,     accent = 0xFF,     card = 0x2E,     track = 0x4C },
     },
     finished = {
         color = { bg = 0xF6F2EA, ink = 0x1A1816, sub = 0x6E675F, accent = 0xC84B31, card = 0xEDE6DA, track = 0xD5CBBC },
-        gray  = { bg = 0xFF,     ink = 0x00,     sub = 0x55,     accent = 0x00,     card = 0xEE,     track = 0xCC },
     },
     heatmap = {
         color = { bg = 0x12191E, ink = 0xF2F7F5, sub = 0x8FA3AD, accent = 0x3ECF8E, card = 0x1B252C, track = 0x26333C },
-        gray  = { bg = 0x18,     ink = 0xFF,     sub = 0xBB,     accent = 0xFF,     card = 0x2A,     track = 0x46 },
     },
     rhythm = {
         color = { bg = 0x131D36, ink = 0xFFFFFF, sub = 0x99A9CC, accent = 0x64B5F6, card = 0x1D2B4D, track = 0x2B3D66 },
-        gray  = { bg = 0x18,     ink = 0xFF,     sub = 0xBB,     accent = 0xFF,     card = 0x2A,     track = 0x48 },
     },
     author = {
         color = { bg = 0x102420, ink = 0xF5FBF8, sub = 0x9BB8B0, accent = 0x5ED3A6, card = 0x1A3630, track = 0x284C44 },
-        gray  = { bg = 0x1A,     ink = 0xFF,     sub = 0xBB,     accent = 0xFF,     card = 0x2C,     track = 0x48 },
     },
     -- ticket：票根卡（暖纸底）内部的文字颜色，与外层画布的 ink/sub/accent 不同色域。
     summary = {
         color = { bg = 0x111318, ink = 0xFFFFFF, sub = 0x9AA1B0, accent = 0xF5B942, card = 0xFAF7F0, track = 0x262B36,
             ticket = { ink = 0x1A1816, sub = 0x6E675F, acc = 0xC84B31, rule = 0xDDD4C6 } },
-        gray  = { bg = 0x18,     ink = 0xFF,     sub = 0xBB,     accent = 0xFF,     card = 0xFF,     track = 0x44,
-            ticket = { ink = 0x00, sub = 0x55, acc = 0x00, rule = 0xBB } },
     },
 }
+
+--- 黑白墨水屏「无底色」配色：plain 标记卡片 / 徽标 / 按钮不填底，只描 line 细边框。
+--- 白天纯白底黑字，月读桌面夜间（屏幕不整屏反色）纯黑底白字；次要文字用深灰保证对比。
+local PLAIN_DAY = {
+    plain = true,
+    bg = 0xFF, ink = 0x00, sub = 0x44, accent = 0x00, card = 0xFF, track = 0x99, line = 0x00,
+    ticket = { ink = 0x00, sub = 0x44, acc = 0x00, rule = 0x66 },
+}
+local PLAIN_NIGHT = {
+    plain = true,
+    bg = 0x00, ink = 0xFF, sub = 0xBB, accent = 0xFF, card = 0x00, track = 0x66, line = 0xFF,
+    ticket = { ink = 0xFF, sub = 0xBB, acc = 0xFF, rule = 0x99 },
+}
+
+--- 月读桌面夜间：桌面内屏幕不反色，界面要自己画夜间色。
+---@return boolean
+local function desktopNight()
+    local ok, night = pcall(require, "utils.night")
+    return ok and type(night) == "table" and type(night.on) == "function" and night.on() == true
+end
 
 local RewindUI = Modal:extend{
     name = "book_rewind",
@@ -95,8 +108,22 @@ local RewindUI = Modal:extend{
 ---@param id string|nil
 ---@return table
 local function paletteFor(id)
+    if not Theme.colorful() then
+        return desktopNight() and PLAIN_NIGHT or PLAIN_DAY
+    end
     local entry = PALETTES[id or "overview"] or PALETTES.overview
-    return Theme.colorful() and entry.color or entry.gray
+    return entry.color
+end
+
+--- 卡片 / 徽标 / 热力图容器的表面：彩色填 card 实底；黑白无底色，只描一圈细边框。
+---@param pal table
+---@param radius number
+---@return table
+local function cardStyle(pal, radius)
+    if pal.plain then
+        return { border = 1, border_color = pal.line, radius = radius }
+    end
+    return { bg = pal.card, radius = radius }
 end
 
 ---@param size number 物理像素
@@ -234,7 +261,7 @@ local function statStrip(items, width, pal)
             row[#row + 1] = HorizontalSpan:new{ width = gap + spread(i - 1, gaps, slack) }
         end
         row[#row + 1] = Box:new{
-            style = { bg = pal.card, radius = 10 },
+            style = cardStyle(pal, 10),
             width = cw,
             padding = pad,
             VerticalGroup:new{
@@ -281,6 +308,23 @@ local function fillRect(bb, x, y, w, h, col, rad)
     end
 end
 
+---@param bb table
+---@param x number
+---@param y number
+---@param w number
+---@param h number
+---@param bw number
+---@param col any
+---@param rad number|nil
+local function strokeRect(bb, x, y, w, h, bw, col, rad)
+    rad = rad or 0
+    if Blitbuffer.isColor8(col) then
+        bb:paintBorder(x, y, w, h, bw, col, rad)
+    else
+        bb:paintBorderRGB32(x, y, w, h, bw, col, rad)
+    end
+end
+
 --- 全年 53 周 × 7 天阅读热力图（自绘格子，零 365 控件开销）。
 ---@param daily table[]|nil
 ---@param year integer
@@ -309,11 +353,15 @@ local function yearHeatmap(daily, year, width)
     local grid_w = cols * cell + (cols - 1) * gap
     local grid_h = 7 * cell + 6 * gap
 
-    local levels = Theme.colorful()
-        and { 0x1F2C35, 0x1B5E4B, 0x248A69, 0x32B683, 0x5CE6A9 }
-        or  { 0x36,     0x66,     0x99,     0xCC,     0xFF }
+    -- 黑白屏白底：没读的日子留白描细框，读得越多越黑；夜间反过来。
+    local plain = not Theme.colorful()
+    local night = plain and desktopNight()
+    local levels = not plain and { 0x1F2C35, 0x1B5E4B, 0x248A69, 0x32B683, 0x5CE6A9 }
+        or night and { 0x00, 0x55, 0x88, 0xBB, 0xFF }
+        or { 0xFF, 0xAA, 0x77, 0x44, 0x00 }
     local colors = {}
     for i = 1, 5 do colors[i] = Theme.color(levels[i]) end
+    local empty_line = plain and Theme.color(night and 0x66 or 0x99) or nil
 
     local cells = {}
     for d = 0, total_days - 1 do
@@ -336,28 +384,16 @@ local function yearHeatmap(daily, year, width)
     function HM:paintTo(bb, x, y)
         local rad = cell >= 6 and 2 or 0
         for _i, pt in ipairs(cells) do
-            fillRect(bb, x + pt[1] * (cell + gap), y + pt[2] * (cell + gap), cell, cell, colors[pt[3]], rad)
+            local cx, cy = x + pt[1] * (cell + gap), y + pt[2] * (cell + gap)
+            fillRect(bb, cx, cy, cell, cell, colors[pt[3]], rad)
+            if empty_line and pt[3] == 1 then
+                strokeRect(bb, cx, cy, cell, cell, 1, empty_line, rad)
+            end
         end
     end
     return HM:new{}
 end
 
----@param bb table
----@param x number
----@param y number
----@param w number
----@param h number
----@param bw number
----@param col any
----@param rad number|nil
-local function strokeRect(bb, x, y, w, h, bw, col, rad)
-    rad = rad or 0
-    if Blitbuffer.isColor8(col) then
-        bb:paintBorder(x, y, w, h, bw, col, rad)
-    else
-        bb:paintBorderRGB32(x, y, w, h, bw, col, rad)
-    end
-end
 
 --- 全屏故事背景装饰层：纯底色 + 克制的几何光晕/圆环/画廊细框，打破纯色 PPT 感。
 ---@param w number
@@ -373,7 +409,10 @@ local function storyBackdrop(w, h, card_id, pal)
     function BG:getSize() return Geom:new{ w = w, h = h } end
     function BG:paintTo(bb, x, y)
         fillRect(bb, x, y, w, h, bg, 0)
-        if card_id == "overview" then
+        -- 黑白屏不画光晕圆 / 装饰圆环 / 画廊细框，保持干净留白。
+        if pal.plain then
+            return
+        elseif card_id == "overview" then
             local r = math.floor(w * 0.42)
             fillRect(bb, x + w - r, y - math.floor(r * 0.35), r * 2, r * 2, soft, r)
             strokeRect(bb, x + w - r - Theme.px(18), y - math.floor(r * 0.35) - Theme.px(18),
@@ -403,12 +442,17 @@ end
 ---@param ticket_w number 票根总宽
 ---@param bg_color any 外部背景色（用于画左右半圆缺口）
 ---@param dash_color any 虚线颜色
+---@param notch_line any|nil 票根边框色；给了就沿半圆缺口内侧描一圈（黑白屏票根与底色同色，
+---  缺口圆盖掉两侧边框后只剩两段断口，描边后缺口才连得上边框）
+---@param notch_bw number|nil 缺口描边宽度（物理像素，与票根边框一致）
 ---@return table widget
-local function ticketTearLine(ticket_w, bg_color, dash_color)
+local function ticketTearLine(ticket_w, bg_color, dash_color, notch_line, notch_bw)
     local r = Theme.px(9)
     local h = r * 2
     local bg = Theme.color(bg_color)
     local dc = Theme.color(dash_color)
+    local nl = notch_line and Theme.color(notch_line) or nil
+    local nbw = math.max(1, notch_bw or 1)
     local W = Widget:extend{}
     function W:getSize() return Geom:new{ w = ticket_w, h = h } end
     function W:paintTo(bb, x, y)
@@ -423,6 +467,13 @@ local function ticketTearLine(ticket_w, bg_color, dash_color)
         end
         fillRect(bb, x - r, y, r * 2, r * 2, bg, r)
         fillRect(bb, x + ticket_w - r, y, r * 2, r * 2, bg, r)
+        if nl then
+            -- 先整圆描边，再用底色抹掉票根外侧的半圈，只留下朝票根内部凹进去的半圆弧。
+            strokeRect(bb, x - r, y, r * 2, r * 2, nbw, nl, r)
+            fillRect(bb, x - r - nbw, y - nbw, r + nbw, r * 2 + nbw * 2, bg, 0)
+            strokeRect(bb, x + ticket_w - r, y, r * 2, r * 2, nbw, nl, r)
+            fillRect(bb, x + ticket_w, y - nbw, r + nbw, r * 2 + nbw * 2, bg, 0)
+        end
     end
     return W:new{}
 end
@@ -517,19 +568,18 @@ local function storyOverview(_self, d, cw, pal)
     return VerticalGroup:new(rows)
 end
 
---- Story 2：这一年的三个瞬间（序章第一本 / 最晚深夜 / 最忘我一天）。
-local function storyMoments(self, d, cw, pal)
-    local rows = {
-        align = "left",
-        Text.line("caption", _("记忆锚点"), { color = pal.accent, bold = true }),
-        VerticalSpan:new{ width = Theme.px(6) },
-        Text.box("hero", _("这一年的三个瞬间"), cw, {
-            align = "left", color = pal.ink, transparent = true,
-            face = Text.face("hero", 32),
-        }),
-        VerticalSpan:new{ width = Theme.px(20) },
-    }
+--- 根据实际展示的瞬间数量生成标题，避免缺深夜等锚点时仍写死「三个瞬间」。
+---@param count integer
+---@return string
+function RewindUI.momentsTitle(count)
+    if count == 1 then return _("这一年的一个瞬间") end
+    if count == 2 then return _("这一年的两个瞬间") end
+    if count == 3 then return _("这一年的三个瞬间") end
+    return _("这一年的瞬间")
+end
 
+--- Story 2：这一年的瞬间（序章第一本 / 最晚深夜 / 最忘我一天，标题随实际卡片数变化）。
+local function storyMoments(self, d, cw, pal)
     local function momentCard(tag, headline, subline, book)
         local pad = Theme.px(14)
         local cov_w = Theme.px(48)
@@ -554,13 +604,12 @@ local function storyMoments(self, d, cw, pal)
                 info,
             }
         end
-        return Box:new{ style = { bg = pal.card, radius = 12 }, width = cw, padding = pad, inner }
+        return Box:new{ style = cardStyle(pal, 12), width = cw, padding = pad, inner }
     end
 
-    local cards_added = 0
+    local moments = {}
     if d.first_moment then
-        cards_added = cards_added + 1
-        rows[#rows + 1] = momentCard(
+        moments[#moments + 1] = momentCard(
             T(_("序章 · %1"), d.first_moment.ymd),
             T(_("《%1》"), Stats.bookTitle(d.first_moment.book)),
             _("这一年翻开的第一本书"),
@@ -568,9 +617,7 @@ local function storyMoments(self, d, cw, pal)
         )
     end
     if d.latest_night then
-        if cards_added > 0 then rows[#rows + 1] = VerticalSpan:new{ width = Theme.px(12) } end
-        cards_added = cards_added + 1
-        rows[#rows + 1] = momentCard(
+        moments[#moments + 1] = momentCard(
             T(_("深夜 · %1  %2"), d.latest_night.ymd, d.latest_night.time_text),
             T(_("《%1》"), Stats.bookTitle(d.latest_night.book)),
             _("这一年最晚还在翻书的时刻"),
@@ -578,17 +625,31 @@ local function storyMoments(self, d, cw, pal)
         )
     end
     if d.best_day and (d.best_day_seconds or 0) > 0 then
-        if cards_added > 0 then rows[#rows + 1] = VerticalSpan:new{ width = Theme.px(12) } end
         local btitle = d.best_day_book and T(_("《%1》"), Stats.bookTitle(d.best_day_book)) or (d.best_day_text or "—")
         local sub = d.best_day_book
             and T(_("这一天一共沉浸了 %1"), d.best_day_text or "—")
             or _("全年读得最忘我的一天")
-        rows[#rows + 1] = momentCard(
+        moments[#moments + 1] = momentCard(
             T(_("忘我 · %1"), d.best_day),
             btitle,
             sub,
             d.best_day_book
         )
+    end
+
+    local rows = {
+        align = "left",
+        Text.line("caption", _("记忆锚点"), { color = pal.accent, bold = true }),
+        VerticalSpan:new{ width = Theme.px(6) },
+        Text.box("hero", RewindUI.momentsTitle(#moments), cw, {
+            align = "left", color = pal.ink, transparent = true,
+            face = Text.face("hero", 32),
+        }),
+        VerticalSpan:new{ width = Theme.px(20) },
+    }
+    for i, card_widget in ipairs(moments) do
+        if i > 1 then rows[#rows + 1] = VerticalSpan:new{ width = Theme.px(12) } end
+        rows[#rows + 1] = card_widget
     end
     return VerticalGroup:new(rows)
 end
@@ -622,7 +683,7 @@ local function storyBooks(self, d, cw, pal)
         end
         rows[#rows + 1] = VerticalSpan:new{ width = Theme.px(12) }
         rows[#rows + 1] = Box:new{
-            style = { bg = pal.card, radius = 16 },
+            style = cardStyle(pal, 16),
             padding = Theme.px(8),
             HorizontalGroup:new{
                 align = "center",
@@ -727,7 +788,7 @@ local function storyHeatmap(_self, d, cw, pal)
         VerticalSpan:new{ width = Theme.px(6) },
         Text.line("body", T(_("占全年 %1% 的日子翻开过书"), year_pct), { width = cw, color = pal.sub }),
         VerticalSpan:new{ width = Theme.px(24) },
-        Box:new{ style = { bg = pal.card, radius = 12 }, width = cw, padding = pad, hm },
+        Box:new{ style = cardStyle(pal, 12), width = cw, padding = pad, hm },
     }
 
     local kpis = {}
@@ -747,17 +808,31 @@ local function storyHeatmap(_self, d, cw, pal)
     return VerticalGroup:new(rows)
 end
 
---- Story 5：阅读节律（星夜靛蓝 + 6 时段柱状图 + 3 项习惯指标）。
+--- Story 5：阅读节律（星夜靛蓝 + 6 时段柱状图，无逐小时数据时降级为 12 月柱状图 + 习惯指标）。
 local function storyRhythm(_self, d, card, cw, pal)
     local pts, total = Stats.periodPoints(d.hours)
-    local peak_val = 0
-    for _i, p in ipairs(pts) do
-        if p.value > peak_val then peak_val = p.value end
+    local caption = _("你最偏爱的阅读时刻")
+    local peak_val, pct = 0, 0
+    if total > 0 then
+        for _i, p in ipairs(pts) do
+            if p.value > peak_val then peak_val = p.value end
+        end
+        pct = math.floor(peak_val * 100 / total + 0.5)
+    else
+        caption = _("你最投入的阅读月份")
+        pts = {}
+        local m_total = 0
+        for m = 1, 12 do
+            local sec = d.months and (d.months[m] or 0) or 0
+            m_total = m_total + sec
+            if sec > peak_val then peak_val = sec end
+            pts[m] = { label = tostring(m), value = sec }
+        end
+        pct = m_total > 0 and math.floor(peak_val * 100 / m_total + 0.5) or 0
     end
-    local pct = total > 0 and math.floor(peak_val * 100 / total + 0.5) or 0
     local rows = {
         align = "center",
-        Text.line("caption", _("你最偏爱的阅读时刻"), { color = pal.accent, bold = true }),
+        Text.line("caption", caption, { color = pal.accent, bold = true }),
         VerticalSpan:new{ width = Theme.px(12) },
         Text.box("hero", card.value or "—", cw, {
             align = "center", color = pal.ink, transparent = true,
@@ -910,7 +985,7 @@ local function storySummary(self, d, card, cw, pal, for_export)
     bottom_rows[#bottom_rows + 1] = ticketBarcode((d.year or 2026) * 131 + (d.total_seconds or 0), math.floor(pw * 0.68), rule_c)
 
     local card_box = Box:new{
-        style = { bg = pal.card, radius = 16 },
+        style = cardStyle(pal, 16),
         width = cw,
         padding = 0,
         VerticalGroup:new{
@@ -918,7 +993,8 @@ local function storySummary(self, d, card, cw, pal, for_export)
             VerticalSpan:new{ width = pad },
             top_part,
             VerticalSpan:new{ width = Theme.px(6) },
-            ticketTearLine(cw, pal.bg, rule_c),
+            ticketTearLine(cw, pal.bg, pal.plain and pal.line or rule_c,
+                pal.plain and pal.line or nil, Theme.px(1)),
             VerticalSpan:new{ width = Theme.px(6) },
             VerticalGroup:new(bottom_rows),
             VerticalSpan:new{ width = Theme.px(16) },
@@ -929,7 +1005,7 @@ local function storySummary(self, d, card, cw, pal, for_export)
     local actions = HorizontalGroup:new{
         align = "center",
         pill(_("生成分享图"), {
-            bg = pal.card, color = ink, icon = "share", role = "body",
+            bg = pal.card, border = pal.plain and pal.line or nil, color = ink, icon = "share", role = "body",
             pad_x = 18, pad_y = 10,
             callback = Guard.wrap("rewind share", function() self:share() end),
         }),
@@ -1109,7 +1185,8 @@ function RewindUI:updateView()
     local left_ctrl
     if #years > 1 and self.year then
         left_ctrl = pill(T(_("%1 ▾"), self.year), {
-            bg = pal.track, color = pal.ink, pad_x = 12, pad_y = 6,
+            bg = pal.plain and pal.bg or pal.track, border = pal.plain and pal.line or nil,
+            color = pal.ink, pad_x = 12, pad_y = 6,
             callback = Guard.wrap("rewind year", function() self:pickYear() end),
         })
     elseif self.year then
