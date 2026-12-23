@@ -8,6 +8,7 @@
 # 设备端脚本脱离 ssh 会话执行（SSH 服务本身跑在 KOReader 里）；约 40 秒后恢复。
 #
 # 用法：tools/kindle_restart.sh [host]（默认 192.168.100.124，端口 2222）
+# reader 已经不在（崩溃 / 被杀 / 自己退出）时跳过休眠-唤醒-TERM，直接脱离会话拉起。
 set -euo pipefail
 HOST="${1:-192.168.100.124}"
 
@@ -21,13 +22,16 @@ waitState() {
     while [ "$(lipc-get-prop com.lab126.powerd state)" != "$1" ] && [ $i -lt 20 ]; do sleep 1; i=$((i+1)); done
     echo "state $1 after $i s"
 }
-READER=$(pgrep -o reader.lua) || exit 1
-P=$(awk '{print $4}' /proc/$READER/stat)
-lipc-set-prop -i com.lab126.powerd powerButton 1; waitState screenSaver; sleep 3
-lipc-set-prop -i com.lab126.powerd powerButton 1; waitState active; sleep 3
-kill -TERM "$READER"
-i=0; while [ -d /proc/$P ] && [ $i -lt 60 ]; do sleep 1; i=$((i+1)); done
-echo "old exited after $i s"
+if READER=$(pgrep -o reader.lua); then
+    P=$(awk '{print $4}' /proc/$READER/stat)
+    lipc-set-prop -i com.lab126.powerd powerButton 1; waitState screenSaver; sleep 3
+    lipc-set-prop -i com.lab126.powerd powerButton 1; waitState active; sleep 3
+    kill -TERM "$READER"
+    i=0; while [ -d /proc/$P ] && [ $i -lt 60 ]; do sleep 1; i=$((i+1)); done
+    echo "old exited after $i s"
+else
+    echo "no reader.lua running; launching cold"
+fi
 # /mnt/us 是 FUSE（fsp），唤醒 + 原生框架恢复期间会短暂 Stale file handle。
 i=0; until cd /mnt/us/koreader 2>/dev/null || [ $i -ge 30 ]; do sleep 1; i=$((i+1)); done
 echo "cd after $i s"
