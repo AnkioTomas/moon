@@ -711,8 +711,12 @@ local function pullCovers(self, run, done)
                 { timeout = require("http.timeout").net(1) }, function(ok)
                 if run.cancelled then return end
                 if ok then
-                    os.remove(target)
-                    os.rename(target .. ".part", target)
+                    -- 同盘 rename 直接原子覆盖，不先删旧封面：改名失败时旧封面还在。
+                    local renamed, rerr = os.rename(target .. ".part", target)
+                    if not renamed then
+                        os.remove(target .. ".part")
+                        require("utils.log").warn("book webdav cover persist failed", target, rerr)
+                    end
                 else
                     os.remove(target .. ".part")
                 end

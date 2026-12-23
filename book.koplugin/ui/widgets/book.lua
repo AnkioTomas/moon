@@ -158,8 +158,12 @@ local function persistCover(book, path)
         os.remove(tmp)
         return
     end
-    os.remove(target)
-    os.rename(tmp, target)
+    -- 同盘 rename 直接原子覆盖，不先删旧封面：改名失败时旧封面还在。
+    local renamed, rerr = os.rename(tmp, target)
+    if not renamed then
+        os.remove(tmp)
+        require("utils.log").warn("book cover persist failed", target, rerr)
+    end
 end
 
 --- 远程封面落盘到本地封面缓存（锁屏海报预取复用）。

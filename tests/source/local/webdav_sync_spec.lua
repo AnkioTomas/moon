@@ -971,6 +971,28 @@ do
     books = {}
 end
 
+-- 封面落盘改名失败：清掉 .part，不先删旧封面，同步不中断
+do
+    local dav = fakeDav()
+    dav:put(ROOT .. "/fail.epub", "x")
+    putSync(dav, { { filename = "fail.epub" } })
+    dav:put(ROOT .. "/.Moon+/Cover/fail.epub_2.png", "PNG-fail")
+    local target = Paths.coverPath("webdav://fail.epub", "local")
+    os.remove(target)
+    local original_rename = os.rename
+    os.rename = function(from, to)
+        if to == target then return nil, "EIO" end
+        return original_rename(from, to)
+    end
+    local c = client(dav)
+    local ok = refresh(c)
+    os.rename = original_rename
+    Assert.is_true(ok, "封面落盘失败不让整次同步失败")
+    Assert.is_nil(readFile(target))
+    Assert.is_nil(readFile(target .. ".part"), "改名失败清掉 .part")
+    os.remove(target .. ".part")
+end
+
 -- 本地书库目录：刷新时合并（本地新书上传进书目、收编绝对路径身份）；远端书按需下载到这里。
 do
     local L = require("support.config").dir() .. "/webdav-mirror"

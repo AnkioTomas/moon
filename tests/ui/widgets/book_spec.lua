@@ -457,6 +457,34 @@ do
 end
 
 
+-- persistCover：落盘改名失败时清掉 .part 并记日志，不先删掉已有封面
+do
+    local Paths = require("utils.paths")
+    local old = Paths.coverPath
+    local dir = os.tmpname()
+    os.remove(dir)
+    local src, target = dir .. ".src", dir .. ".cover"
+    Paths.coverPath = function() return target end
+    local f = assert(io.open(src, "wb")); f:write("PNG"); f:close()
+    local original_rename, original_remove = os.rename, os.remove
+    local removed = {}
+    os.rename = function(from, to)
+        if to == target then return nil, "EIO" end
+        return original_rename(from, to)
+    end
+    os.remove = function(path) removed[#removed + 1] = path; return original_remove(path) end
+    Book.persistCover({ source_id = "s", stable_id = "b" }, src)
+    os.rename, os.remove = original_rename, original_remove
+    Assert.is_nil(io.open(target, "rb"), "改名失败不落盘")
+    Assert.is_nil(io.open(target .. ".part", "rb"), "改名失败清掉 .part")
+    local removed_target = false
+    for _, path in ipairs(removed) do if path == target then removed_target = true end end
+    Assert.is_false(removed_target, "不再先删旧封面")
+    os.remove(src)
+    Paths.coverPath = old
+end
+
+
 -- #140：书库「仅文字封面」默认不影响首页；home_text_cover 才让首页也跳过封面图。
 do
     local mode, home_flag, style = ui_conf.library_cover_mode, ui_conf.home_text_cover, ui_conf.library_text_cover_style
