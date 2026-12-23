@@ -381,16 +381,29 @@ function Patch.apply()
         end
     end)
 
-    -- URL 主机是 IPv6 字面量时 Host 要带方括号，否则对端按 RFC 拆不开。
+    -- turbo 的 Host 头只写 hostname：IPv6 字面量要带方括号，非默认端口要带 :port（RFC 9110 §7.2）。
+    -- 否则按 Host 拼绝对链接的服务端（Komga OPDS 等）会把端口丢掉，下一跳落到 80 端口。
     wrap(HTTPClient, "_prepare_http_request", function(orig)
         return function(self)
             local host = self.hostname
-            if type(host) ~= "string" or not host:find(":", 1, true) or host:sub(1, 1) == "[" then
+            if type(host) ~= "string" then
                 return orig(self)
             end
-            self.hostname = "[" .. host .. "]"
-            local req = orig(self)
+            local value = host
+            if value:find(":", 1, true) and value:sub(1, 1) ~= "[" then
+                value = "[" .. value .. "]"
+            end
+            local port = tonumber(self.port)
+            if port and port ~= (self.schema == "https" and 443 or 80) then
+                value = value .. ":" .. port
+            end
+            if value == host then
+                return orig(self)
+            end
+            self.hostname = value
+            local ok, req = pcall(orig, self)
             self.hostname = host
+            if not ok then error(req, 0) end
             return req
         end
     end)
