@@ -119,6 +119,7 @@ package.preload["book.books_db"] = function()
             db_row = db_row or {}
             for key, value in pairs(row) do db_row[key] = value end
             db_row.deleted = 0
+            db_row.hidden = 0 -- 同 BookDB.upsertLocal：重新入库清软删除
             return upsert_ok
         end,
     }
@@ -893,6 +894,16 @@ Assert.contains(Kit.texts(page), "加入书库")
 page:addToShelf()
 Assert.eq(Themed.last("toast").text, "已加入书库：新搜到的书")
 Assert.contains(Kit.texts(page), "开始阅读", "书源加入后主按钮立刻改成开始阅读")
+page:close()
+db_row = nil
+
+-- 软删除（deleted=0, hidden=1）的书不在书架上：书城仍给「加入书库」，加入后回到开始阅读。
+db_row = { deleted = 0, hidden = 1, title = "软删除的书", percent = 0 }
+Detail.open(desktop, "store", { source_id = "wechat", stable_id = "w-soft", title = "软删除的书" })
+page = desktop.detail
+Assert.contains(Kit.texts(page), "加入书库", "软删除的书在书城应能重新加入书库")
+page:addToShelf()
+Assert.contains(Kit.texts(page), "开始阅读")
 page:close()
 db_row = nil
 

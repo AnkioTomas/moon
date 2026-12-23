@@ -296,6 +296,7 @@ function BookDB.upsert(row)
             cover=COALESCE(NULLIF(excluded.cover, ''), books.cover),
             path=COALESCE(excluded.path, books.path),
             inserted_at=CASE WHEN books.inserted_at=0 THEN excluded.inserted_at ELSE books.inserted_at END,
+            hidden=CASE WHEN books.deleted=1 THEN 0 ELSE books.hidden END,
             deleted=0,
             sync_status=0;]],
         source_id,
@@ -365,6 +366,12 @@ function BookDB.upsertRemote(row, overwrite, dated)
                 WHEN excluded.deleted=0 AND (?=1 OR books.inserted_at=0)
                     THEN excluded.inserted_at
                 ELSE books.inserted_at END,
+            -- 墓碑（deleted=1）经远端重新上架：清掉软删除残留，否则 deleted=0 却仍 hidden=1 看不见。
+            -- 在架的软删除书（deleted=0, hidden=1）远端同步不碰 hidden。
+            hidden=CASE
+                WHEN books.sync_status=0 THEN books.hidden
+                WHEN ?=1 AND excluded.deleted=0 AND books.deleted=1 THEN 0
+                ELSE books.hidden END,
             deleted=CASE
                 WHEN books.sync_status=0 THEN books.deleted
                 WHEN ?=1 THEN excluded.deleted
@@ -378,6 +385,7 @@ function BookDB.upsertRemote(row, overwrite, dated)
         deleted, readAt(row.read_at),
         row.category_authoritative and 1 or 0,
         authored and 1 or 0,
+        has_membership and 1 or 0,
         has_membership and 1 or 0, has_membership and 1 or 0
     ) ~= nil and BookDB.setMeta(row, overwrite)
 end
@@ -394,8 +402,9 @@ function BookDB.upsertRemoteMany(rows)
     end) == true
 end
 
---- 用户编辑/刮削写入展示元数据。新行与复活的墓碑标脏；已有行保留 sync_status
+--- 用户主动写入（书城「加入书库」、编辑、刮削）。新行与复活的墓碑标脏；已有行保留 sync_status
 --- （纯本地扫盘 reconcile 只下架已同步行），有远端的源自己标脏上行（local WebDAV 见 pushBookAsync）。
+--- 同时清 hidden：用户主动加入 / 编辑的书要在书架可见，软删除过的书重新加入书库不能仍被隐藏。
 ---@param row table
 ---@return boolean
 function BookDB.upsertLocal(row)
@@ -413,6 +422,7 @@ function BookDB.upsertLocal(row)
             series=excluded.series, intro=excluded.intro,
             inserted_at=CASE WHEN books.inserted_at=0 THEN excluded.inserted_at ELSE books.inserted_at END,
             deleted=0,
+            hidden=0,
             sync_status=CASE WHEN books.deleted=1 THEN 0 ELSE books.sync_status END;]],
         source_id, stable_id, row.title, row.authors,
         row.category, row.series, row.intro, now
@@ -519,6 +529,8 @@ function BookDB.hideMissing(source_id, keep)
 end
 
 --- 设置书架成员：on_shelf=true → deleted=0；false → deleted=1（软删待同步）。
+--- 标删（彻底删除）时清 hidden，不留 deleted=1, hidden=1；从墓碑恢复在架（原 deleted=1）同样清 hidden。
+--- 原本就在架的行（如编辑后标脏）不动 hidden，软删除语义保留。
 ---@param source_id string
 ---@param stable_id string
 ---@param on_shelf boolean
@@ -527,12 +539,14 @@ end
 function BookDB.setLibraryMembership(source_id, stable_id, on_shelf, clear_path)
     local deleted = on_shelf and 0 or 1
     if clear_path and not on_shelf then
-        return DB.exec([[UPDATE books SET deleted=1, path=NULL, sync_status=0
+        return DB.exec([[UPDATE books SET deleted=1, hidden=0, path=NULL, sync_status=0
             WHERE source_id=? AND stable_id=?;]], source_id, stable_id) ~= nil
     end
-    return DB.exec([[UPDATE books SET deleted=?, sync_status=0
+    return DB.exec([[UPDATE books SET
+            hidden=CASE WHEN ?=1 OR deleted=1 THEN 0 ELSE hidden END,
+            deleted=?, sync_status=0
         WHERE source_id=? AND stable_id=?;]],
-        deleted, source_id, stable_id) ~= nil
+        deleted, deleted, source_id, stable_id) ~= nil
 end
 
 --- 本地删除：标 deleted=1、sync_status=0。书架立刻消失，等同步时推云端真删。

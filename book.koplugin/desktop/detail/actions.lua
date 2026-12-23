@@ -25,7 +25,8 @@ function Detail:storeReadableBook()
     local book = self.book
     if storeBackend(book) or not (book.source_id and book.stable_id) then return nil end
     local row = require("book.books_db").get(book.source_id, book.stable_id)
-    if not row or tonumber(row.deleted) ~= 0 then return nil end
+    -- 软删除（hidden=1）的书不在书架上：书城仍给「加入书库」，点按经 upsertLocal 清 hidden 重新可见。
+    if not row or tonumber(row.deleted) ~= 0 or tonumber(row.hidden) == 1 then return nil end
     if book.percent == nil then
         local prog = require("book.progress_db").get(book.source_id, book.stable_id)
         if prog then book.percent = math.floor((tonumber(prog.fraction) or 0) * 100 + 0.5) end
