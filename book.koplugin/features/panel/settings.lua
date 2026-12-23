@@ -82,7 +82,7 @@ local function optionRows(desktop, options)
         rows[#rows + 1] = function(iw)
             local status
             if not option.available then
-                status = _("当前设备不可用")
+                status = option.unavailable_reason or _("当前设备不可用")
             elseif option.enabled then
                 status = T(_("第 %1 位"), option.position)
             else

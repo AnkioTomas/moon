@@ -29,3 +29,11 @@ Assert.is_nil(requested, "不支持的文档不创建状态、不启动扫描")
 settings.enabled = false
 Assert.is_false(action.available({ ui = nil }), "关闭后不提供快捷动作")
 Assert.is_false(action.available({ ui = ui }))
+
+-- 不可用原因区分版本不足与开关未开，不再误报「当前设备不可用」（#217）
+supported = false
+settings.enabled = true
+Assert.eq(action.unavailable_reason(), "需 KOReader v2026.07.2-46+")
+supported = true
+settings.enabled = false
+Assert.eq(action.unavailable_reason(), "未开启功能总开关")

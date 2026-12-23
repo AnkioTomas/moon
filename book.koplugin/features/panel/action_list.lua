@@ -154,6 +154,15 @@ local function create(scope, settings_key, order_fn)
         for _idx, action_id in ipairs(order_fn()) do
             local action = Registry.get(action_id)
             if action then
+                local available = Registry.available(action, SETTINGS_CTX)
+                local unavailable_reason
+                if not available then
+                    if type(action.unavailable_reason) == "function" then
+                        unavailable_reason = action.unavailable_reason(SETTINGS_CTX)
+                    elseif type(action.unavailable_reason) == "string" then
+                        unavailable_reason = action.unavailable_reason
+                    end
+                end
                 result[#result + 1] = {
                     id = action_id,
                     scope = scope,
@@ -163,7 +172,8 @@ local function create(scope, settings_key, order_fn)
                     hint = action.hint,
                     enabled = enabled[action_id] ~= nil,
                     position = enabled[action_id],
-                    available = Registry.available(action, SETTINGS_CTX),
+                    available = available,
+                    unavailable_reason = unavailable_reason,
                 }
             end
         end

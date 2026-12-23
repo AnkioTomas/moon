@@ -14,6 +14,14 @@ function Panel.actions()
             return require("utils.settings").get("features.fontmap").enabled and FontMap.supported()
                 and (not ctx or not ctx.ui or FontMap.available(ctx.ui))
         end,
+        unavailable_reason = function()
+            if not require("features.fontmap").supported() then
+                return _("需 KOReader v2026.07.2-46+")
+            end
+            if not require("utils.settings").get("features.fontmap").enabled then
+                return _("未开启功能总开关")
+            end
+        end,
         run = function(ctx)
             local FontMap = require("features.fontmap")
             if not FontMap.available(ctx.ui) then return end

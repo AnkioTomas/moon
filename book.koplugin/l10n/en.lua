@@ -3104,4 +3104,7 @@ return {
     ["阅读节律"] = "Reading rhythm",
     ["阅读足迹"] = "Reading footprint",
     ["首本 %1《%2》 · 末本 %3《%4》"] = "First %1 “%2” · Last %3 “%4”",
+    ["需 KOReader v2026.07.2-46+"] = "Requires KOReader v2026.07.2-46+",
+    ["未开启功能总开关"] = "Feature switch is off",
+    ["需要 KOReader v2026.07.2-46 及以上版本"] = "Requires KOReader v2026.07.2-46 or newer",
 }

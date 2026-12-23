@@ -21,7 +21,9 @@ function Setting.entries(desktop)
             return require("ui.themes.widgets.row").widget({
                 width = iw, chevron = false, kind = "toggle", icon = "font_download",
                 title = _("书内字体映射"),
-                subtitle = _("将书中指定的字体替换为本机字体"),
+                subtitle = require("features.fontmap").supported()
+                    and _("将书中指定的字体替换为本机字体")
+                    or _("需要 KOReader v2026.07.2-46 及以上版本"),
                 status = settings.enabled and _("开") or _("关"), status_on = settings.enabled,
                 callback = function()
                     settings.enabled = not settings.enabled
