@@ -137,22 +137,34 @@ function Setting.hasNonAlnum(path)
     return type(path) == "string" and path:find("[^A-Za-z0-9_/-]") ~= nil
 end
 
---- 列出可作书库的子目录名（排序，跳过 .sdr）；目录不可读（如 Android 的 /storage）返回 nil, err。
+--- 列出可作书库的子目录名（排序，跳过 .sdr）；目录不可读（如 Android 的 /storage）时，
+--- 若存在已知存储根或已访问子路径则合成子目录，否则返回 nil, err。
 ---@param path string
+---@param remembered table<string, boolean>|string[]|nil
 ---@return string[]|nil, string|nil
-function Setting.subdirs(path)
+function Setting.subdirs(path, remembered)
     local lfs = require("libs/libkoreader-lfs")
+    local Storage = require("utils.storage")
     local ok, iter, state = pcall(lfs.dir, path)
-    if not ok then return nil, tostring(iter) end
-    local names = {}
-    for name in iter, state do
-        -- KOReader 的 .sdr 边车目录不是书库目录，不列出
-        local full = path == "/" and "/" .. name or path .. "/" .. name
-        if name ~= "." and name ~= ".." and name:sub(-4) ~= ".sdr"
-            and lfs.attributes(full, "mode") == "directory" then
+    local names, seen = {}, {}
+    if ok then
+        for name in iter, state do
+            -- KOReader 的 .sdr 边车目录不是书库目录，不列出
+            local full = path == "/" and "/" .. name or path .. "/" .. name
+            if name ~= "." and name ~= ".." and name:sub(-4) ~= ".sdr"
+                and lfs.attributes(full, "mode") == "directory" then
+                seen[name] = true
+                names[#names + 1] = name
+            end
+        end
+    end
+    for _idx, name in ipairs(Storage.syntheticChildren(path, remembered)) do
+        if name:sub(-4) ~= ".sdr" and not seen[name] then
+            seen[name] = true
             names[#names + 1] = name
         end
     end
+    if not ok and #names == 0 then return nil, tostring(iter) end
     table.sort(names)
     return names
 end
@@ -161,10 +173,7 @@ end
 ---@param path string|nil
 ---@return boolean
 function Setting.usableDir(path)
-    local lfs = require("libs/libkoreader-lfs")
-    return type(path) == "string" and path ~= ""
-        and lfs.attributes(path, "mode") == "directory"
-        and Setting.subdirs(path) ~= nil
+    return require("utils.storage").isReadableDir(path)
 end
 
 --- 选目录起点回退：home_dir → 数据目录父路径 → 数据目录。不要无脑落到 /（Android 根常不可读）。
@@ -201,6 +210,7 @@ function Setting.open(on_saved, desktop)
     local start_path = Setting.resolveStart(cfg.path)
 
     local list
+    local visited = { [start_path] = true }
     ---@param dir string
     ---@param name string
     ---@return string
@@ -208,11 +218,12 @@ function Setting.open(on_saved, desktop)
         return dir == "/" and "/" .. name or dir .. "/" .. name
     end
     local enter
-    --- 一层目录的列表项：确认行、上一级（根目录没有）、按名排序的子目录。
+    --- 一层目录的列表项：确认行（仅可读目录）、上一级（根目录没有）、按名排序的子目录。
     ---@param path string
-    ---@return table[]
+    ---@return table[]|nil
     local function entries(path)
-        local names, err = Setting.subdirs(path)
+        visited[path] = true
+        local names, err = Setting.subdirs(path, visited)
         if not names then
             require("utils.log").warn("book local picker skip unreadable dir", path, err)
             return nil
@@ -247,22 +258,25 @@ function Setting.open(on_saved, desktop)
             local relocate = _("只是给书分类的话，请留在当前书库目录下建文件夹（最多两层，并打开「按文件夹分类」）。换目录后，把同一本书移进新目录再扫描，阅读记录会跟过来。")
             warning = warning and (warning .. "\n\n" .. relocate) or relocate
         end
-        local items = { { text = _("使用此目录"), icon = "check", keep_open = warning ~= nil, callback = function()
-            if not warning then return save() end
-            require("ui.themes.widgets.confirm"):new{
-                text = warning,
-                ok_text = _("仍然使用"),
-                cancel_text = _("重新选择"),
-                ok_callback = function()
-                    list:close()
-                    save()
-                end,
-            }:show()
-        end } }
+        local items = {}
+        if Setting.usableDir(path) then
+            items[#items + 1] = { text = _("使用此目录"), icon = "check", keep_open = warning ~= nil, callback = function()
+                if not warning then return save() end
+                require("ui.themes.widgets.confirm"):new{
+                    text = warning,
+                    ok_text = _("仍然使用"),
+                    cancel_text = _("重新选择"),
+                    ok_callback = function()
+                        list:close()
+                        save()
+                    end,
+                }:show()
+            end }
+        end
         local parent = path ~= "/" and (path:match("^(.*)/[^/]+$") or "")
         if parent == "" then parent = "/" end
-        -- Android 的 /storage 等上级目录不可读：读不了就不给「..」，停在可读的根
-        if parent and Setting.subdirs(parent) then
+        -- Android 的 /storage/emulated、/storage 虽不可直接列目录，但有已知存储根/已访问子项时允许继续上翻。
+        if parent and Setting.subdirs(parent, visited) then
             items[#items + 1] = { text = "..", icon = "arrow_upward", keep_open = true,
                 callback = function() enter(parent) end }
         end

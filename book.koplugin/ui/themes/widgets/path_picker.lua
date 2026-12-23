@@ -30,6 +30,7 @@ require("l10n").apply()
 local lfs = require("libs/libkoreader-lfs")
 local List = require("ui.themes.widgets.list")
 local ImageFile = require("utils.image")
+local Storage = require("utils.storage")
 local _ = require("gettext")
 
 local THUMB = 40 -- 缩略图边长（逻辑像素），Row 会再夹到行高内
@@ -72,6 +73,7 @@ function PathPicker:init()
     if lfs.attributes(start, "mode") == "file" then self.picked = start end
     while lfs.attributes(start, "mode") ~= "directory" do start = parent(start) end
     self.path = start
+    self._visited = { [start] = true }
     self.items = self:listing()
     self:decorate()
     List.init(self)
@@ -82,17 +84,26 @@ end
 ---@return string[] dirs
 ---@return string[] files
 function PathPicker:scan()
-    local dirs, files = {}, {}
+    local dirs, files, seen = {}, {}, {}
     local ok, iter, state = pcall(lfs.dir, self.path)
-    if not ok then return dirs, files end
-    for name in iter, state do
-        if name ~= "." and name ~= ".." and (self.show_hidden or name:sub(1, 1) ~= ".") then
-            local mode = lfs.attributes(join(self.path, name), "mode")
-            if mode == "directory" then
-                dirs[#dirs + 1] = name
-            elseif mode == "file" and self.select_file and (not self.filter or self.filter(name)) then
-                files[#files + 1] = name
+    if ok then
+        for name in iter, state do
+            if name ~= "." and name ~= ".." and (self.show_hidden or name:sub(1, 1) ~= ".") then
+                local mode = lfs.attributes(join(self.path, name), "mode")
+                if mode == "directory" then
+                    seen[name] = true
+                    dirs[#dirs + 1] = name
+                elseif mode == "file" and self.select_file and (not self.filter or self.filter(name)) then
+                    files[#files + 1] = name
+                end
             end
+        end
+    end
+    -- Android 不可读父目录（/storage/emulated、/storage）或漏列外置卡时，补入已知可读存储根子项。
+    for _idx, name in ipairs(Storage.syntheticChildren(self.path, self._visited)) do
+        if not seen[name] and (self.show_hidden or name:sub(1, 1) ~= ".") then
+            seen[name] = true
+            dirs[#dirs + 1] = name
         end
     end
     local function byName(a, b) return a:lower() < b:lower() end
@@ -135,6 +146,8 @@ end
 ---@param dir string
 function PathPicker:enter(dir)
     self.path = dir
+    self._visited = self._visited or {}
+    self._visited[dir] = true
     self:decorate()
     self.items = self:listing()
     self.page = self:checkedPage()
