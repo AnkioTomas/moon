@@ -85,4 +85,18 @@ Assert.len(cover, 1)
 Assert.len(Kit.find(list, function(w) return w == custom end), 1)
 Assert.len(Kit.find(list, function(w) return w.text == "不显示" end), 0)
 
+-- 门面 invalidateAll：同时作废内核位图缓存与下载失败退避。
+do
+    local Core = require("ui.themes.widgets.image.core")
+    local Download = require("ui.themes.widgets.image.download")
+    local old_inv, old_reset = Core.invalidateAll, Download.resetFailed
+    local calls = {}
+    Core.invalidateAll = function() calls[#calls + 1] = "bitmaps" end
+    Download.resetFailed = function() calls[#calls + 1] = "failed" end
+    Assert.eq(type(Image.invalidateAll), "function", "门面要导出 invalidateAll")
+    Image.invalidateAll()
+    Core.invalidateAll, Download.resetFailed = old_inv, old_reset
+    Assert.eq(table.concat(calls, ","), "bitmaps,failed")
+end
+
 return true

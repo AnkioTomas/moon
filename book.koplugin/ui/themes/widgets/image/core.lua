@@ -80,6 +80,10 @@ local Image = {}
 -- 同路径换了内容仍会命中旧图，这些路径必须自己解码绕过缓存。
 local replaced = {}
 
+-- 本会话内经 KOReader ImageWidget 按路径缓存出过图的小图路径。整体作废时一并标记，
+-- 否则清理缓存后同路径重新生成的小图仍会命中旧位图。
+local widget_cached = {}
+
 -- 大图位图缓存：key = 路径|宽|高 → { path, bb, bytes, used }，按字节 LRU。
 -- KOReader ImageCache 只有 8 MiB 且全局共用，彩屏或内存告急时装不下一屏封面，
 -- 每次重建都要从文件全尺寸重解，按队列逐张上屏。
@@ -169,6 +173,10 @@ end
 --- 整体作废位图缓存（清理缓存后调用）：缓存过的路径都标成「已替换」，之后重新生成的同名文件
 --- 不会命中 KOReader ImageWidget 按路径缓存的旧位图。
 function Image.invalidateAll()
+    for path in pairs(widget_cached) do
+        replaced[path] = true
+    end
+    widget_cached = {}
     for key, item in pairs(bitmaps) do
         replaced[item.path] = true
         dropBitmap(key)
@@ -533,6 +541,7 @@ local function asyncBox(src, headers, w, h, alpha, fb, on_ready, fallback_src, i
                     image = assert(require("ui/renderimage"):renderImageFile(path, false, dw, dh))
                 end
             end
+            if not image and not self._big then widget_cached[path] = true end
             local cached = image ~= nil and self._big
             widget = ImageWidget:new{
                 file = not image and path or nil,

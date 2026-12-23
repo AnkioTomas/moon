@@ -113,21 +113,6 @@ function Store.rememberMany(books)
     BookDB.upsertRemoteMany(payload)
 end
 
---- 保存单本详情，不改变书架成员关系或覆盖本地脏字段。
----@param book Book
----@return Book|nil
----@return string|nil
-function Store.rememberDetail(book)
-    local existing = BookDB.get(book.source_id, book.stable_id)
-    book.deleted = existing and existing.deleted
-    book.meta = book.meta or {}
-    book.meta.detail_at = os.time()
-    if not DB.transaction(function() return BookDB.upsertRemote(book, true) end) then
-        return nil, _("书籍信息保存失败")
-    end
-    return BookDB.get(book.source_id, book.stable_id)
-end
-
 ---@param path string|nil
 ---@return boolean
 local function inCache(path)
@@ -176,12 +161,33 @@ local function purgeBookFiles(source_id, stable_id, keep_sidecar, keep_cover)
         local moved = trash .. "/" .. os.time() .. "-" .. trash_seq
         lfs.mkdir(trash)
         if os.rename(dir, moved) then
-            if keep and #keep > 0 and lfs.mkdir(dir) then
+            local stuck = false
+            if keep and #keep > 0 then
+                local made, mkerr = lfs.mkdir(dir)
+                if not made then
+                    logger.warn("book cache sidecar dir recreate failed", dir, mkerr)
+                    stuck = true
+                end
                 for _idx, name in ipairs(keep) do
-                    os.rename(moved .. "/" .. name, dir .. "/" .. name)
+                    if made then
+                        local restored, rerr = os.rename(moved .. "/" .. name, dir .. "/" .. name)
+                        if not restored then
+                            logger.warn("book cache sidecar restore failed", name, rerr)
+                            stuck = true
+                        end
+                    end
                 end
             end
-            require("book.cache").purgeAsync(trash)
+            if stuck then
+                -- 仍含边车的 moved 不能留在 .trash：之后任何一次清 .trash 都会连边车一起删。
+                -- 挪到 .trash 外与工作目录同级的保留目录，等用户或下次清理处理。
+                leftover = "partial"
+                local rescue = dir .. ".sdr-rescue-" .. trash_seq
+                local saved, serr = os.rename(moved, rescue)
+                if not saved then logger.warn("book cache sidecar rescue failed", moved, serr) end
+            else
+                require("book.cache").purgeAsync(trash)
+            end
         elseif not require("ffi/util").purgeDir(dir) then
             logger.warn("book cache purge failed", dir)
             leftover = "partial"
@@ -280,13 +286,16 @@ end
 function Store.clearCache(source_id, stable_id, keep_cover)
     local ok, leftover = purgeBookFiles(source_id, stable_id, true, keep_cover)
     local row = BookDB.get(source_id, stable_id)
-    if not row then return ok, leftover end
-    local cached_cover = not keep_cover and require("ui.themes.widgets.image.download").cached(row.cover)
-    if cached_cover then os.remove(cached_cover) end
-    if inCache(row.path) then
-        os.remove(row.path)
-        ok = BookDB.touchPath(source_id, stable_id, nil) and ok
+    if row then
+        local cached_cover = not keep_cover and require("ui.themes.widgets.image.download").cached(row.cover)
+        if cached_cover then os.remove(cached_cover) end
+        if inCache(row.path) then
+            os.remove(row.path)
+            ok = BookDB.touchPath(source_id, stable_id, nil) and ok
+        end
     end
+    -- 磁盘封面删了，内存里的旧位图与下载失败退避也要一起作废。
+    require("ui.themes.widgets.image").invalidateAll()
     return ok, leftover
 end
 

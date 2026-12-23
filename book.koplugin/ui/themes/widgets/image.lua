@@ -15,7 +15,7 @@
   })
   img[1]:cancel()            -- 只取消这一张的下载
 
-  Image.fetchAsync / invalidate / await 见内核。
+  Image.fetchAsync / invalidate / invalidateAll / await 见内核。
 
 image 表面半径保持 0（通用图）。封面走 raised 的圆角；无阴影时 Book.cover 仍借用
 raised.radius，不整段换成 image。圆角由 Box 在绘制后裁掉四角圆外的像素。
@@ -32,6 +32,12 @@ local Text = require("ui.themes.widgets.text")
 local ThemeImage = {
     fetchAsync = Core.fetchAsync,
     invalidate = Core.invalidate,
+    --- 清理缓存后调用：作废内存位图（含 KOReader 按路径缓存的小图），并清掉下载失败退避，
+    --- 让同路径封面重新解码、曾失败的封面立即重试。
+    invalidateAll = function()
+        Core.invalidateAll()
+        require("ui.themes.widgets.image.download").resetFailed()
+    end,
     await = Core.await,
 }
 

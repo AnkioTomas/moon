@@ -579,6 +579,27 @@ os.remove(image_path)
 os.remove(cached_file)
 package.loaded["ui/renderimage"] = nil
 
+-- 整体作废：经 ImageWidget 按路径缓存出过图的小图，之后也要重新解码，不命中旧位图。
+do
+    local rendered_all = {}
+    package.loaded["ui/renderimage"] = {
+        renderImageFile = function(_, path)
+            rendered_all[#rendered_all + 1] = path
+            return { fake_bb = true }
+        end,
+    }
+    local small = Config.dir() .. "/image-invalidate-all.png"
+    local f = assert(io.open(small, "wb")); f:write("small"); f:close()
+    Image.widget{ src = small, width = 40, height = 60 }:free()
+    Assert.eq(image_widgets[#image_widgets].file, small, "小图先走 file 缓存")
+    Image.invalidateAll()
+    Image.widget{ src = small, width = 40, height = 60 }:free()
+    Assert.eq(rendered_all[#rendered_all], small, "整体作废后小图重新解码")
+    Assert.is_nil(image_widgets[#image_widgets].file, "整体作废后不再按 file 命中旧位图")
+    os.remove(small)
+    package.loaded["ui/renderimage"] = nil
+end
+
 package.preload["utils.perf"] = nil
 package.loaded["utils.perf"] = nil
 package.preload["http.request"] = nil

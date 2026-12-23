@@ -39,6 +39,11 @@ package.preload["ui.themes.widgets.image.download"] = function()
     }
 end
 
+image_invalidations = 0
+package.preload["ui.themes.widgets.image"] = function()
+    return { invalidateAll = function() image_invalidations = image_invalidations + 1 end }
+end
+
 local warnings = {}
 package.preload["utils.log"] = function()
     return {
@@ -653,6 +658,64 @@ do
     Store.rememberMany({})
     Assert.eq(#book_upserts, 0)
     Assert.eq(book_batch_calls, 0)
+end
+
+-- ── clearCache：磁盘清完后作废内存位图与下载失败退避 ──
+do
+    image_invalidations = 0
+    Store.clearCache("local", "dav/none")
+    Assert.eq(image_invalidations, 1, "清单书缓存要同步作废图片内存缓存")
+    Store.clearCache("local", "dav/none", true)
+    Assert.eq(image_invalidations, 2, "软删除清文档同样作废")
+end
+
+-- ── clearCache 保边车：重建目录或搬回边车失败 → leftover "partial"，不清 .trash，moved 挪出 .trash ──
+do
+    local lfs_stub = require("libs/libkoreader-lfs")
+    local original_mkdir, original_rename = lfs_stub.mkdir, os.rename
+    local original_remove = os.remove
+    os.remove = function() return true end
+    local function run(fail_mkdir, fail_sdr)
+        local renames, purged = {}, {}
+        package.loaded["book.cache"] = { purgeAsync = function(dir) purged[#purged + 1] = dir end }
+        lfs_stub.mkdir = function(path)
+            if fail_mkdir and path == "/cache/local/dav/keep" then return nil, "EIO" end
+            return true
+        end
+        os.rename = function(from, to)
+            renames[#renames + 1] = { from, to }
+            if fail_sdr and from:match("book%.sdr$") then return nil, "EIO" end
+            return true
+        end
+        fake_dirs["/cache/local/dav/keep"] = { ["book.epub"] = true, ["book.sdr"] = true }
+        book_rows_by_id["local\0dav/keep"] = { source_id = "local", stable_id = "dav/keep" }
+        warnings = {}
+        local ok, leftover = Store.clearCache("local", "dav/keep")
+        return ok, leftover, renames, purged
+    end
+    for _, case in ipairs({ { true, false, "mkdir" }, { false, true, "rename" } }) do
+        local ok, leftover, renames, purged = run(case[1], case[2])
+        Assert.is_true(ok)
+        Assert.eq(leftover, "partial", case[3] .. " 失败要报 partial")
+        Assert.eq(#purged, 0, case[3] .. " 失败不能清仍含边车的 .trash")
+        local moved = renames[1][2]
+        local rescued = renames[#renames]
+        Assert.eq(rescued[1], moved, case[3] .. " 失败后把 moved 挪走")
+        Assert.is_true(rescued[2]:match("^/cache/local/dav/keep%.sdr%-rescue%-%d+$") ~= nil, "挪到 .trash 外")
+        Assert.is_true(#warnings > 0, case[3] .. " 失败要记日志")
+    end
+    -- 全部成功：照旧清 .trash，不报 partial
+    local ok, leftover, _renames, purged = run(false, false)
+    Assert.is_true(ok)
+    Assert.is_nil(leftover)
+    Assert.eq(purged[1], "/cache/.trash")
+
+    lfs_stub.mkdir, os.rename, os.remove = original_mkdir, original_rename, original_remove
+    package.loaded["book.cache"] = nil
+    fake_dirs = {}
+    book_rows_by_id["local\0dav/keep"] = nil
+    touch_calls = {}
+    warnings = {}
 end
 
 for _, k in ipairs({

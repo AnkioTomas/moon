@@ -292,6 +292,7 @@ package.loaded["book.books_db"] = {
 package.loaded["book.store"] = {
     clearCache = function(source_id, stable_id)
         cleared[#cleared + 1] = source_id .. ":" .. stable_id
+        return true
     end,
 }
 cache_opts.callback()
@@ -300,6 +301,41 @@ Themed.last("confirm").ok_callback()
 Assert.eq(table.concat(cleared, ","), "wechat:w1,wechat:w2")
 Assert.eq(Themed.last("toast").text, "已清理本源缓存")
 Assert.eq(events[1], "shelf_changed")
+
+-- 清理结果：按每本 Store.clearCache 的 ok / leftover 汇总，失败不能提示成功。
+local ids = { "w1", "w2" }
+local results = {}
+package.loaded["book.books_db"] = { stableIdsBySource = function() return ids end }
+package.loaded["book.store"] = {
+    clearCache = function(_source_id, stable_id)
+        cleared[#cleared + 1] = stable_id
+        local r = results[stable_id] or { true }
+        return r[1], r[2]
+    end,
+}
+local function runClear()
+    cleared, events = {}, {}
+    Source.clearSourceCache("wechat", desktop)
+    Assert.eq(#cleared, #ids, "失败也继续清后面的书")
+    Assert.eq(events[1], "shelf_changed")
+    return Themed.last("toast").text
+end
+results = { w1 = { true }, w2 = { true } }
+Assert.eq(runClear(), "已清理本源缓存", "全部成功")
+results = { w1 = { true }, w2 = { true, "partial" } }
+Assert.eq(runClear(), "部分缓存文件未能删除", "单本有残留")
+results = { w1 = { true }, w2 = { false } }
+Assert.eq(runClear(), "部分缓存文件未能删除", "有成有败")
+results = { w1 = { false }, w2 = { false } }
+Assert.eq(runClear(), "清理缓存失败", "全部失败")
+results = { w1 = { false, "partial" }, w2 = { false } }
+Assert.eq(runClear(), "清理缓存失败", "全部失败且有残留仍算失败")
+ids = { "w1" }
+results = { w1 = { false } }
+Assert.eq(runClear(), "清理缓存失败", "只有一本且失败")
+ids = {}
+results = {}
+Assert.eq(runClear(), "已清理本源缓存", "本源没有书：边界行为不变")
 package.loaded["book.books_db"], package.loaded["book.store"] = old_db, old_store
 
 return true

@@ -52,3 +52,25 @@ path, err = fetch("truncated-image", compressed:sub(1, -5), "gzip")
 Assert.is_nil(path, "Truncated gzip must not enter the cache")
 Assert.is_true(type(err) == "string" and #err > 0)
 Assert.is_nil(io.open(destination, "rb"), "Failed download must clean its temporary file")
+
+-- resetFailed：清掉 404 失败退避，清理缓存后同一 URL 立即重新请求。
+do
+    local requests = 0
+    local http = package.loaded["http.request"]
+    local original_download = http.download
+    http.download = function(_opts, path, cb)
+        requests = requests + 1
+        cb(false, "HTTP 404")
+        return { cancel = function() end }
+    end
+    local url = "https://example.invalid/reset-failed.png"
+    local errs = {}
+    local function get() Download.new(url, nil, function(_p, err) errs[#errs + 1] = err end):start() end
+    get()
+    get()
+    Assert.eq(requests, 1, "404 后在退避期内不再请求")
+    Download.resetFailed()
+    get()
+    Assert.eq(requests, 2, "resetFailed 后立即重试")
+    http.download = original_download
+end

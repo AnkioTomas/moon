@@ -186,10 +186,25 @@ end
 function Source.clearSourceCache(source_id, desktop)
     local BookDB = require("book.books_db")
     local Store = require("book.store")
+    -- 逐本记下 Store.clearCache 的结果：ok 为假是这本没清掉，leftover 是目录没删干净。
+    -- 提示与详情页单本清理同一套文案；全部失败才说失败，有成有败或有残留说部分。
+    local total, failed, partial = 0, 0, false
     for _idx, stable_id in ipairs(BookDB.stableIdsBySource(source_id)) do
-        Store.clearCache(source_id, stable_id)
+        local ok, leftover = Store.clearCache(source_id, stable_id)
+        total = total + 1
+        if not ok then
+            failed = failed + 1
+        elseif leftover then
+            partial = true
+        end
     end
-    Toast:new{ text = _("已清理本源缓存"), timeout = 2 }:show()
+    local text = _("已清理本源缓存")
+    if total > 0 and failed == total then
+        text = _("清理缓存失败")
+    elseif failed > 0 or partial then
+        text = _("部分缓存文件未能删除")
+    end
+    Toast:new{ text = text, timeout = 2 }:show()
     if desktop then desktop:onEvent("shelf_changed") end
 end
 
