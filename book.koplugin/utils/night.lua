@@ -26,10 +26,19 @@ local function screen()
     return require("device").screen
 end
 
+---@param Screen table|nil
+---@return boolean
+local function inDesktop(Screen)
+    if Screen and Screen.moon_in_desktop ~= nil then
+        return Screen.moon_in_desktop == true
+    end
+    return Night.in_desktop == true
+end
+
 --- 把屏幕真实反色对齐到「夜间且不在月读桌面」。
 local function applyInverse()
     local Screen = screen()
-    local want = Screen.moon_night == true and not Night.in_desktop
+    local want = Screen.moon_night == true and not inDesktop(Screen)
     if (Screen.night_mode == true) ~= want then
         Screen.moon_raw_toggle(Screen)
         require("ui/uimanager"):setDirty("all", "full")
@@ -37,12 +46,17 @@ local function applyInverse()
 end
 
 --- 桌面显示 / 离开时调用。桌面自己画夜间色，屏幕不反色；离开桌面（FM、阅读器）交回 KOReader 反色。
+--- 状态同时写入 Screen.moon_in_desktop，避免模块被加载两份时与 Screen.toggleNightMode 闭包脱节。
 ---@param shown boolean
 function Night.setDesktop(shown)
     Night.install()
-    Night.in_desktop = shown == true
+    local flag = shown == true
+    Night.in_desktop = flag
     local Screen = screen()
-    if Screen and Screen.moon_raw_toggle then applyInverse() end
+    if Screen then
+        Screen.moon_in_desktop = flag
+        if Screen.moon_raw_toggle then applyInverse() end
+    end
 end
 
 --- 幂等。启动时 Device 已按设置翻过一次反色，保持原样，进桌面时再翻回去。
@@ -73,7 +87,7 @@ end
 function Night.on()
     Night.install()
     local Screen = screen()
-    return Screen ~= nil and Screen.moon_night == true and Night.in_desktop == true
+    return Screen ~= nil and Screen.moon_night == true and inDesktop(Screen)
 end
 
 Night.install()
