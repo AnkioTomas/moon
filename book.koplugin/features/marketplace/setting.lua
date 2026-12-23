@@ -21,20 +21,17 @@ Setting.keys = { "source_install_skip", "store_token" }
 ---@return BookSettingEntry[]
 function Setting.entries(desktop)
     local status
-    -- 状态是附加信息：算失败不能挡设置行出现（测试环境也可能没有完整 HTTP 栈）。
-    pcall(function()
-        local Catalog = require("features.marketplace.catalog")
-        if Catalog.isRefreshing() then
-            status = _("刷新中")
-        elseif Catalog.lastError() then
-            status = _("刷新失败")
-        else
-            local n = Catalog.count()
-            if n > 0 then
-                status = T(_("%1 个插件"), tostring(n))
-            end
+    local Catalog = require("features.marketplace.catalog")
+    if Catalog.isRefreshing() then
+        status = _("刷新中")
+    elseif Catalog.lastError() then
+        status = _("刷新失败")
+    else
+        local n = Catalog.count()
+        if n > 0 then
+            status = T(_("%1 个插件"), tostring(n))
         end
-    end)
+    end
     return {
         {
             group = "device",

@@ -48,9 +48,8 @@ end
 ---@return { id: string, mod: table }[] items, boolean ready
 function External.collect(kind)
     local out = {}
-    -- 拿不到注册表（离线测试没有 pluginloader 等）就当没有第三方扩展。
-    local ok, Registry = pcall(require, "source.registry")
-    local exts = ok and External.try("source.registry extensions", Registry.extensions)
+    local Registry = require("source.registry")
+    local exts = External.try("source.registry extensions", Registry.extensions)
     if type(exts) ~= "table" then return out, true end
     for _idx, ext in ipairs(exts) do
         local spec = ext.features and ext.features[kind]
