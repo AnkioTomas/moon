@@ -70,6 +70,12 @@ loadConfig().then(function (config) {
     function join(dir, name) { return (dir === '/' ? '' : dir) + '/' + name; }
     function baseName(p) { return p.replace(/\/+$/, '').split('/').pop() || p; }
     function dirName(p) { var d = p.replace(/\/[^/]*$/, ''); return d || '/'; }
+    function parentOf(p) {
+        if (!p || p === '/') return null;
+        var clean = p.replace(/\/+$/, '');
+        if (!clean || clean === '/') return null;
+        return dirName(clean);
+    }
     function ext(name) { var m = /\.([^.\/]+)$/.exec(name); return m ? m[1].toLowerCase() : ''; }
     function post(url, body) {
         var opt = { method: 'POST' };
@@ -700,6 +706,21 @@ loadConfig().then(function (config) {
             render();
         }).catch(function (err) {
             if (my !== seq) return;
+            var target = String(p || cur || '/').replace(/\/+$/, '') || '/';
+            if (!nohist && cur && target !== cur) hist.push(cur);
+            cur = target;
+            parentPath = parentOf(target);
+            entries = [];
+            selected = {};
+            cursor = -1;
+            anchor = -1;
+            tabs[activeTab] = cur;
+            saveTabs();
+            renderTabs();
+            backBtn.disabled = hist.length === 0;
+            parentBtn.disabled = !parentPath;
+            renderBreadcrumb();
+            render();
             say('列表失败: ' + errText(err));
         });
     }
