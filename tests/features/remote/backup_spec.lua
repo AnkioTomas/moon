@@ -149,6 +149,44 @@ Backup.restore("ignored.zip", root, reader({
 Assert.eq(read(root .. "/fonts/a.ttf"), "MAPPED", "已有字体不能被删或换")
 Assert.eq(read(root .. "/fonts/b.ttf"), "NEW-FONT", "备份里多出来的字体补上")
 
+
+-- 字体改名失败：退回拷贝仍补上；拷贝也失败则恢复报错，不谎报成功
+local function fontBackup()
+    return reader({
+        { path = Backup.MARKER, text = "moon-backup 1" },
+        { path = "fonts", mode = "directory" },
+        { path = "fonts/c.ttf", text = "FONT-C" },
+    })
+end
+seed()
+write(root .. "/fonts/a.ttf", "MAPPED")
+os.remove(root .. "/fonts/c.ttf")
+local original_rename = os.rename
+os.rename = function(from, to)
+    if from:match("/restore%.part/fonts/") then return nil, "EXDEV" end
+    return original_rename(from, to)
+end
+local restored_fonts = Backup.restore("ignored.zip", root, fontBackup(), lfs)
+Assert.is_true(restored_fonts ~= nil, "改名失败时拷贝兜底")
+Assert.eq(read(root .. "/fonts/c.ttf"), "FONT-C")
+
+seed()
+write(root .. "/fonts/a.ttf", "MAPPED")
+os.remove(root .. "/fonts/c.ttf")
+local original_open = io.open
+io.open = function(path, mode)
+    if mode == "wb" and path == root .. "/fonts/c.ttf" then return nil, "EACCES" end
+    return original_open(path, mode)
+end
+local failed_fonts, ferr = Backup.restore("ignored.zip", root, fontBackup(), lfs)
+io.open = original_open
+os.rename = original_rename
+Assert.is_nil(failed_fonts, "字体没恢复成功不能报成功")
+Assert.eq(ferr, "cannot restore fonts")
+Assert.is_nil(read(root .. "/fonts/c.ttf"))
+Assert.eq(read(root .. "/fonts/a.ttf"), "MAPPED")
+Assert.is_nil(lfs.attributes(root .. "/" .. Backup.STAGING), "失败后暂存清掉")
+
 -- 非法备份：现有数据原封不动
 local function rejected(entries, expect)
     seed()

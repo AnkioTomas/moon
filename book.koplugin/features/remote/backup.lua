@@ -129,12 +129,35 @@ end
 ---@param lfs table
 ---@param from string
 ---@param to string
+--- 改名失败（跨挂载点等）退回拷贝；拷贝也失败才算失败。
+local function moveFile(from, to)
+    if os.rename(from, to) then return true end
+    local src = io.open(from, "rb")
+    if not src then return false end
+    local dst = io.open(to, "wb")
+    if not dst then src:close(); return false end
+    local ok = pcall(function()
+        for chunk in function() return src:read(64 * 1024) end do assert(dst:write(chunk)) end
+    end)
+    src:close()
+    local closed = dst:close()
+    if not ok or not closed then os.remove(to); return false end
+    os.remove(from)
+    return true
+end
+
+---@return boolean ok
 local function mergeFonts(lfs, from, to)
+    local ok = true
     for file in lfs.dir(from) do
         if file ~= "." and file ~= ".." and not lfs.attributes(to .. "/" .. file, "mode") then
-            os.rename(from .. "/" .. file, to .. "/" .. file)
+            if not moveFile(from .. "/" .. file, to .. "/" .. file) then
+                require("utils.log").warn("book backup font restore failed", file)
+                ok = false
+            end
         end
     end
+    return ok
 end
 
 --- 整体替换一个顶层条目：现有的先挪到 .old，新件落位后才删；落位失败挪回来。
@@ -220,7 +243,10 @@ function Backup.restore(archive, root, Reader, lfs)
     for _idx, name in ipairs(names) do
         local dest = root .. "/" .. name
         if name == "fonts" and lfs.attributes(dest, "mode") == "directory" then
-            mergeFonts(lfs, staging .. "/" .. name, dest)
+            if not mergeFonts(lfs, staging .. "/" .. name, dest) then
+                Fs.removeTree(staging)
+                return nil, "cannot restore fonts"
+            end
         else
             local moved, err = replace(lfs, staging .. "/" .. name, dest, name)
             if not moved then
