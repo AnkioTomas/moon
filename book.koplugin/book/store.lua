@@ -113,6 +113,22 @@ function Store.rememberMany(books)
     BookDB.upsertRemoteMany(payload)
 end
 
+--- 外部书源插件 API（勿因主仓无调用而删除）：绝大多数 moonsource-* 书源的 getDetail 落库都调用它。
+--- 保存单本详情，不改变书架成员关系或覆盖本地脏字段。
+---@param book Book
+---@return Book|nil
+---@return string|nil
+function Store.rememberDetail(book)
+    local existing = BookDB.get(book.source_id, book.stable_id)
+    book.deleted = existing and existing.deleted
+    book.meta = book.meta or {}
+    book.meta.detail_at = os.time()
+    if not DB.transaction(function() return BookDB.upsertRemote(book, true) end) then
+        return nil, _("书籍信息保存失败")
+    end
+    return BookDB.get(book.source_id, book.stable_id)
+end
+
 ---@param path string|nil
 ---@return boolean
 local function inCache(path)

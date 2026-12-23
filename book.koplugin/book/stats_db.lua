@@ -718,6 +718,22 @@ function StatsDB.hourlyBySource(source_id)
     return out
 end
 
+--- 外部书源插件 API（勿因主仓无调用而删除）：微信读书 source.lua 用它判断哪些书要重拉阅读统计。
+--- 云端单书累计快照：stable_id → 秒（判断哪些书需要重拉按日明细）。
+---@param source_id string
+---@return table<string, number>
+function StatsDB.bookTotals(source_id)
+    local result, nrows = DB.query(
+        "SELECT stable_id, duration FROM reading_stats WHERE source_id=? AND record_type='book_total';",
+        source_id
+    )
+    local out = {}
+    for i = 1, nrows do
+        out[result[1][i]] = tonumber(result[2][i]) or 0
+    end
+    return out
+end
+
 --- 按（书，天）合并云端 book_day 与本地逐页记录，产出 CTE
 --- ``bd(source_id, stable_id, day, seconds, pages, max_page, max_total_pages)``：
 --- 某书某天有云端值 = 云端 + 这本书拉取后本地新读 / 未上传的；否则只有本地。
