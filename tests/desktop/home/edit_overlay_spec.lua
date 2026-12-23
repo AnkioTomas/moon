@@ -31,6 +31,10 @@ Assert.eq(table.concat(calls, ","), "delete:clock,move:clock,height:clock:90,mar
 Assert.is_true(overlay[2].onHomeEditShieldTap(), "遮罩吞点按")
 Assert.is_true(overlay[2].onHomeEditShieldHold())
 Assert.is_true(overlay[3].onHomeEditBarSwipe(), "工具条吞滑动")
+-- 与快捷面板编辑一致：普通滑动吞掉，斜向滑动（KOReader 截图手势）放行给下层。
+Assert.is_true(overlay[2]:onHomeEditShieldSwipe(nil, { direction = "west" }), "遮罩吞普通滑动")
+Assert.is_false(overlay[2]:onHomeEditShieldSwipe(nil, { direction = "northeast" }), "首页编辑态放行斜向截图手势")
+Assert.is_false(overlay[3]:onHomeEditBarSwipe(nil, { direction = "southwest" }), "工具条同样放行斜向截图手势")
 
 handlers.on_settings = function(id) calls[#calls + 1] = "settings:" .. id end
 buttons = Kit.buttons(Edit.wrap(content, meta, handlers))

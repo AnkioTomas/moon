@@ -49,4 +49,40 @@ function Input.isTop(widget)
     return false
 end
 
+--- 编辑叠层用：在 host 命中范围内吞掉点按 / 长按 / 滑动 / 拖动，不让底层组件收到。
+--- 斜向滑动例外：那是 KOReader 的截图手势（direction=northeast 等），放行给下层。
+---@param host table
+---@param prefix string 事件名前缀，同一窗口内各 host 不能重复
+function Input.swallowEvents(host, prefix)
+    local GestureRange = require("ui/gesturerange")
+    host.ges_events = {}
+    for _i, ges in ipairs({ "Tap", "Hold", "Swipe", "Pan" }) do
+        host.ges_events[prefix .. ges] = {
+            GestureRange:new{ ges = ges:lower(), range = function() return host.dimen end },
+        }
+        if ges == "Swipe" then
+            host["on" .. prefix .. ges] = function(_self, _arg, ev)
+                return not ev or not Input.isDiagonalSwipe(ev.direction)
+            end
+        else
+            host["on" .. prefix .. ges] = function() return true end
+        end
+    end
+end
+
+--- 叠层事件改为从顶到底转发（OverlapGroup 默认从底到顶），上层遮罩 / 工具条先拿到事件。
+---@param overlay table OverlapGroup
+---@return table overlay
+function Input.topFirstEvents(overlay)
+    ---@param event table
+    ---@return boolean
+    function overlay:propagateEvent(event)
+        for i = #self, 1, -1 do
+            if self[i]:handleEvent(event) then return true end
+        end
+        return false
+    end
+    return overlay
+end
+
 return Input

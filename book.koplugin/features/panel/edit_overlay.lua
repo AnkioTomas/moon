@@ -12,7 +12,7 @@
 require("l10n").apply()
 
 local Geom = require("ui/geometry")
-local GestureRange = require("ui/gesturerange")
+local Input = require("ui.input")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan = require("ui/widget/horizontalspan")
 local InputContainer = require("ui/widget/container/inputcontainer")
@@ -49,27 +49,6 @@ local _ = require("gettext")
 ---@field showAddDialog fun(options: BookQuickPanelEditAddOption[], on_pick: fun(id: string), plugin: BookQuickPanelEditPlugin|nil): nil
 local Edit = {}
 
---- 在命中范围内吞掉点按 / 长按 / 滑动 / 拖动，不让底层动作收到。
---- 斜向滑动例外：那是 KOReader 的截图手势（direction=northeast 等），要放行给下层。
----@param host table
----@param prefix string
-local function swallowEvents(host, prefix)
-    local Input = require("ui.input")
-    host.ges_events = {}
-    for _i, ges in ipairs({ "Tap", "Hold", "Swipe", "Pan" }) do
-        host.ges_events[prefix .. ges] = {
-            GestureRange:new{ ges = ges:lower(), range = function() return host.dimen end },
-        }
-        if ges == "Swipe" then
-            host["on" .. prefix .. ges] = function(_self, _arg, ev)
-                return not ev or not Input.isDiagonalSwipe(ev.direction)
-            end
-        else
-            host["on" .. prefix .. ges] = function() return true end
-        end
-    end
-end
-
 --- 把动作按钮包进编辑模板。磁贴比工具条窄时缩小按钮，避免叠到邻居上。
 ---@param widget table 参与布局或绘制的动作按钮 Widget
 ---@param meta BookQuickPanelEditMeta 尺寸与列表位次
@@ -101,7 +80,7 @@ function Edit.wrap(widget, meta, handlers)
     add("chevron_right", can_next, function() handlers.on_move(meta.id, 1) end)
     local bar = Box:new{ style = t.raised, padding = pad, row }
     local tools = InputContainer:new{ dimen = Geom:new{ w = bar:getSize().w, h = bar:getSize().h }, bar }
-    swallowEvents(tools, "PanelEditBar")
+    Input.swallowEvents(tools, "PanelEditBar")
 
     local shield = InputContainer:new{
         dimen = Geom:new{ w = w, h = h },
@@ -112,7 +91,7 @@ function Edit.wrap(widget, meta, handlers)
             Mask:new{ dimen = Geom:new{ w = math.max(0, w - 2), h = math.max(0, h - 2) } },
         },
     }
-    swallowEvents(shield, "PanelEditShield")
+    Input.swallowEvents(shield, "PanelEditShield")
 
     local overlay = OverlapGroup:new{
         allow_mirroring = false,
@@ -121,16 +100,8 @@ function Edit.wrap(widget, meta, handlers)
         shield,
         tools,
     }
-    --- 事件从顶到底：先工具条，再遮罩，避免点击穿透到底层动作。
-    ---@param event table KOReader 事件对象
-    ---@return boolean 是否已消费
-    function overlay:propagateEvent(event)
-        for i = #self, 1, -1 do
-            if self[i]:handleEvent(event) then return true end
-        end
-        return false
-    end
-    return overlay
+    -- 绘制从底到顶；事件从顶到底：先工具条，再遮罩，最后底层组件。
+    return Input.topFirstEvents(overlay)
 end
 
 local PLUGIN_TAB = "\0plugin"

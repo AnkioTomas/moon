@@ -10,7 +10,7 @@
 --]]
 
 local Geom = require("ui/geometry")
-local GestureRange = require("ui/gesturerange")
+local Input = require("ui.input")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan = require("ui/widget/horizontalspan")
 local InputContainer = require("ui/widget/container/inputcontainer")
@@ -32,19 +32,6 @@ local MARGIN_MAX = 120
 
 ---@class BookHomeEditOverlay
 local Edit = {}
-
---- 在命中范围内吞掉点按 / 长按 / 滑动 / 拖动，不让底层组件收到。
----@param host table
----@param prefix string
-local function swallowEvents(host, prefix)
-    host.ges_events = {}
-    for _i, ges in ipairs({ "Tap", "Hold", "Swipe", "Pan" }) do
-        host.ges_events[prefix .. ges] = {
-            GestureRange:new{ ges = ges:lower(), range = function() return host.dimen end },
-        }
-        host["on" .. prefix .. ges] = function() return true end
-    end
-end
 
 --- 把组件包进编辑模板。有 on_settings 才画设置按钮。
 ---@param widget table 参与布局或绘制的 Widget
@@ -75,7 +62,7 @@ function Edit.wrap(widget, meta, handlers)
     end
     local bar = Box:new{ style = t.raised, padding = Theme.px(t.space.xs), row }
     local tools = InputContainer:new{ dimen = Geom:new{ w = bar:getSize().w, h = bar:getSize().h }, bar }
-    swallowEvents(tools, "HomeEditBar")
+    Input.swallowEvents(tools, "HomeEditBar")
 
     -- 网状遮罩盖住组件内容；工具条叠在上层，不被遮罩糊住。
     local shield = InputContainer:new{
@@ -87,7 +74,7 @@ function Edit.wrap(widget, meta, handlers)
             Mask:new{ dimen = Geom:new{ w = math.max(0, w - 2), h = math.max(0, h - 2) } },
         },
     }
-    swallowEvents(shield, "HomeEditShield")
+    Input.swallowEvents(shield, "HomeEditShield")
 
     local overlay = OverlapGroup:new{
         allow_mirroring = false,
@@ -96,16 +83,8 @@ function Edit.wrap(widget, meta, handlers)
         shield,
         tools,
     }
-    --- 绘制从底到顶；事件从顶到底：先工具条，再遮罩，最后底层组件。
-    ---@param event table 父组件转发的事件名称或事件对象
-    ---@return boolean
-    function overlay:propagateEvent(event)
-        for i = #self, 1, -1 do
-            if self[i]:handleEvent(event) then return true end
-        end
-        return false
-    end
-    return overlay
+    -- 绘制从底到顶；事件从顶到底：先工具条，再遮罩，最后底层组件。
+    return Input.topFirstEvents(overlay)
 end
 
 --- 移动菜单。
