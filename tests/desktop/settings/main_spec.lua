@@ -248,17 +248,24 @@ local settings = require("desktop.pages.setting"):new{ desktop = desktop }
 desktop.settings = settings
 settings:updateView()
 -- 根页：搜索行没有分组标题；下面是设备分组（我的设备、插件市场），再是分类。
+-- 年度回顾入口只在 12 月 15 日至次年 1 月 15 日（或开了始终显示）出现在插件市场之后，
+-- 期望按 Setting.visible() 算，测试不随运行日期变。
+local rewind_shown = require("features.rewind.setting").visible()
+local shift = rewind_shown and 1 or 0
 Assert.eq(table.concat(section_titles, ","), "设备,分类")
-Assert.len(built_rows, 11)
+Assert.len(built_rows, 11 + shift)
 Assert.eq(built_rows[1].title, "搜索设置")
 Assert.eq(built_rows[2].title, "我的设备")
 Assert.eq(built_rows[3].title, "插件市场")
+if rewind_shown then Assert.eq(built_rows[4].title, "年度回顾") end
 local root_groups = {}
-for i = 4, #built_rows do root_groups[#root_groups + 1] = built_rows[i].title end
+for i = 4 + shift, #built_rows do root_groups[#root_groups + 1] = built_rows[i].title end
 Assert.eq(table.concat(root_groups, ","), "书库,外观,桌面,阅读,智能,系统,安全,维护")
-Assert.is_nil(built_rows[8].subtitle, "根上的智能不带副标题")
-Assert.eq(built_rows[8].status, "1", "根上的智能右侧显示条目数")
-Assert.is_true(built_rows[8].status_on)
+local smart_row = built_rows[8 + shift]
+Assert.eq(smart_row.title, "智能")
+Assert.is_nil(smart_row.subtitle, "根上的智能不带副标题")
+Assert.eq(smart_row.status, "1", "根上的智能右侧显示条目数")
+Assert.is_true(smart_row.status_on)
 
 local function sectionTitles(page)
     local titles = {}
