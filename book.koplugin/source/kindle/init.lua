@@ -241,6 +241,11 @@ function Source:openBookAsync(identity, _opts, cb)
             if not ok or type(path) ~= "string" or path == "" then
                 return cb(nil, ok and prep_err or _("无法打开书籍"))
             end
+            -- Kindle 源只列出 KFX 与带 DRM 的 mobi/azw3；若 kindle.koplugin 原样退回源文件，
+            -- 交给 ReaderUI 会触发 crengine 致命错误并退出 KOReader，这里提前拦截。
+            if path:gsub("/+$", "") == row.location:gsub("/+$", "") then
+                return cb(nil, _("这本书有 DRM 保护或未完成转换，kindle.koplugin 无法打开"))
+            end
             local touched, store_err = require("book.store").touch(path, identity)
             cb(touched and path or nil, store_err)
         end)

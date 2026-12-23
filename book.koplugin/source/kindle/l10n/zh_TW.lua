@@ -26,4 +26,5 @@ return {
     ["Kindle 书库依赖的插件，点按安装"] = "Kindle 書庫依賴的外掛，點按安裝",
     ["开书转换依赖 kindle.koplugin：点上方一行在线安装或更新，装好后重启 KOReader 生效。"] = "開書轉換依賴 kindle.koplugin：點上方一行線上安裝或更新，裝好後重啟 KOReader 生效。",
     ["读取 Kindle 设备自带的书库"] = "讀取 Kindle 裝置自帶的書庫",
+    ["这本书有 DRM 保护或未完成转换，kindle.koplugin 无法打开"] = "這本書有 DRM 保護或未完成轉換，kindle.koplugin 無法開啟",
 }

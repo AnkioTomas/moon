@@ -194,6 +194,14 @@ Assert.eq(toasts, 1) -- 不是 KFX 不提示
 Assert.is_nil(path)
 Assert.eq(err, "DRM 不支持")
 
+-- 解析器原样退回未转换的 DRM 源文件：提前拦截，避免交给 ReaderUI 触发 crengine 致命退出（#224）
+ofe.prepareKnownKindlePath = function(_self, raw_path) return raw_path end
+path, err = nil, nil
+source:openBookAsync({ source_id = "kindle", stable_id = "u2" }, nil, function(p, e) path, err = p, e end)
+Assert.is_nil(path)
+Assert.not_nil(err)
+Assert.is_true(err:find("DRM", 1, true) ~= nil)
+
 -- 解析器抛错也不崩
 ofe.prepareKnownKindlePath = function() error("boom") end
 source:openBookAsync({ source_id = "kindle", stable_id = "u2" }, nil, function(p, e) path, err = p, e end)
