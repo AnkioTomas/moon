@@ -35,6 +35,16 @@ function Selection.enabled()
     return MoonSettings.get("reader").selection_handles_enabled ~= false
 end
 
+--- 搜索等场景：暂时卸掉手柄并阻止后续重绘把它挂回来。
+--- 标志由 ReaderHighlight 的 clear / onClose 重置，下次划词自然恢复。
+---@param highlight table|nil ReaderHighlight 实例
+---@param on boolean|nil
+function Selection.suppress(highlight, on)
+    if highlight then
+        highlight._book_handles_suppressed = on or nil
+    end
+end
+
 ---@class BookSelectionHandle
 ---@field x number 圆心
 ---@field y number 圆心
@@ -581,6 +591,9 @@ function Selection.attach(highlight, index)
     if not highlight or index or not Device:isTouchDevice() or not Selection.enabled() then
         return false
     end
+    if highlight._book_handles_suppressed then
+        return false
+    end
     if not highlight.selected_text or not highlight.highlight_dialog then
         return false
     end
@@ -620,12 +633,14 @@ local function patchHighlight()
     local orig_clear = ReaderHighlight.clear
     function ReaderHighlight:clear(...)
         Selection.detach(self)
+        Selection.suppress(self, false)
         return orig_clear(self, ...)
     end
 
     local orig_close = ReaderHighlight.onClose
     function ReaderHighlight:onClose(...)
         Selection.detach(self)
+        Selection.suppress(self, false)
         return orig_close(self, ...)
     end
 end
