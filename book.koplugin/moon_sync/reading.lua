@@ -202,13 +202,6 @@ function Reading.mergeDevice(remote, device_id, items)
     return out
 end
 
-local function posKey(pos)
-    if type(pos) == "table" then
-        return table.concat({ tostring(pos.x), tostring(pos.y), tostring(pos.page) }, ",")
-    end
-    return tostring(pos or "")
-end
-
 --- 各设备快照按位置取最新的一条，再按章写回。本地脏分片不盖。
 ---@param source_id string
 ---@param stable_id string
@@ -217,11 +210,12 @@ end
 ---@return integer
 function Reading.applyNotes(source_id, stable_id, devices, mtime)
     if not Reading.fileName(stable_id) or type(devices) ~= "table" then return 0 end
+    local Normalize = require("book.note.normalize")
     local by_pos, order = {}, {}
     for _device, items in pairs(devices) do
         for _idx, item in ipairs(type(items) == "table" and items or {}) do
             if type(item) == "table" and item.page ~= nil then
-                local key = posKey(item.page) .. "\31" .. posKey(item.pos0) .. "\31" .. posKey(item.pos1)
+                local key = Normalize.posKey(item.page) .. "\31" .. Normalize.posKey(item.pos0) .. "\31" .. Normalize.posKey(item.pos1)
                 local cur = by_pos[key]
                 local stamp = tostring(item.datetime_updated or item.datetime or "")
                 if not cur then order[#order + 1] = key end

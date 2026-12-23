@@ -7,6 +7,7 @@
 --]]
 
 local Blitbuffer = require("ffi/blitbuffer")
+local Num = require("utils.num")
 local Device = require("device")
 local Geom = require("ui/geometry")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
@@ -52,9 +53,6 @@ local function pack(widgets, avail_h)
     return pages
 end
 
-local function clamp(page, pages)
-    return math.max(1, math.min(page, pages)), pages
-end
 
 local Results = Modal:extend{
     name = "book_scrape_results",
@@ -174,7 +172,8 @@ function Results:updateView()
         self._pages = pack(cards, body_h)
     end
 
-    local page, pages = clamp(self.page, #self._pages)
+    local pages = #self._pages
+    local page = math.max(1, Num.clamp(self.page, 1, pages))
     self.page = page
 
     --- 翻页并重绘。

@@ -10,6 +10,7 @@ StatsDB.sessionRows 的逐页记录和 StatsDB.progressBooks 的书；输出给 
 --]]
 
 local Calc = {}
+local Num = require("utils.num")
 
 local DAY = 86400
 --- 两次翻页间隔超过这个秒数就算新的一次阅读。
@@ -50,11 +51,6 @@ local function read(days, ymd)
     return d ~= nil and (d.duration_seconds or 0) > 0
 end
 
----@param value number
----@param lo number
----@param hi number
----@return number
-local function clamp(value, lo, hi) return math.max(lo, math.min(hi, value)) end
 
 --- [第 first 天前, 第 last 天前] 闭区间求和（0 = 今天，1 = 昨天）。
 ---@return table { seconds, pages, read_days, len }
@@ -106,7 +102,7 @@ function Calc.rings(days, now, sel)
     local w = windowSum(days, now, 30, 1)
     local minutes_target, pages_target = 30, 30
     if w.read_days > 0 then
-        local function nice(v, lo, hi) return clamp(math.floor(v / 5 + 0.5) * 5, lo, hi) end
+        local function nice(v, lo, hi) return Num.clamp(math.floor(v / 5 + 0.5) * 5, lo, hi) end
         minutes_target = nice(w.seconds / w.read_days / 60, 15, 120)
         if w.pages > 0 then pages_target = nice(w.pages / w.read_days, 10, 200) end
     end

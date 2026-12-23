@@ -83,7 +83,7 @@ function Ui.download()
                 local name = Ui.label(item.id, item.name)
                 rows[#rows + 1] = {
                     text = name,
-                    mandatory = installed and _("已安装") or string.format("%.1f MB", item.size / 1048576),
+                    mandatory = installed and _("已安装") or require("utils.text").megabytes(item.size),
                     icon = installed and "download_done" or "cloud_download",
                     enabled = not installed,
                     callback = function()

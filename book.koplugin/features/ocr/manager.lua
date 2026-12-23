@@ -8,6 +8,7 @@ OCR 识别模型（Tesseract traineddata）管理：清单、下载校验、原�
 --]]
 
 local JSON = require("json")
+local Text = require("utils.text")
 local Github = require("http.github")
 local Job = require("workers.job")
 local lfs = require("libs/libkoreader-lfs")
@@ -23,11 +24,6 @@ local function safeId(value)
     return type(value) == "string" and value:match("^[%w_]+$") and value or nil
 end
 
----@return boolean
-local function validHash(value)
-    return type(value) == "string" and #value == 64 and value:match("^%x+$") ~= nil
-end
-
 --- 校验远程清单；返回规范化模型列表。
 ---@param manifest table
 ---@return table[]|nil, string|nil
@@ -41,7 +37,7 @@ function Manager.validateManifest(manifest)
             or type(item.name) ~= "string" or item.name == ""
             or item.file ~= (type(item.id) == "string" and item.id .. SUFFIX or nil)
             or tonumber(item.size) == nil or tonumber(item.size) <= 0
-            or not validHash(item.sha256) then
+            or not Text.isSha256(item.sha256) then
             return nil, "bad ocr manifest"
         end
         seen[item.id] = true
@@ -105,7 +101,7 @@ function Manager.owned(dir)
     if not ok or type(data) ~= "table" then return {} end
     local out = {}
     for id, rec in pairs(data) do
-        if safeId(id) and type(rec) == "table" and validHash(rec.sha256) then out[id] = rec end
+        if safeId(id) and type(rec) == "table" and Text.isSha256(rec.sha256) then out[id] = rec end
     end
     return out
 end

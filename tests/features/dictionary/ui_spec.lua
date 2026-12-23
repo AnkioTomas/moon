@@ -32,7 +32,7 @@ package.preload["ui/network/manager"] = function()
     return { runWhenConnected = function(_, cb) cb() end }
 end
 package.preload["utils.text"] = function()
-    return { trim = function(s) return s end }
+    return { trim = function(s) return s end, megabytes = function(bytes) return string.format("%.1f MB", bytes / 1048576) end }
 end
 local followed = {}
 package.preload["workers.ui.task_dialog"] = function()

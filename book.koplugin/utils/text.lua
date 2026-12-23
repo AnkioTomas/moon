@@ -573,4 +573,19 @@ function Text.chapterHtml(title, text)
     return "<h1>" .. Text.xmlEscape(title) .. "</h1>\n" .. Text.textToBody(text)
 end
 
+
+--- 是否为 sha256 十六进制串（64 位）。下载清单来自网络，用它校验哈希字段。
+---@param value any
+---@return boolean
+function Text.isSha256(value)
+    return type(value) == "string" and #value == 64 and value:match("^%x+$") ~= nil
+end
+
+--- 字节数显示为 MB，保留一位小数（如 "1.5 MB"）。
+---@param bytes number|nil
+---@return string
+function Text.megabytes(bytes)
+    return string.format("%.1f MB", (tonumber(bytes) or 0) / 1048576)
+end
+
 return Text

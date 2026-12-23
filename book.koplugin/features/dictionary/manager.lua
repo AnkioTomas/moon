@@ -7,6 +7,7 @@ StarDict 词典管理：清单、分片下载校验、原子安装、切换与�
 --]]
 
 local JSON = require("json")
+local Text = require("utils.text")
 local Github = require("http.github")
 local Paths = require("utils.paths")
 local Job = require("workers.job")
@@ -21,12 +22,6 @@ local function safeId(value)
     return type(value) == "string" and value:match("^[%w_%-]+$") and value or nil
 end
 
---- 是否为 sha256 十六进制串（64 位）。
----@return boolean
-local function validHash(value)
-    return type(value) == "string" and #value == 64 and value:match("^%x+$") ~= nil
-end
-
 --- 校验远程清单；返回规范化字典项列表。
 ---@param manifest table
 ---@return table[]|nil, string|nil
@@ -39,7 +34,7 @@ function Manager.validateManifest(manifest)
         if type(item) ~= "table" or not safeId(item.id) or seen[item.id]
             or type(item.name) ~= "string" or item.name == ""
             or tonumber(item.size) == nil or tonumber(item.size) <= 0
-            or not validHash(item.sha256) or type(item.parts) ~= "table" or #item.parts == 0 then
+            or not Text.isSha256(item.sha256) or type(item.parts) ~= "table" or #item.parts == 0 then
             return nil, "bad dictionary manifest"
         end
         local sum = 0
@@ -49,7 +44,7 @@ function Manager.validateManifest(manifest)
                 or part.file:sub(1, #part_prefix) ~= part_prefix
                 or part.file:sub(#part_prefix + 1):match("^%d%d%d$") == nil
                 or tonumber(part.size) == nil or tonumber(part.size) <= 0
-                or not validHash(part.sha256) then
+                or not Text.isSha256(part.sha256) then
                 return nil, "bad dictionary part"
             end
             sum = sum + tonumber(part.size)

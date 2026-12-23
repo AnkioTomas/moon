@@ -12,6 +12,7 @@
 --]]
 
 local Timeout = {}
+local Num = require("utils.num")
 
 local warned = {}
 
@@ -42,7 +43,7 @@ Timeout.MIN_SECONDS = 1
 local function clamp(v, min, max, default)
     v = tonumber(v)
     if not v then return default end
-    return math.max(min, math.min(max, math.floor(v)))
+    return Num.clamp(math.floor(v), min, max)
 end
 
 ---@param base number

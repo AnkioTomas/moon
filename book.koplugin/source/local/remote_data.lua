@@ -641,14 +641,6 @@ local function readNotes(self, rel, cb)
         end)
 end
 
---- 注解坐标：分页文档的 pos 是 {x,y,page} 表，不能直接 tostring。
-local function posKey(pos)
-    if type(pos) == "table" then
-        return table.concat({ tostring(pos.x), tostring(pos.y), tostring(pos.page) }, ",")
-    end
-    return tostring(pos or "")
-end
-
 --- 上传本设备这本书的完整注解快照；别的设备的快照原样保留（语义同 book 服务端 annotations 接口）。
 --- 书库目录外的书没有远端，直接成功。
 ---@param stable_id string
@@ -690,11 +682,12 @@ function RemoteData.pullNotesAsync(self, stable_id, cb)
     if not rel then return defer(cb, {}) end
     return readNotes(self, rel, function(devices, err, missing)
         if not devices then return cb(nil, err) end
+        local Normalize = require("book.note.normalize")
         local by_pos, order = {}, {}
         for _device, items in pairs(devices) do
             for _idx, item in ipairs(type(items) == "table" and items or {}) do
                 if type(item) == "table" and item.page ~= nil then
-                    local key = posKey(item.page) .. "\31" .. posKey(item.pos0) .. "\31" .. posKey(item.pos1)
+                    local key = Normalize.posKey(item.page) .. "\31" .. Normalize.posKey(item.pos0) .. "\31" .. Normalize.posKey(item.pos1)
                     local cur = by_pos[key]
                     local stamp = tostring(item.datetime_updated or item.datetime or "")
                     if not cur then order[#order + 1] = key end

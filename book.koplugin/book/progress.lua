@@ -75,10 +75,7 @@ end
 --- 钳制到 0..1，不做百分数换算（阅读器自己算的比例）。
 ---@return number
 function Progress.clamp01(raw)
-    local n = tonumber(raw) or 0
-    if n < 0 then return 0 end
-    if n > 1 then return 1 end
-    return n
+    return require("utils.num").clamp01(tonumber(raw) or 0)
 end
 
 --- 阅读 / 静读天下的位置是章号 + 章内字符。文件里没有真实百分比时 fraction 和

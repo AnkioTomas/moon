@@ -9,6 +9,7 @@
 --]]
 
 local Blitbuffer = require("ffi/blitbuffer")
+local Num = require("utils.num")
 local Screen = require("device").screen
 local MarkStyle = require("reader.mark_style")
 local logger = require("logger")
@@ -74,11 +75,6 @@ local SPECIAL_KEYWORDS = {
     "pull-quote", "epigraph", "marginalia", "annotation",
 }
 
-local function clamp(value, minimum, maximum)
-    if value < minimum then return minimum end
-    if value > maximum then return maximum end
-    return value
-end
 
 local function safeNumber(value, fallback)
     return type(value) == "number" and value or fallback
@@ -97,7 +93,7 @@ local function resolveLineColor(line_darkness, rgb)
     if rgb then
         return Blitbuffer.ColorRGB32(math.floor(rgb / 0x10000) % 256, math.floor(rgb / 0x100) % 256, rgb % 256, 0xFF)
     end
-    line_darkness = math.floor(clamp(safeNumber(line_darkness, 0), -10, 0))
+    line_darkness = math.floor(Num.clamp(safeNumber(line_darkness, 0), -10, 0))
     if line_darkness == 0 then
         -- Level 0 remains the exact legacy pure black object.
         return Blitbuffer.COLOR_BLACK
@@ -127,14 +123,6 @@ function PageGrid.register(plugin)
     if existing and existing ~= plugin then return false end
     view:registerViewModule(PageGrid.VIEW_MODULE_NAME, plugin)
     return view.view_modules[PageGrid.VIEW_MODULE_NAME] == plugin
-end
-
-function PageGrid.unregister(plugin)
-    local view = plugin.ui and plugin.ui.view
-    if view and view.view_modules
-        and view.view_modules[PageGrid.VIEW_MODULE_NAME] == plugin then
-        view.view_modules[PageGrid.VIEW_MODULE_NAME] = nil
-    end
 end
 
 function PageGrid.invalidate(plugin)
@@ -200,10 +188,10 @@ local function getContentAreas(plugin)
 
     for index = #areas, 1, -1 do
         local area = areas[index]
-        area.left = math.floor(clamp(area.left, 0, view.dimen.w))
-        area.right = math.ceil(clamp(area.right, 0, view.dimen.w))
-        area.top = math.floor(clamp(area.top, 0, view.dimen.h))
-        area.bottom = math.ceil(clamp(area.bottom, 0, view.dimen.h))
+        area.left = math.floor(Num.clamp(area.left, 0, view.dimen.w))
+        area.right = math.ceil(Num.clamp(area.right, 0, view.dimen.w))
+        area.top = math.floor(Num.clamp(area.top, 0, view.dimen.h))
+        area.bottom = math.ceil(Num.clamp(area.bottom, 0, view.dimen.h))
         if area.right <= area.left or area.bottom <= area.top then
             table.remove(areas, index)
         end

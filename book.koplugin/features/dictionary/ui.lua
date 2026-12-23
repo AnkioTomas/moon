@@ -167,7 +167,7 @@ local function downloadLang(ui, lang_name, items)
         local installed = require("features.dictionary.manager").isInstalled(ui.dictionary.data_dir, item.id)
         rows[#rows + 1] = {
             text = item.name,
-            mandatory = installed and _("已安装") or string.format("%.1f MB", item.size / 1048576),
+            mandatory = installed and _("已安装") or require("utils.text").megabytes(item.size),
             icon = installed and "download_done" or "cloud_download",
             enabled = not installed,
             callback = function()

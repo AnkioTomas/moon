@@ -7,6 +7,7 @@
 --]]
 
 local Blitbuffer = require("ffi/blitbuffer")
+local Num = require("utils.num")
 local Geom = require("ui/geometry")
 local Widget = require("ui/widget/widget")
 local Theme = require("ui.themes")
@@ -30,9 +31,6 @@ function Ring:getSize()
     return self.dimen
 end
 
-local function clamp01(v)
-    return v < 0 and 0 or (v > 1 and 1 or v)
-end
 
 local function channel(track, ink, on, coverage)
     return math.floor(255 * (1 - coverage) + (track * (1 - on) + ink * on) * coverage + 0.5)
@@ -69,12 +67,12 @@ local function paintRing(bb, cx, cy, radius, th, fraction, ink, track)
             for ix = x1, x0 do
                 local dx = side == 0 and -ix - 0.5 or ix + 0.5
                 local d = math.sqrt(dx * dx + py * py)
-                local cov = clamp01(ro - d + 0.5) * clamp01(d - ri + 0.5)
+                local cov = Num.clamp01(ro - d + 0.5) * Num.clamp01(d - ri + 0.5)
                 if cov > 0 then
                     local a = math.atan2(dx, -py)
                     if a < 0 then a = a + 2 * math.pi end
                     local on = full and 1
-                        or clamp01(0.5 + (end_a - a) * d) * clamp01(0.5 + a * d)
+                        or Num.clamp01(0.5 + (end_a - a) * d) * Num.clamp01(0.5 + a * d)
                     local color
                     if rgb then
                         color = Blitbuffer.ColorRGB32(channel(tr, ir, on, cov),

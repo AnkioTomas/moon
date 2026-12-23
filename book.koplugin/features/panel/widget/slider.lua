@@ -11,6 +11,7 @@ Kindle 亮度、暖色都是 0..24 档，按 0..100 显示再折回原生档，�
 --]]
 
 local CenterContainer = require("ui/widget/container/centercontainer")
+local Num = require("utils.num")
 local Geom = require("ui/geometry")
 local GestureRange = require("ui/gesturerange")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
@@ -47,14 +48,6 @@ local ENDS = {
 ---@field track_h number
 ---@field thumb_r number
 local SliderRow = InputContainer:extend{}
-
----@param n number
----@return number
-local function clamp01(n)
-    if n < 0 then return 0 end
-    if n > 1 then return 1 end
-    return n
-end
 
 ---@param token number
 ---@return boolean
@@ -154,7 +147,7 @@ end
 ---@return number|nil
 function SliderRow:stepFromPosition(pos)
     if not pos or self.bar_w <= 0 or self.max <= self.min then return nil end
-    local t = clamp01((pos.x - self.dimen.x - self.bar_x) / self.bar_w)
+    local t = Num.clamp01((pos.x - self.dimen.x - self.bar_x) / self.bar_w)
     local step = self.min + math.floor(t * (self.max - self.min) + 0.5)
     if step < self.floor then step = self.floor end
     if step > self.max then step = self.max end
@@ -273,7 +266,7 @@ function SliderRow:paintTrack(bb, x, y)
     local radius = math.floor(track_h / 2)
     paintPill(bb, x, ty, w, track_h, t.progress.track, radius)
     local span = self.max - self.min
-    local ratio = span > 0 and clamp01((self.value - self.min) / span) or 0
+    local ratio = span > 0 and Num.clamp01((self.value - self.min) / span) or 0
     local thumb = math.min(self.thumb_r, math.floor(h / 2))
     local left, right = x + thumb, x + w - thumb
     if right < left then left, right = x + math.floor(w / 2), x + math.floor(w / 2) end

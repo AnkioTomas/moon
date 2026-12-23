@@ -42,6 +42,17 @@ function Normalize.clean(items, total_pages)
     return (Normalize.unique(result))
 end
 
+--- 注解坐标键：分页文档的 pos 是 {x,y,page} 表，不能直接 tostring。
+--- 多设备注解快照按位置合并时用（moon_sync.reading 与本地 WebDAV 同步共用）。
+---@param pos any
+---@return string
+function Normalize.posKey(pos)
+    if type(pos) == "table" then
+        return table.concat({ tostring(pos.x), tostring(pos.y), tostring(pos.page) }, ",")
+    end
+    return tostring(pos or "")
+end
+
 --- 按坐标和内容区分一条注解，供去重使用：同一处划线 / 书签只留一条。
 --- 不含颜色、drawer、时间戳和源私有 id；那些差异不构成「另一条」。
 ---@param item table
