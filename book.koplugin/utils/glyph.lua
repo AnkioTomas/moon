@@ -39,10 +39,21 @@ local GLYPH_CDEF = [[
         int32_t *sums, int32_t *counts);
 ]]
 
+local function freeGlyph(g)
+    if g and g.bb and g.bb.free then g.bb:free() end
+end
+
+local function freeSize(size)
+    if size and size.done then size:done() end
+end
+
 local function render(size, code)
     local ok, g = pcall(size.renderGlyph, size, code)
     if not ok then return nil end
-    if g.bb:getWidth() == 0 or g.bb:getHeight() == 0 then return nil end
+    if g.bb:getWidth() == 0 or g.bb:getHeight() == 0 then
+        freeGlyph(g)
+        return nil
+    end
     return g
 end
 
@@ -219,7 +230,9 @@ local function punctuationRefs(ref_path)
                 signature = CORNER_QUOTES[ch] and signatures(g),
             }
         end
+        freeGlyph(g)
     end
+    freeSize(size)
     return refs
 end
 
@@ -270,12 +283,15 @@ local function reference(ref_path, cache_path)
     local sigs = ffi.new("int8_t[?]", size)
     for k, ch in ipairs(chars) do
         local code = Glyph.codepoint(ch)
-        local fine, coarse = signatures(render(rsize, code), true)
+        local g = render(rsize, code)
+        local fine, coarse = signatures(g, true)
+        freeGlyph(g)
         if fine then
             ffi.copy(sigs + (k - 1) * STRIDE, fine, FINE * FINE)
             ffi.copy(sigs + (k - 1) * STRIDE + FINE * FINE, coarse, COARSE * COARSE)
         end
     end
+    freeSize(rsize)
     local tmp = cache_path .. "." .. os.time() .. math.random(1e6) .. ".tmp"
     local out = io.open(tmp, "wb")
     if out then
@@ -341,6 +357,7 @@ function Glyph.recognize(ref_path, cache_path, tasks)
             local best_char, best_score = nil, -1
             local scored = {}
             local box = extent(g)
+            freeGlyph(g)
             local punct = box and matchPunctuation(puncts, box, gf0)
             if punct then best_char, best_score = punct, 1 end
             for mirror = 0, (gf0 and not punct) and 1 or -1 do
@@ -390,6 +407,7 @@ function Glyph.recognize(ref_path, cache_path, tasks)
                 taken[claim[3]] = true
             end
         end
+        freeSize(gsize)
         maps[t_idx] = out
     end
     return maps

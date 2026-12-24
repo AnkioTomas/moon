@@ -471,10 +471,35 @@ end
 ---@param src BlitBuffer
 ---@param radius number
 ---@return BlitBuffer
+local ok_codec_ls, Codec_ls = pcall(require, "native.codec")
+if not ok_codec_ls then Codec_ls = nil end
+
 local function blurBuffer(src, radius)
     radius = math.max(1, math.floor(tonumber(radius) or 1))
     local sw, sh = src:getWidth(), src:getHeight()
     local typ = src.getType and src:getType() or Blitbuffer.TYPE_BBRGB32
+    if Codec_ls and src.data ~= nil and src.stride ~= nil
+        and (not src.getRotation or src:getRotation() == 0)
+        and (typ == Blitbuffer.TYPE_BBRGB32 or typ == Blitbuffer.TYPE_BB8) then
+        local bpp = typ == Blitbuffer.TYPE_BBRGB32 and 4 or 1
+        ---@type BlitBuffer
+        ---@diagnostic disable-next-line: assign-type-mismatch
+        local work = Blitbuffer.new(sw, sh, typ)
+        ---@type BlitBuffer
+        ---@diagnostic disable-next-line: assign-type-mismatch
+        local tmp = Blitbuffer.new(sw, sh, typ)
+        if work.data ~= nil and tmp.data ~= nil and Codec_ls.boxBlur(
+            src.data, tonumber(src.stride),
+            tmp.data, tonumber(tmp.stride),
+            work.data, tonumber(work.stride),
+            sw, sh, bpp, radius
+        ) then
+            tmp:free()
+            return work
+        end
+        tmp:free()
+        work:free()
+    end
     ---@type BlitBuffer
     ---@diagnostic disable-next-line: assign-type-mismatch
     local work = src:copy()

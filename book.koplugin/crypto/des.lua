@@ -1,5 +1,5 @@
 --[[--
-DES-CBC / PKCS7 / Base64（纯 Lua，不依赖原生库）。
+DES-CBC / PKCS7 / Base64（可选 native/crypto 原生加速，不可用时纯 Lua）。
 
 DES 已不安全，只为兼容旧协议（如晋江 App 的登录密码、签名与已购章节正文，密钥写死在 App 里）。
 数据量小（密码十几字节、一章几 KB），位数组实现够用；解密大章请放子进程。
@@ -8,6 +8,7 @@ DES 已不安全，只为兼容旧协议（如晋江 App 的登录密码、签�
 --]]
 
 local bit = require("bit")
+local Native = require("crypto.native")
 
 local Des = {}
 
@@ -178,6 +179,11 @@ end
 ---@param iv string 8 字节
 ---@return string 原始字节
 function Des.encrypt(plain, key, iv)
+    if #key == 8 and #iv == 8 then
+        local pad = 8 - #plain % 8
+        local native = Native.cipher("des_cbc_encrypt", key, iv, plain .. string.rep(string.char(pad), pad))
+        if native then return native end
+    end
     local keys = schedule(key)
     local pad = 8 - #plain % 8
     plain = plain .. string.rep(string.char(pad), pad)
@@ -196,6 +202,14 @@ end
 ---@return string|nil
 function Des.decrypt(cipher, key, iv)
     if #cipher == 0 or #cipher % 8 ~= 0 then return nil end
+    if #key == 8 and #iv == 8 then
+        local native = Native.cipher("des_cbc_decrypt", key, iv, cipher)
+        if native then
+            local pad = native:byte(-1)
+            if pad < 1 or pad > 8 or native:sub(-pad) ~= string.rep(string.char(pad), pad) then return nil end
+            return native:sub(1, -pad - 1)
+        end
+    end
     local keys = schedule(key)
     local out, prev = {}, iv
     for i = 1, #cipher, 8 do
@@ -223,6 +237,25 @@ end
 ---@return string|nil
 function Des.decryptBase64(text, key, iv)
     return Des.decrypt(require("utils.text").base64Decode(text), key, iv)
+end
+
+
+--- DES-ECB 原始分组加解密，不做填充；data 长度须为 8 的倍数，否则返回 nil。
+--- 原生不可用时走同一套纯 Lua 分组函数。
+---@param data string
+---@param key string 8 字节
+---@param decrypt boolean|nil
+---@return string|nil
+function Des.ecb(data, key, decrypt)
+    if #key ~= 8 or #data % 8 ~= 0 then return nil end
+    local native = Native.cipher(decrypt and "des_ecb_decrypt" or "des_ecb_encrypt", key, nil, data)
+    if native then return native end
+    local keys = schedule(key)
+    local out = {}
+    for i = 1, #data, 8 do
+        out[#out + 1] = bytes(crypt(bits(data, i), keys, decrypt and true or false))
+    end
+    return table.concat(out)
 end
 
 return Des

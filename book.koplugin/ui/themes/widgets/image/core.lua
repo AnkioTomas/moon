@@ -51,6 +51,9 @@ local Theme = require("ui.themes")
 local Download = require("ui.themes.widgets.image.download")
 --- 夜间压暗一张位图：RGB 按 Night.FACTOR 缩，alpha 不动，透明处保持透明。
 ---@param bb BlitBuffer
+local ok_codec_img, Codec_img = pcall(require, "native.codec")
+if not ok_codec_img then Codec_img = nil end
+
 local function nightPixels(bb)
     local w, h = bb:getWidth(), bb:getHeight()
     if bb:getType() ~= Blitbuffer.TYPE_BBRGB32 then
@@ -60,6 +63,9 @@ local function nightPixels(bb)
     local data = ffi.cast("uint8_t*", bb.data)
     local stride = tonumber(bb.stride)
     local keep = Night.FACTOR
+    if Codec_img and Codec_img.rgb32Darken(data, w, h, stride, keep) then
+        return
+    end
     for y = 0, h - 1 do
         local row = y * stride
         for x = 0, w - 1 do

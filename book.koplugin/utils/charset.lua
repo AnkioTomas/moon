@@ -77,6 +77,7 @@ local function convert(body, from)
     if not iconv then return nil end
     local cd = iconv.iconv_open("UTF-8", from)
     if tonumber(ffi.cast("intptr_t", cd)) == -1 then return nil end
+    cd = ffi.gc(cd, iconv.iconv_close)
     local n = #body
     -- 任何常见编码转 UTF-8 最多 3 倍。
     local cap = n * 3 + 16
@@ -90,6 +91,7 @@ local function convert(body, from)
         inp[0], inleft[0] = inp[0] + 1, inleft[0] - 1
     end
     iconv.iconv(cd, nil, nil, outp, outleft)
+    ffi.gc(cd, nil)
     iconv.iconv_close(cd)
     return ffi.string(outbuf, cap - tonumber(outleft[0]))
 end
@@ -110,9 +112,16 @@ end
 --- 设备 libc 没有 GBK 的 iconv 模块时的纯 Lua 兜底；4 字节 GB18030 与无映射字节跳过。
 ---@param body string
 ---@return string|nil
+local ok_codec_cs, Codec_cs = pcall(require, "native.codec")
+if not ok_codec_cs then Codec_cs = nil end
+
 function Charset.gbkToUtf8(body)
     local map = gbkTable()
     if not map then return nil end
+    if Codec_cs then
+        local r = Codec_cs.gbkToUtf8(body, map)
+        if r ~= nil then return r end
+    end
     local out, n, i, len = {}, 0, 1, #body
     while i <= len do
         local b = body:byte(i)

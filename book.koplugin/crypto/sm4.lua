@@ -1,5 +1,5 @@
 --[[--
-SM4（国密分组密码，128 位块 / 128 位密钥）。ECB / CBC，PKCS#7 与 AES 同一套约定：
+SM4（国密分组密码，128 位块 / 128 位密钥）。ECB / CBC，PKCS#7 与 AES 同一套约定；可选 native/crypto 原生加速，不可用时纯 Lua：
 默认填充，第三或第四个参数 `false` 表示已对齐、不去填充。
 
 @module koplugin.book.crypto.sm4
@@ -11,6 +11,7 @@ local lshift, rshift = bit.lshift, bit.rshift
 local bor = bit.bor
 
 local Pad = require("crypto.pad")
+local Native = require("crypto.native")
 
 local Sm4 = {}
 
@@ -143,9 +144,12 @@ end
 ---@param pad boolean|nil 默认填充；false 要求长度已是 16 的倍数
 ---@return string
 function Sm4.ecb_encrypt(data, key, pad)
-    local rk = round_keys(key, false)
+    if #key ~= 16 then error("sm4: bad key length") end
     local buf = pad == false and data or Pad.pkcs7_pad(data, 16)
     if #buf % 16 ~= 0 then error("sm4: bad length") end
+    local native = Native.cipher("sm4_ecb_encrypt", key, nil, buf)
+    if native then return native end
+    local rk = round_keys(key, false)
     local out = {}
     for i = 1, #buf, 16 do
         out[#out + 1] = crypt_block(buf:sub(i, i + 15), rk)
@@ -159,6 +163,12 @@ end
 ---@return string
 function Sm4.ecb_decrypt(data, key, pad)
     if #data % 16 ~= 0 then error("sm4: bad length") end
+    if #key ~= 16 then error("sm4: bad key length") end
+    local native = Native.cipher("sm4_ecb_decrypt", key, nil, data)
+    if native then
+        if pad == false then return native end
+        return Pad.pkcs7_unpad(native, 16)
+    end
     local rk = round_keys(key, true)
     local out = {}
     for i = 1, #data, 16 do
@@ -176,9 +186,12 @@ end
 ---@return string
 function Sm4.cbc_encrypt(data, key, iv, pad)
     if #iv ~= 16 then error("sm4: bad iv") end
-    local rk = round_keys(key, false)
+    if #key ~= 16 then error("sm4: bad key length") end
     local buf = pad == false and data or Pad.pkcs7_pad(data, 16)
     if #buf % 16 ~= 0 then error("sm4: bad length") end
+    local native = Native.cipher("sm4_cbc_encrypt", key, iv, buf)
+    if native then return native end
+    local rk = round_keys(key, false)
     local prev = iv
     local out = {}
     for i = 1, #buf, 16 do
@@ -196,6 +209,12 @@ end
 ---@return string
 function Sm4.cbc_decrypt(data, key, iv, pad)
     if #iv ~= 16 or #data % 16 ~= 0 then error("sm4: bad length") end
+    if #key ~= 16 then error("sm4: bad key length") end
+    local native = Native.cipher("sm4_cbc_decrypt", key, iv, data)
+    if native then
+        if pad == false then return native end
+        return Pad.pkcs7_unpad(native, 16)
+    end
     local rk = round_keys(key, true)
     local prev = iv
     local out = {}

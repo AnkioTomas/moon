@@ -49,12 +49,19 @@ want() {
 
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
 if [ -z "${ANDROID_NDK_HOME:-}" ]; then
-    ANDROID_NDK_HOME="$(ls -d "$SDK"/ndk/* 2>/dev/null | tail -n 1 || true)"
+    for cand in $(ls -d "$SDK"/ndk/* 2>/dev/null | sort -r); do
+        if [ -d "$cand/toolchains/llvm/prebuilt" ]; then
+            ANDROID_NDK_HOME="$cand"
+            break
+        fi
+    done
 fi
 NDK_BIN=""
-if [ -n "${ANDROID_NDK_HOME:-}" ] && [ -d "$ANDROID_NDK_HOME" ]; then
+if [ -n "${ANDROID_NDK_HOME:-}" ] && [ -d "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" ]; then
     NDK_HOST="$(ls "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" | tail -n 1)"
-    NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$NDK_HOST/bin"
+    if [ -n "$NDK_HOST" ] && [ -x "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$NDK_HOST/bin/clang" ]; then
+        NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$NDK_HOST/bin"
+    fi
 fi
 
 BUILT=0
@@ -80,7 +87,9 @@ strip_out() {
 # $1=tag $2=ext $3=outpath ; remaining = compiler cmdline without -o
 compile() {
     tag="$1"; ext="$2"; out="$3"; shift 3
-    if "$@" -O2 -fno-fast-math -fPIC -shared -o "$out" "$SRC"; then
+    # -fno-builtin：禁止循环被换成 memcpy / memset；-fno-stack-protector：Apple / MinGW 默认插栈保护，会引入外部符号。
+    # -I 让 <lib>.c 能 #include 同目录的 *.h。
+    if "$@" -O2 -fno-fast-math -fPIC -shared -fno-builtin -fno-stack-protector -I "$dir" -o "$out" "$SRC"; then
         strip_out "$out"
         ok "$tag ($out)"
     else

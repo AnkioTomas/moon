@@ -48,9 +48,50 @@ Dns.HOSTS = "/etc/hosts"
 ---@field v6 string|nil
 
 ---@type table<string, { v4: string|nil, v6: string|nil, expires: integer }>
+local CACHE_LIMIT = 256
 local cache = {}
+local cache_size = 0
 ---@type table<string, integer> 主机 → 失败记录过期时刻
 local fail = {}
+local fail_size = 0
+
+local function putCache(host, entry, now)
+    if cache[host] == nil then cache_size = cache_size + 1 end
+    cache[host] = entry
+    if cache_size <= CACHE_LIMIT then return end
+    for k, v in pairs(cache) do
+        if v.expires <= now then
+            cache[k] = nil
+            cache_size = cache_size - 1
+        end
+    end
+    while cache_size > CACHE_LIMIT do
+        local evict = next(cache)
+        if evict == host then evict = next(cache, evict) end
+        if not evict then break end
+        cache[evict] = nil
+        cache_size = cache_size - 1
+    end
+end
+
+local function putFail(host, expires, now)
+    if fail[host] == nil then fail_size = fail_size + 1 end
+    fail[host] = expires
+    if fail_size <= CACHE_LIMIT then return end
+    for k, v in pairs(fail) do
+        if v <= now then
+            fail[k] = nil
+            fail_size = fail_size - 1
+        end
+    end
+    while fail_size > CACHE_LIMIT do
+        local evict = next(fail)
+        if evict == host then evict = next(fail, evict) end
+        if not evict then break end
+        fail[evict] = nil
+        fail_size = fail_size - 1
+    end
+end
 ---@type table<string, fun(addrs: DnsAddrs|nil, err: string|nil)[]> 在飞查询的等待者
 local pending = {}
 
@@ -554,7 +595,7 @@ function Dns.resolve(host, cb)
     local static = Dns.hostsLookup(host)
     if static then
         local addrs = pack(static)
-        cache[host] = { v4 = addrs.v4, v6 = addrs.v6, expires = now + Dns.TTL }
+        putCache(host, { v4 = addrs.v4, v6 = addrs.v6, expires = now + Dns.TTL }, now)
         cb(addrs)
         return
     end
@@ -571,11 +612,12 @@ function Dns.resolve(host, cb)
     pending[host] = waiters
     local function settle(addrs, err)
         pending[host] = nil
+        local t = os.time()
         if addrs then
-            fail[host] = nil
-            cache[host] = { v4 = addrs.v4, v6 = addrs.v6, expires = os.time() + Dns.TTL }
+            if fail[host] ~= nil then fail[host] = nil; fail_size = fail_size - 1 end
+            putCache(host, { v4 = addrs.v4, v6 = addrs.v6, expires = t + Dns.TTL }, t)
         else
-            fail[host] = os.time() + Dns.FAIL_TTL
+            putFail(host, t + Dns.FAIL_TTL, t)
             if err == "timeout" then
                 require("utils.log").warn("book.dns no response", host, table.concat(Dns.servers(), ","))
             end
@@ -593,19 +635,20 @@ end
 --- 丢掉主机的地址缓存（连接失败：坏 IP 不能卡满 TTL）；失败记录保留，仍挡住同一批请求。
 ---@param host string
 function Dns.drop(host)
-    cache[host] = nil
+    if cache[host] ~= nil then cache[host] = nil; cache_size = cache_size - 1 end
 end
 
 --- 地址缓存与失败记录一起清，下次连接重新解析。
 ---@param host string
 function Dns.forget(host)
-    cache[host] = nil
-    fail[host] = nil
+    if cache[host] ~= nil then cache[host] = nil; cache_size = cache_size - 1 end
+    if fail[host] ~= nil then fail[host] = nil; fail_size = fail_size - 1 end
 end
 
 --- 换备选 DNS：全部重解析，失败记录也作废。
 function Dns.clear()
     cache, fail, pending = {}, {}, {}
+    cache_size, fail_size = 0, 0
 end
 
 return Dns

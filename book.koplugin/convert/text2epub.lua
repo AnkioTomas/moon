@@ -20,6 +20,8 @@
 local Html2Epub = require("convert.html2epub")
 local Hierarchy = require("convert.chapter_hierarchy")
 local Text = require("utils.text")
+local ok_codec_t2e, Codec = pcall(require, "native.codec")
+if not ok_codec_t2e then Codec = nil end
 local _ = require("gettext")
 
 local Text2Epub = {}
@@ -335,11 +337,20 @@ end
 ---@param reflow boolean|nil
 ---@return string[]
 local function chapterParts(title, lines, max_chars, reflow)
-    local paragraphs = paragraphsFromLines(lines, reflow)
     local limit = tonumber(max_chars) or DEFAULT_PART_CHARS
     if limit < 1 then
         limit = DEFAULT_PART_CHARS
     end
+    if not reflow and Codec and Codec.active() then
+        local total_bytes = 0
+        for i = 1, #lines do total_bytes = total_bytes + #lines[i] end
+        if total_bytes <= limit then
+            local joined = table.concat(lines, "\n")
+            local html = Codec.formatChapterHtml(title, true, joined)
+            if html then return { html } end
+        end
+    end
+    local paragraphs = paragraphsFromLines(lines, reflow)
     local parts, body = {}, {}
     local body_chars = 0
     --- 把已累积的段落封成一个分片的 XHTML 片段；首个分片额外带 h1 标题。
@@ -606,7 +617,17 @@ function Text2Epub.parse(text, opts, progress)
         sections[#sections + 1] = current
     end
 
+    local has_known = next(known) ~= nil
+    local fast_special = (not has_known and not has_source_titles and Codec and Codec.active()) and Codec.isSpecialLine or nil
     for _index, raw in ipairs(content) do
+        if fast_special and not fast_special(raw) then
+            if current then
+                current.lines[#current.lines + 1] = raw
+            elseif trim(raw) ~= "" then
+                startSection(_("前言"))
+                current.lines[#current.lines + 1] = raw
+            end
+        else
         local line = trim(raw)
         local heading = line ~= "" and headingOf(line)
         if TOC_HEADERS[line:lower()] then
@@ -622,6 +643,7 @@ function Text2Epub.parse(text, opts, progress)
         elseif line ~= "" then
             startSection(_("前言"))
             current.lines[#current.lines + 1] = raw
+        end
         end
     end
 

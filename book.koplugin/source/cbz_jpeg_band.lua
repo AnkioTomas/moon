@@ -8,6 +8,9 @@ tj3SetCroppingRegion 时仍按条带解压，避免整张长图进内存。
 @module koplugin.book.source.cbz_jpeg_band
 --]]
 
+local ok_codec, Codec = pcall(require, "native.codec")
+if not ok_codec then Codec = nil end
+
 local Band = {}
 
 ---@param s string
@@ -572,9 +575,14 @@ end
 ---@return integer|nil aligned_y
 ---@return integer|nil aligned_h
 function Band.extract(data, y, h)
+    if type(data) ~= "string" then return nil end
     y = math.floor(tonumber(y) or -1)
     h = math.floor(tonumber(h) or 0)
     if y < 0 or h < 1 then return nil end
+    if Codec then
+        local jpg, ay, ah, handled = Codec.jpegExtractBand(data, y, h)
+        if handled then return jpg, ay, ah end
+    end
     local info = Band.parse(data)
     if not info then return nil end
     finishInfo(info)

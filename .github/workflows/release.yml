@@ -63,10 +63,20 @@ jobs:
           sudo apt-get install -y mingw-w64
           tools/build_native.sh --require-all --only=android,linux,windows
           test -f book.koplugin/native/glyph/libmoon_glyph_android-arm_v1.so
+          test -f book.koplugin/native/crypto/libmoon_crypto_android-arm_v1.so
+          test -f book.koplugin/native/codec/libmoon_codec_android-arm_v1.so
           test -f book.koplugin/native/glyph/libmoon_glyph_android-arm64_v1.so
+          test -f book.koplugin/native/crypto/libmoon_crypto_android-arm64_v1.so
+          test -f book.koplugin/native/codec/libmoon_codec_android-arm64_v1.so
           test -f book.koplugin/native/glyph/libmoon_glyph_linux-armel_v1.so
+          test -f book.koplugin/native/crypto/libmoon_crypto_linux-armel_v1.so
+          test -f book.koplugin/native/codec/libmoon_codec_linux-armel_v1.so
           test -f book.koplugin/native/glyph/libmoon_glyph_linux-armhf_v1.so
+          test -f book.koplugin/native/crypto/libmoon_crypto_linux-armhf_v1.so
+          test -f book.koplugin/native/codec/libmoon_codec_linux-armhf_v1.so
           test -f book.koplugin/native/glyph/libmoon_glyph_windows-x64_v1.dll
+          test -f book.koplugin/native/crypto/libmoon_crypto_windows-x64_v1.dll
+          test -f book.koplugin/native/codec/libmoon_codec_windows-x64_v1.dll
 
       - name: Upload native-linux
         uses: actions/upload-artifact@v4
@@ -86,8 +96,14 @@ jobs:
           set -euo pipefail
           tools/build_native.sh --require-all --only=osx,ios
           test -f book.koplugin/native/glyph/libmoon_glyph_osx-arm64_v1.dylib
+          test -f book.koplugin/native/crypto/libmoon_crypto_osx-arm64_v1.dylib
+          test -f book.koplugin/native/codec/libmoon_codec_osx-arm64_v1.dylib
           test -f book.koplugin/native/glyph/libmoon_glyph_osx-x64_v1.dylib
+          test -f book.koplugin/native/crypto/libmoon_crypto_osx-x64_v1.dylib
+          test -f book.koplugin/native/codec/libmoon_codec_osx-x64_v1.dylib
           test -f book.koplugin/native/glyph/libmoon_glyph_ios-arm64_v1.dylib
+          test -f book.koplugin/native/crypto/libmoon_crypto_ios-arm64_v1.dylib
+          test -f book.koplugin/native/codec/libmoon_codec_ios-arm64_v1.dylib
 
       - name: Upload native-darwin
         uses: actions/upload-artifact@v4
@@ -118,14 +134,28 @@ jobs:
       - name: Verify native libs
         run: |
           set -euo pipefail
-          ls -la book.koplugin/native/glyph/
+          ls -la book.koplugin/native/glyph/ book.koplugin/native/crypto/ book.koplugin/native/codec/
           test -f book.koplugin/native/glyph/libmoon_glyph_android-arm_v1.so
+          test -f book.koplugin/native/crypto/libmoon_crypto_android-arm_v1.so
+          test -f book.koplugin/native/codec/libmoon_codec_android-arm_v1.so
           test -f book.koplugin/native/glyph/libmoon_glyph_android-arm64_v1.so
+          test -f book.koplugin/native/crypto/libmoon_crypto_android-arm64_v1.so
+          test -f book.koplugin/native/codec/libmoon_codec_android-arm64_v1.so
           test -f book.koplugin/native/glyph/libmoon_glyph_linux-armel_v1.so
+          test -f book.koplugin/native/crypto/libmoon_crypto_linux-armel_v1.so
+          test -f book.koplugin/native/codec/libmoon_codec_linux-armel_v1.so
           test -f book.koplugin/native/glyph/libmoon_glyph_linux-armhf_v1.so
+          test -f book.koplugin/native/crypto/libmoon_crypto_linux-armhf_v1.so
+          test -f book.koplugin/native/codec/libmoon_codec_linux-armhf_v1.so
           test -f book.koplugin/native/glyph/libmoon_glyph_windows-x64_v1.dll
+          test -f book.koplugin/native/crypto/libmoon_crypto_windows-x64_v1.dll
+          test -f book.koplugin/native/codec/libmoon_codec_windows-x64_v1.dll
           test -f book.koplugin/native/glyph/libmoon_glyph_osx-arm64_v1.dylib
+          test -f book.koplugin/native/crypto/libmoon_crypto_osx-arm64_v1.dylib
+          test -f book.koplugin/native/codec/libmoon_codec_osx-arm64_v1.dylib
           test -f book.koplugin/native/glyph/libmoon_glyph_ios-arm64_v1.dylib
+          test -f book.koplugin/native/crypto/libmoon_crypto_ios-arm64_v1.dylib
+          test -f book.koplugin/native/codec/libmoon_codec_ios-arm64_v1.dylib
 
       - name: Inject version and package
         run: |

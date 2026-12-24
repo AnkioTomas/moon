@@ -1,5 +1,5 @@
 --[[--
-SM3 哈希（国密）。纯 LuaJIT。
+SM3 哈希（国密）。可选 native/crypto 原生加速，不可用时纯 LuaJIT。
 
 @module koplugin.book.crypto.sm3
 --]]
@@ -9,6 +9,7 @@ local band, bor, bxor, bnot = bit.band, bit.bor, bit.bxor, bit.bnot
 local lshift, rshift = bit.lshift, bit.rshift
 
 local Hex = require("crypto.hex")
+local Native = require("crypto.native")
 
 local Sm3 = {}
 
@@ -65,6 +66,8 @@ end
 ---@param msg string
 ---@return string 32 字节
 function Sm3.hash(msg)
+    local native = Native.digest("sm3", msg)
+    if native then return native end
     local iv = {
         0x7380166f, 0x4914b2b9, 0x172442d7, 0xda8a0600,
         0xa96f30bc, 0x163138aa, 0xe38dee4d, 0xb0fb0e4e,

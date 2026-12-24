@@ -557,12 +557,26 @@ end
 ---@param partial boolean|nil 为真时输入耗尽但流没走到结尾也算成功（容忍截断的载荷）
 ---@return integer|nil total
 ---@return string|nil err
+local codec_mod
+local function codec()
+    if codec_mod == nil then
+        local ok, m = pcall(require, "native.codec")
+        codec_mod = (ok and m) or false
+    end
+    return codec_mod or nil
+end
+
 function Inflate.stream(data, offset, len, window_bits, sink, partial)
     local z = libz()
     if z then
         local total, err = native_stream(z, data, offset, len, window_bits, sink, partial)
         if err ~= VERSION_MISMATCH then return total, err end
         backend = false
+    end
+    local c = codec()
+    if c then
+        local total, err = c.inflateStream(data, offset, len, window_bits, sink, partial)
+        if total ~= nil or err ~= nil then return total, err end
     end
     return lua_stream(data, offset, len, window_bits, sink, partial)
 end
