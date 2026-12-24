@@ -92,7 +92,28 @@ end
 -- 主机名 → { private, expire }。getaddrinfo 在主线程同步阻塞：每一跳、每个订阅都现查，弱网下一串探测会卡死 UI。
 -- 缓存不削弱防护：查完到真正连接之间请求层本来就会再解析一次（rebinding 窗口一直在），缓存只省掉重复的阻塞。
 local DNS_TTL, DNS_FAIL_TTL = 60, 10
+local DNS_CACHE_LIMIT = 256
 local dns_cache = {}
+local dns_cache_size = 0
+
+local function putDnsCache(host, entry, now)
+    if dns_cache[host] == nil then dns_cache_size = dns_cache_size + 1 end
+    dns_cache[host] = entry
+    if dns_cache_size <= DNS_CACHE_LIMIT then return end
+    for k, v in pairs(dns_cache) do
+        if v.expire <= now then
+            dns_cache[k] = nil
+            dns_cache_size = dns_cache_size - 1
+        end
+    end
+    while dns_cache_size > DNS_CACHE_LIMIT do
+        local evict = next(dns_cache)
+        if evict == host then evict = next(dns_cache, evict) end
+        if not evict then break end
+        dns_cache[evict] = nil
+        dns_cache_size = dns_cache_size - 1
+    end
+end
 
 --- 解析主机名后的 IP 是否落在私网；解析失败不当私网（交给后续请求报错）。
 ---@param url string
@@ -117,7 +138,7 @@ local function resolvePrivate(url)
             end
         end
     end
-    dns_cache[host] = { private = private, expire = now + ttl }
+    putDnsCache(host, { private = private, expire = now + ttl }, now)
     return private
 end
 

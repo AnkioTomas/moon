@@ -6,6 +6,9 @@
 @module koplugin.book.utils.text
 --]]
 
+local ok_codec, Codec = pcall(require, "native.codec")
+if not ok_codec then Codec = nil end
+
 local Text = {}
 
 --- 去首尾空白；nil 视为空字符串。
@@ -67,6 +70,10 @@ end
 ---@return boolean
 function Text.isValidUtf8(s)
     s = tostring(s or "")
+    if Codec then
+        local r = Codec.isValidUtf8(s)
+        if r ~= nil then return r end
+    end
     local i, n = 1, #s
     --- 指定位置是否为 UTF-8 续字节（0x80..0xBF）。
     ---@param pos integer 字节下标，越界算 false
@@ -143,13 +150,23 @@ end
 --- 换行符规范化：\r\n / \r → \n。
 ---@return string
 function Text.normalizeNewlines(s)
-    return (tostring(s or ""):gsub("\r\n", "\n"):gsub("\r", "\n"))
+    s = tostring(s or "")
+    if Codec then
+        local r = Codec.normalizeNewlines(s)
+        if r ~= nil then return r end
+    end
+    return (s:gsub("\r\n", "\n"):gsub("\r", "\n"))
 end
 
 --- XML/HTML 特殊字符转义（& < > "）。
 ---@return string
 function Text.xmlEscape(s)
-    return (tostring(s or "")
+    s = tostring(s or "")
+    if Codec then
+        local r = Codec.xmlEscape(s)
+        if r ~= nil then return r end
+    end
+    return (s
         :gsub("&", "&amp;")
         :gsub("<", "&lt;")
         :gsub(">", "&gt;")
@@ -474,10 +491,24 @@ end
 --- Base64 编码（标准字母表，输入按字节处理）。
 ---@param data string|nil
 ---@return string
+local crypto_native_mod
+local function cryptoNative()
+    if crypto_native_mod == nil then
+        local ok, m = pcall(require, "crypto.native")
+        crypto_native_mod = (ok and m) or false
+    end
+    return crypto_native_mod or nil
+end
+
 function Text.base64Encode(data)
     data = tostring(data or "")
     if data == "" then
         return ""
+    end
+    local cn = cryptoNative()
+    if cn then
+        local r = cn.base64Encode(data)
+        if r ~= nil then return r end
     end
     local alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
     local out = {}
@@ -513,6 +544,12 @@ end
 ---@return string
 function Text.base64Decode(data)
     data = tostring(data or "")
+    if data == "" then return "" end
+    local cn = cryptoNative()
+    if cn then
+        local r = cn.base64Decode(data)
+        if r ~= nil then return r end
+    end
     local out, acc, bits = {}, 0, 0
     for i = 1, #data do
         local v = B64_VAL[data:byte(i)]

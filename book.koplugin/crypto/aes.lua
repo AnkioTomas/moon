@@ -1,5 +1,5 @@
 --[[--
-AES-128/192/256（ECB/CBC）+ PKCS7。纯 LuaJIT。
+AES-128/192/256（ECB/CBC）+ PKCS7。可选 native/crypto 原生加速，不可用时纯 LuaJIT。
 密钥 16/24/32 字节。ECB 加密默认填充；`pad == false` 表示数据已对齐。
 
 crypto 没有 init.lua，按文件名 require（crypto.aes / crypto.sm4 …）；全是无状态模块函数。
@@ -16,6 +16,7 @@ local lshift, rshift = bit.lshift, bit.rshift
 
 local Hex = require("crypto.hex")
 local Pad = require("crypto.pad")
+local Native = require("crypto.native")
 
 local Aes = {}
 
@@ -188,9 +189,12 @@ end
 ---@param pad boolean|nil 默认 PKCS#7；false 要求长度已对齐
 ---@return string
 function Aes.ecb_encrypt(data, key, pad)
-    local rk, nr = expand_key(key)
+    if #key ~= 16 and #key ~= 24 and #key ~= 32 then error("aes: bad key length") end
     local buf = pad == false and data or Aes.pkcs7_pad(data, 16)
     if #buf % 16 ~= 0 then error("aes: bad length") end
+    local native = Native.cipher("aes_ecb_encrypt", key, nil, buf)
+    if native then return native end
+    local rk, nr = expand_key(key)
     local out = {}
     for i = 1, #buf, 16 do
         out[#out + 1] = encrypt_block(buf:sub(i, i + 15), rk, nr)
@@ -204,6 +208,12 @@ end
 ---@return string
 function Aes.ecb_decrypt(data, key, pad)
     if #data % 16 ~= 0 then error("aes: bad length") end
+    if #key ~= 16 and #key ~= 24 and #key ~= 32 then error("aes: bad key length") end
+    local native = Native.cipher("aes_ecb_decrypt", key, nil, data)
+    if native then
+        if pad == false then return native end
+        return Aes.pkcs7_unpad(native, 16)
+    end
     local rk, nr = expand_key(key)
     local out = {}
     for i = 1, #data, 16 do
@@ -221,9 +231,12 @@ end
 ---@return string
 function Aes.cbc_encrypt(data, key, iv, pad)
     if #iv ~= 16 then error("aes: bad iv") end
-    local rk, nr = expand_key(key)
+    if #key ~= 16 and #key ~= 24 and #key ~= 32 then error("aes: bad key length") end
     local buf = pad == false and data or Aes.pkcs7_pad(data, 16)
     if #buf % 16 ~= 0 then error("aes: bad length") end
+    local native = Native.cipher("aes_cbc_encrypt", key, iv, buf)
+    if native then return native end
+    local rk, nr = expand_key(key)
     local prev = iv
     local out = {}
     for i = 1, #buf, 16 do
@@ -241,6 +254,12 @@ end
 ---@return string
 function Aes.cbc_decrypt(data, key, iv, pad)
     if #iv ~= 16 or #data % 16 ~= 0 then error("aes: bad length") end
+    if #key ~= 16 and #key ~= 24 and #key ~= 32 then error("aes: bad key length") end
+    local native = Native.cipher("aes_cbc_decrypt", key, iv, data)
+    if native then
+        if pad == false then return native end
+        return Aes.pkcs7_unpad(native, 16)
+    end
     local rk, nr = expand_key(key)
     local prev = iv
     local out = {}

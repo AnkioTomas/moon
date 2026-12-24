@@ -9,6 +9,7 @@ HKDF-SHA256 与 AES-GCM 解密（浏览器扩展 moon-cookie-storage 的加密�
 local bit = require("bit")
 local Aes = require("crypto.aes")
 local sha2 = require("ffi/sha2")
+local Native = require("crypto.native")
 
 local band, bor, bxor, lshift, rshift = bit.band, bit.bor, bit.bxor, bit.lshift, bit.rshift
 
@@ -29,6 +30,8 @@ end
 ---@return string
 function Gcm.hkdf(ikm, salt, info, length)
     assert(length <= 32, "hkdf: one block only")
+    local native = Native.hkdfSha256(ikm, salt, info, length)
+    if native then return native end
     return hmac(hmac(salt, ikm), info .. "\1"):sub(1, length)
 end
 
@@ -100,6 +103,8 @@ end
 function Gcm.decrypt(key, iv, aad, sealed)
     if #iv ~= 12 or #sealed < 16 then return nil end
     local ct, tag = sealed:sub(1, -17), sealed:sub(-16)
+    local plain, checked = Native.gcmDecrypt(key, iv, aad, ct, tag)
+    if checked then return plain end
     local h = words(Aes.ecb_encrypt(string.rep("\0", 16), key, false))
 
     local y = absorb({ 0, 0, 0, 0 }, h, aad)
@@ -135,6 +140,10 @@ end
 ---@param ct string 密文（不含标签）
 ---@return string
 function Gcm.ctr(key, iv, ct)
+    if #iv == 12 then
+        local native = Native.ctr(key, iv .. "\0\0\0\1", ct)
+        if native then return native end
+    end
     local counters = {}
     for i = 1, math.ceil(#ct / 16) do
         local n = i + 1
