@@ -30,6 +30,18 @@ end
 ---@return string 16 字节
 function Hash.md5(msg) return digest("md5", msg) end
 
+--- 文件 MD5：分块读，不把整份文件读进内存（字体可达几十 MB）。
+---@param path string
+---@return string|nil 32 位小写十六进制；打不开时 nil
+function Hash.md5File(path)
+    local file = io.open(path, "rb")
+    if not file then return nil end
+    local feed = Native.md5Stream() or sha2().md5()
+    for chunk in function() return file:read(65536) end do feed(chunk) end
+    file:close()
+    return feed() --[[@as string]]
+end
+
 ---@param msg string
 ---@return string 20 字节
 function Hash.sha1(msg) return digest("sha1", msg) end

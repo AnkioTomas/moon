@@ -49,7 +49,7 @@ local function localPath(rel)
     return nil
 end
 
---- 本进程按路径记 size + mtime → hash：没改过的文件不再整读重算（字体动辄几 MB，ffi/sha2 是纯 Lua）。
+--- 本进程按路径记 size + mtime → hash：没改过的文件不再重算（字体可达几十 MB）。
 --- 一轮里两次扫描（规划前、上传后）也只算一遍。mtime 只到秒：一秒内刚改过的不记，免得同秒同长度的
 --- 第二次修改被当成没变。
 ---@type table<string, { size: number, mtime: number, hash: string }>
@@ -61,9 +61,8 @@ local hashes = {}
 local function hashFile(path, attr)
     local hit = hashes[path]
     if hit and hit.size == attr.size and hit.mtime == attr.modification then return hit.hash end
-    local data = Fs.read(path)
-    if not data then return nil end
-    local hash = require("ffi/sha2").md5(data) --[[@as string]]
+    local hash = require("crypto.hash").md5File(path)
+    if not hash then return nil end
     if attr.modification < os.time() - 1 then
         hashes[path] = { size = attr.size, mtime = attr.modification, hash = hash }
     end

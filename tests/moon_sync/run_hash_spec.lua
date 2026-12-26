@@ -24,12 +24,13 @@ local Run = require("moon_sync.run")
 Run.reading = function(_handle, _dav, _root, _report, cb) cb(true) end
 
 local PROBE = "moon-sync-hash-probe"
-local sha2 = require("ffi/sha2")
-local md5 = sha2.md5
+local md5 = require("ffi/sha2").md5
+local Hash = require("crypto.hash")
+local md5File = Hash.md5File
 local hashed = 0
-sha2.md5 = function(data)
-    if type(data) == "string" and data:find(PROBE, 1, true) then hashed = hashed + 1 end
-    return md5(data)
+Hash.md5File = function(file)
+    if file:find("zz_moon_sync_hash_probe", 1, true) then hashed = hashed + 1 end
+    return md5File(file)
 end
 
 local manifest
@@ -73,5 +74,5 @@ Assert.is_true(Fs.write(path, "return '" .. PROBE .. "-cc'"))
 sync()
 Assert.eq(hashed, 4, "刚改过的文件每次扫描都现算")
 
-sha2.md5 = md5
+Hash.md5File = md5File
 os.remove(path)

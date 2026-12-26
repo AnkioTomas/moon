@@ -135,6 +135,10 @@ int32_t moon_crypto_sm4_cbc_decrypt(const uint8_t *key, const uint8_t *iv, const
 
 void moon_crypto_sm3(const uint8_t *msg, int32_t len, uint8_t *out) { sm3_hash(msg, len < 0 ? 0 : len, out); }
 void moon_crypto_md5(const uint8_t *msg, int32_t len, uint8_t *out) { mc_digest(md5_init, msg, len, out); }
+/* 流式 MD5：只压缩整分组，state 与收尾填充由调用方管。 */
+void moon_crypto_md5_blocks(uint32_t *state, const uint8_t *data, int32_t blocks) {
+    for (int32_t i = 0; i < blocks; i++) md5_compress(state, data + i * 64);
+}
 void moon_crypto_sha1(const uint8_t *msg, int32_t len, uint8_t *out) { mc_digest(sha1_init, msg, len, out); }
 void moon_crypto_sha256(const uint8_t *msg, int32_t len, uint8_t *out) { mc_digest(sha256_init, msg, len, out); }
 

@@ -32,3 +32,27 @@ Assert.errors(function() Gcm.hkdf(ikm, salt, info, 33) end, "one block only")
 for _idx, name in ipairs({ "crypto.md5", "crypto.sha1", "crypto.sha256" }) do
     Assert.is_nil(package.searchpath(name, package.path), name .. " removed")
 end
+
+-- md5File：分块结果与整段 ffi/sha2 逐字节一致；覆盖空文件、填充跨分组（55/56/63/64）与 64 KiB 分块边界
+do
+    local Hash = require("crypto.hash")
+    local Native = require("crypto.native")
+    local sha2 = require("ffi/sha2")
+    local path = os.tmpname()
+    local stream = Native.md5Stream
+    local function check(label)
+        for _idx, size in ipairs({ 0, 1, 55, 56, 63, 64, 65, 65535, 65536, 65537, 131072, 200003 }) do
+            local data = string.rep("\0\255月读moon\n", math.ceil(size / 12)):sub(1, size)
+            local file = assert(io.open(path, "wb"))
+            file:write(data)
+            file:close()
+            Assert.eq(Hash.md5File(path), sha2.md5(data), label .. " md5File size " .. size)
+        end
+    end
+    check("default")
+    Native.md5Stream = function() return nil end
+    check("lua fallback")
+    Native.md5Stream = stream
+    os.remove(path)
+    Assert.is_nil(Hash.md5File(path), "missing file")
+end

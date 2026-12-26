@@ -37,6 +37,7 @@ local CDEF = [[
     int32_t moon_crypto_sm4_cbc_decrypt(const uint8_t *key, const uint8_t *iv, const uint8_t *in, int32_t len, uint8_t *out);
     void moon_crypto_sm3(const uint8_t *msg, int32_t len, uint8_t *out);
     void moon_crypto_md5(const uint8_t *msg, int32_t len, uint8_t *out);
+    void moon_crypto_md5_blocks(uint32_t *state, const uint8_t *data, int32_t blocks);
     void moon_crypto_sha1(const uint8_t *msg, int32_t len, uint8_t *out);
     void moon_crypto_sha256(const uint8_t *msg, int32_t len, uint8_t *out);
     void moon_crypto_hmac_md5(const uint8_t *key, int32_t klen, const uint8_t *msg, int32_t len, uint8_t *out);
@@ -259,6 +260,34 @@ function Native.digest(algo, msg)
     if not lib or not n then return nil end
     DIGEST_FN[algo](msg, #msg, OUT32)
     return ffi.string(OUT32, n)
+end
+
+--- 流式 MD5，用法同 `ffi/sha2` 的 `md5()`：feed(chunk) 逐块喂，feed() 取十六进制结果。
+--- 除最后一块外，每块长度须是 64 的倍数。
+---@return nil|fun(chunk: string|nil): string|nil
+function Native.md5Stream()
+    local lib = initLib()
+    if not lib then return nil end
+    local state = ffi.new("uint32_t[4]", 0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476)
+    local total, tail = 0, ""
+    return function(chunk)
+        if chunk then
+            local blocks = math.floor(#chunk / 64)
+            lib.moon_crypto_md5_blocks(state, chunk, blocks)
+            total = total + #chunk
+            tail = chunk:sub(blocks * 64 + 1)
+            return nil
+        end
+        local bits = total * 8
+        local last = { tail, "\128", string.rep("\0", (-9 - total) % 64) }
+        for i = 4, 11 do
+            last[i] = string.char(bits % 256)
+            bits = math.floor(bits / 256)
+        end
+        local padded = table.concat(last)
+        lib.moon_crypto_md5_blocks(state, padded, #padded / 64)
+        return require("crypto.hex").to_hex(ffi.string(state, 16))
+    end
 end
 
 ---@return string|nil 16 字节
