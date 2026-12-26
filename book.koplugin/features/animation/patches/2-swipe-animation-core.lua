@@ -109,6 +109,12 @@ local ok, err = pcall(function()
     local SPEED_FACTORS = { slow = 2, normal = 1, fast = 0.5 }
     local STEPS = { landscape = 6, portrait = 8 }
 
+    -- Kindle Basic（KT2）实测：一块区域刷完约 520ms，重叠的刷新要排队等前一块。
+    -- 条带改用正文翻页的 REAGL 波形，连翻不再中途卡住（4 页 1176ms → 425ms）；
+    -- 「翻页阴影」的灰带要刷两遍，会在屏上停约半秒成为竖向残影，退回普通擦除。
+    -- 只对实测过的机型生效。
+    local REAGL_STRIPS = Device.model == "KindleBasic"
+
     ---------------------------------------------------------------
     -- 2.1 Full refresh after the animation
     --     KOReader has already queued a "full" refresh for this repaint when
@@ -498,6 +504,13 @@ local ok, err = pcall(function()
         end,
     }
 
+    -- 只切成整条（贯穿整屏）的风格。不等待时驱动会合并排队的相邻块：整条合并仍是整条，
+    -- 格子合并后的外框会压到正在刷的块而重新排队（方框实测 700ms → 2100ms），不能走 REAGL。
+    local FULL_SPAN = {}
+    for _idx, name in ipairs({ "wipe", "wipe_vertical", "split", "blinds", "random_bars" }) do
+        FULL_SPAN[SwipeAnimation.STYLES[name]] = true
+    end
+
     --- 把 fill 灰阶按等宽竖带涂满矩形（最后一带吃掉余数）。
     ---@param r table { x, y, w, h, fill }
     local function paintFill(r)
@@ -546,6 +559,9 @@ local ok, err = pcall(function()
         end
         local style = SwipeAnimation.STYLES[G_reader_settings:readSetting("swipe_animation_style")]
             or SwipeAnimation.STYLES.wipe
+        if REAGL_STRIPS and style == SwipeAnimation.STYLES.shadow then
+            style = SwipeAnimation.STYLES.wipe
+        end
         -- Kobo colour: keep cuts unaligned so framebuffer getBoundedRect
         -- can overlap neighbouring strips at the edges (see buildStripEdges).
         local strip_align = Screen.alignment_constraint
@@ -554,6 +570,13 @@ local ok, err = pcall(function()
         end
         local frames = style(screen_w, screen_h, steps, strip_align, swipe_forward)
         local refresh_fn = anim_refresh_mode == "fast" and Screen.refreshFast or Screen.refreshUI
+        -- 驱动层对每次 REAGL 刷新都前后各等一次完成，条带会变成逐条阻塞；
+        -- 该字段为 nil 时它跳过等待，播完恢复，之后的刷新照常等最后一条。
+        local wait_complete = Screen.mech_wait_update_complete
+        if REAGL_STRIPS and FULL_SPAN[style] and anim_refresh_mode ~= "fast" then
+            refresh_fn = Screen.refreshPartial
+            Screen.mech_wait_update_complete = nil
+        end
 
         -- Draw the previous page as the starting background
         Screen.bb:blitFrom(saved_bb, 0, 0, 0, 0, screen_w, screen_h)
@@ -587,6 +610,7 @@ local ok, err = pcall(function()
             end
         end
 
+        Screen.mech_wait_update_complete = wait_complete
         self._refresh_stack = {}
         new_bb:free()
         saved_bb:free()

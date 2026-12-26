@@ -35,7 +35,9 @@ end
 local Screen = { refreshes = {} }
 local function recorder(kind)
     return function(self, x, y, w, h)
-        self.refreshes[#self.refreshes + 1] = { kind = kind, x = x, y = y, w = w, h = h }
+        self.refreshes[#self.refreshes + 1] = {
+            kind = kind, x = x, y = y, w = w, h = h, waits = self.mech_wait_update_complete ~= nil,
+        }
     end
 end
 Screen.refreshUI = recorder("ui")
@@ -343,5 +345,41 @@ store.swipe_animation_speed = "unknown"
 sleeps = {}
 run("wipe")
 Assert.eq(sleeps[1], 37000, "非法速度不破坏旧延迟")
+
+-- Kindle Basic：条带走 REAGL（partial）且中间不等待，播完恢复等待；全刷仍在恢复之后。
+local function wait_complete() end
+Screen.mech_wait_update_complete = wait_complete
+refreshes = run("wipe")
+Assert.eq(kinds(refreshes), "ui,ui,ui,ui,ui,ui,ui,ui", "其它机型不变")
+Assert.is_true(refreshes[1].waits)
+
+Device.model = "KindleBasic"
+dofile(Config.root() .. "/book.koplugin/features/animation/patches/2-swipe-animation-core.lua")
+SwipeAnimation = _G.SwipeAnimation
+_G.SwipeAnimation = nil
+refreshes = run("wipe", { { mode = "full" } })
+Assert.eq(kinds(refreshes), "partial,partial,partial,partial,partial,partial,partial,partial,full")
+for i = 1, STEPS do Assert.is_false(refreshes[i].waits) end
+Assert.is_true(refreshes[STEPS + 1].waits)
+Assert.eq(Screen.mech_wait_update_complete, wait_complete)
+
+-- 阴影在这块屏上退回擦除：没有灰带，每个像素只刷一次。
+refreshes = run("shadow")
+Assert.len(refreshes, STEPS)
+Assert.len(Screen.bb.paints, 0)
+
+-- 格子类风格合并后会互相压住，保持 UI 波形与原等待。
+for _, style in ipairs({ "box", "diagonal", "checkerboard", "comb", "spiral" }) do
+    refreshes = run(style)
+    Assert.eq(refreshes[1].kind, "ui", style)
+    Assert.is_true(refreshes[1].waits, style)
+end
+
+-- 显式选了 fast 的用户保持 fast，等待也不动。
+store.swipe_animation_refresh_mode = "fast"
+refreshes = run("wipe")
+Assert.eq(refreshes[1].kind, "fast")
+Assert.is_true(refreshes[1].waits)
+store.swipe_animation_refresh_mode = nil
 
 return true
