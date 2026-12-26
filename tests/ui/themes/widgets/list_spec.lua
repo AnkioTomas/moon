@@ -315,4 +315,17 @@ local install = Kit.find(viewer, function(w) return w.text == "安装" and w.onT
 install:onTapThemeButton()
 Assert.is_true(installed)
 
+-- 标题左侧图标；换内容可停在末页（对话往后追加），缺省回第一页。
+local removed
+viewer = TextViewer:new{ title = "李善德", text = "短", left_icon = "delete", left_callback = function() removed = true end }
+Kit.find(viewer, function(w) return w.icon == "delete" and w.onTapThemeButton end)[1]:onTapThemeButton()
+Assert.is_true(removed)
+viewer:setContent{ text = string.rep("字", 2000), to_end = true }
+Assert.is_true(viewer.pages > 1)
+Assert.eq(viewer.page, viewer.pages)
+Assert.eq(viewer.body.scrolled, viewer.pages - 1, "正文跟着页码滚到底")
+viewer:setContent{ text = string.rep("字", 2000) }
+Assert.eq(viewer.page, 1)
+Assert.is_nil(viewer.body.scrolled)
+
 return true

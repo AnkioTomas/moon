@@ -9,5 +9,5 @@ local _ = require("gettext")
 return {
     name = _("X-Ray"),
     description = _("人物与地点标注"),
-    abilities = { _("人物与地点标注"), _("AI 分析全书") },
+    abilities = { _("人物与地点标注"), _("AI 分析全书"), _("问灵：与书中人物对话") },
 }

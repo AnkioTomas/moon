@@ -43,6 +43,8 @@ local TitleBar = require("ui.themes.widgets.titlebar")
 ---@field css string|nil 追加到 Html 基础样式（如表格）；仅 html 模式使用
 ---@field on_link fun(link: table)|nil HtmlBox 点到链接时回调；调用方决定是否打开
 ---@field on_close fun()|nil 关闭时回调一次
+---@field left_icon string|nil 标题左侧图标（如 "delete"）；缺省留空位
+---@field left_callback fun()|nil
 ---@field inline_images table<string, { url: string, headers?: table<string, string> }>|nil
 ---@field emoji boolean|nil 正文中的 Unicode emoji 使用行内图片
 ---@field fullscreen boolean 全屏页（缺省）；false 为居中弹窗卡片
@@ -91,6 +93,7 @@ function TextViewer:init()
     local pad = Theme.px(t.space.lg)
     self.bar = TitleBar.widget({
         width = w, title = self.title,
+        left_icon = self.left_icon, left_callback = self.left_callback,
         right_icon = "close", right_callback = function() self:dismiss() end,
     })
     local button_h = 0
@@ -159,6 +162,7 @@ function TextViewer:applyBody()
         { height = height, transparent = true, emoji = self.emoji, inline_images = self.inline_images })
     self.pages = math.max(1, math.ceil(self.body:getAllLineCount() / self.body:getVisLineCount()))
     self.page = math.min(math.max(1, self.page or 1), self.pages)
+    if self.page > 1 then self.body:scrollToBottom() end
     -- 不足一页时 TextBoxWidget 把高度压到实际行数，单页也不显示翻页条：空出的高度
     -- 全屏补成空白（Box 会把整组居中，不补正文就浮在屏幕中间），卡片直接收掉。
     self.fill = self.body_h - self.body:getSize().h
@@ -173,13 +177,14 @@ function TextViewer:applyBody()
 end
 
 --- 异步替换正文（加载完成 / 失败 / 撤权后更新 README）。
----@param opts { text?: string, html?: string|nil, css?: string|nil }
+--- to_end 换完停在末页（对话、日志这类往后追加的正文），缺省回第一页。
+---@param opts { text?: string, html?: string|nil, css?: string|nil, to_end?: boolean }
 function TextViewer:setContent(opts)
     opts = opts or {}
     if opts.text ~= nil then self.text = opts.text end
     if opts.html ~= nil then self.html = opts.html end
     if opts.css ~= nil then self.css = opts.css end
-    self.page = 1
+    self.page = opts.to_end and math.huge or 1
     self:applyBody()
     self:rebuild()
     UIManager:setDirty(self, "ui")

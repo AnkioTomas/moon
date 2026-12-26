@@ -61,8 +61,8 @@ local function entityLines(entity)
     return lines
 end
 
---- 生成完成后重载当前分栏的前向声明（定义在下面）。
-local refreshMainTab
+--- 前向声明（定义在下面）：生成完成后重载当前分栏、AI 与网络检查。
+local refreshMainTab, ensureReady
 
 --- 删除实体：名字与别名进墓碑，自动预取不再加回；显式重新生成 / 划词补全可再收录。
 ---@param entity table
@@ -78,7 +78,75 @@ local function removeEntity(entity)
     info(T(_("已删除：%1"), entity.name))
 end
 
---- 展示已收录实体详情（底栏带「删除」）。
+--- 问灵：和书中人物对话。整屏对话窗，每轮把整条对话一起发出去；只在这扇窗里保留，关窗即结束。
+--- 发送失败或取消时这一轮不算数，下次打开输入框还是刚才那句话。
+---@param entity table 人物实体
+local function talk(entity)
+    local identity = currentIdentity()
+    if not identity then
+        info(_("当前书籍没有可用身份"))
+        return
+    end
+    if not ensureReady() then return end
+    local messages = { require("features.xray.fetch").persona(require("apps/reader/readerui").instance, identity, entity) }
+    local transcript, draft = {}, ""
+    local viewer
+
+    local function send(question)
+        local chain = { unpack(messages) }
+        chain[#chain + 1] = { role = "user", content = question }
+        local handle, cancelled
+        local loading = ProgressDialog:new{
+            title = entity.name,
+            text = _("等待回应…"),
+            dismissable = false,
+            on_cancel = function()
+                cancelled = true
+                if handle then handle.cancel() end
+            end,
+        }
+        handle = loading:showWhile(require("ai").chat, chain, {
+            localize = true, timeout = require("http.timeout").ai(0.5),
+        }, function(content, err)
+            if cancelled then return end
+            loading:close()
+            local answer = content and require("features.ai.explain").plain(content) or ""
+            if answer == "" then
+                info(T(_("问灵失败：%1"), tostring(err or _("未知错误"))))
+                return
+            end
+            chain[#chain + 1] = { role = "assistant", content = answer }
+            messages, draft = chain, ""
+            transcript[#transcript + 1] = T(_("我：%1"), question)
+            transcript[#transcript + 1] = T(_("%1：%2"), entity.name, answer)
+            viewer:setContent{ text = table.concat(transcript, "\n\n"), to_end = true }
+        end)
+    end
+
+    local function ask()
+        require("ui.themes.widgets.input"):new{
+            title = T(_("对「%1」说"), entity.name),
+            fields = { { text = draft, hint = _("想聊点什么？") } },
+            ok_text = _("发送"),
+            callback = function(question)
+                draft = Text.trim(question)
+                if draft ~= "" and ensureReady() then send(draft) end
+            end,
+        }:show()
+    end
+
+    viewer = TextViewer:new{
+        title = T(_("问灵 · %1"), entity.name),
+        text = _("对方只知道你读到这里为止发生的事。对话不会保存，关闭窗口即结束。"),
+        -- 误触下滑会丢掉整段对话，只留关闭按钮和返回键。
+        swipe_dismiss = "off",
+        buttons = { { text = _("说话"), variant = "primary", callback = ask } },
+    }
+    viewer:show()
+    ask()
+end
+
+--- 展示已收录实体详情：标题左侧删除，人物的底栏带「问灵」。
 ---@param entity table
 function UI.showEntity(entity)
     local text = table.concat(entityLines(entity), "\n")
@@ -87,14 +155,18 @@ function UI.showEntity(entity)
         title = entity.name,
         text = text ~= "" and text or _("（无内容）"),
         fullscreen = false,
-        buttons = { { text = _("删除"), callback = function()
+        left_icon = "delete",
+        left_callback = function()
             viewer:close()
             require("ui.themes.widgets.confirm"):new{
                 text = T(_("删除「%1」？自动识别不会再加回；手动重新生成仍可收录。"), entity.name),
                 ok_text = _("删除"),
                 ok_callback = function() removeEntity(entity) end,
             }:show()
-        end } },
+        end,
+        buttons = entity.kind == "character" and {
+            { text = _("问灵"), variant = "primary", callback = function() talk(entity) end },
+        } or nil,
     }
     viewer:show()
 end
@@ -114,7 +186,7 @@ end
 
 --- 未配置 AI 或没联网时提示并拦下操作；离线立即失败，不等联网回调。
 ---@return boolean 是否可以继续
-local function ensureReady()
+function ensureReady()
     if not require("ai").isConfigured() then
         info(_("请先在月读设置中配置 AI 服务"))
         return false

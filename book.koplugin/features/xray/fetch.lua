@@ -22,6 +22,7 @@ local Fetch = {}
 
 local MIN_GROUND_LEN = 2
 local LOOKUP_PRIOR_LIMIT = 2000
+local PERSONA_PRIOR_LIMIT = 6000
 local RECENT_EVENTS = 20
 --- 一次产出人物、地点、术语三段 JSON，推理模型的思考还要占额度，8K 实测会被截断。
 local BULK_MAX_TOKENS = 16000
@@ -643,6 +644,27 @@ function Fetch.lookupWord(ui, identity, word, cb)
         local ok, save_err = pcall(mergeAndSave, identity, { row }, true)
         if ok then cb(row) else cb(nil, save_err) end
     end)
+end
+
+--- 问灵的 system 消息：人物资料加读者已读到的内容；事件按位置截断，读到之后的不给模型。
+---@param ui table ReaderUI
+---@param identity BookIdentity
+---@param entity table 人物实体
+---@return table
+function Fetch.persona(ui, identity, entity)
+    local ctx = Context.forAnalysis(ui, PERSONA_PRIOR_LIMIT)
+    local title, author = bookMeta(identity)
+    local pos = progressPercent()
+    local names = { [entity.name] = true }
+    for _idx, alias in ipairs(entity.aliases or {}) do names[alias] = true end
+    local deeds = {}
+    for _idx, node in ipairs(XrayDB.listEvents(identity.source_id, identity.stable_id)) do
+        local involved = false
+        for _name_idx, name in ipairs(node.characters) do involved = involved or names[name] end
+        if involved and node.pos <= pos then deeds[#deeds + 1] = node.title .. "：" .. node.description end
+    end
+    return { role = "system", content = Prompts.persona(
+        entity, title, author, pos, deeds, ctx.current_page, ctx.prior_text, storySoFar(identity)) }
 end
 
 return Fetch

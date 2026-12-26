@@ -345,4 +345,21 @@ runQuality("high")
 Assert.matches(prompts[1], "人物不超过 40，地点不超过 25，专有名词不超过 25")
 Assert.eq(recap_asked.chapters, 10)
 Assert.matches(prompts[1], "description 写详实")
-chapter_idx, recap = nil, nil
+
+-- 问灵：人物资料、已读正文、前情都进 system；只带该人物（含别名）读到此处为止的经历，后面的事件不给模型。
+event_rows = {
+    { title = "航行", description = "Mina 抵达惠特比", characters = { "Mina Harker" }, pos = 10 },
+    { title = "航行", description = "Lucy 独自出门", characters = { "Lucy" }, pos = 20 },
+    { title = "追捕", description = "Mina 被咬", characters = { "Mina" }, pos = 80 },
+}
+local persona = Fetch.persona({}, identity, {
+    kind = "character", name = "Mina", aliases = { "Mina Harker" }, role = "heroine", description = "brave",
+})
+Assert.eq(persona.role, "system")
+for _idx, part in ipairs({ "《Dracula》（作者：Stoker）", "人物「Mina」", "约 42%", "身份：heroine", "简介：brave",
+    "航行：Mina 抵达惠特比", "Mina at Whitby saw Dracula", "伯爵来到了惠特比" }) do
+    Assert.is_true(persona.content:find(part, 1, true) ~= nil, "缺少：" .. part)
+end
+Assert.is_nil(persona.content:find("被咬", 1, true), "没读到的事件不能给模型")
+Assert.is_nil(persona.content:find("独自出门", 1, true), "别人的经历不带")
+event_rows, chapter_idx, recap = {}, nil, nil

@@ -22,9 +22,22 @@ package.preload["ui.themes.widgets.text_viewer"] = function()
     return { new = function(_self, o)
         viewer = o
         o.show = function() o.shown = true end
+        o.close = function() o.closed = true end
+        o.setContent = function(_viewer, content) o.content = content end
         return o
     end }
 end
+local input
+package.preload["ui.themes.widgets.input"] = function()
+    return { new = function(_self, o)
+        input = o
+        o.show = function() end
+        return o
+    end }
+end
+package.preload["apps/reader/readerui"] = function() return { instance = { document = {} } } end
+package.preload["http.timeout"] = function() return { ai = function() return 60 end } end
+package.preload["features.ai.explain"] = function() return { plain = function(text) return text end } end
 package.preload["utils.text"] = function()
     return { trim = function(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end }
 end
@@ -74,8 +87,16 @@ package.preload["ui.themes.widgets.progress_dialog"] = function()
     end }
 end
 local configured = true
+local chats = {}
 package.preload["ai"] = function()
-    return { isConfigured = function() return configured end }
+    return {
+        isConfigured = function() return configured end,
+        chat = function(messages, _opts, cb)
+            local chat = { messages = messages, cb = cb }
+            chats[#chats + 1] = chat
+            return { cancel = function() chat.cancelled = true end }
+        end,
+    }
 end
 local connected = true
 package.preload["ui/network/manager"] = function()
@@ -112,6 +133,7 @@ package.preload["features.xray.fetch"] = function()
             return { cancel = function() captured.cancelled = true end }
         end,
         scanProgress = function() return scan_progress end,
+        persona = function(_ui, _identity, entity) return { role = "system", content = "扮演" .. entity.name } end,
         findLocal = function(current, word)
             Assert.eq(current, identity)
             return local_entities[word]
@@ -204,6 +226,62 @@ require("features.xray.ui").showEntity({ kind = "character", name = "李善德",
 Assert.is_true(viewer.shown)
 Assert.eq(viewer.title, "李善德")
 Assert.is_false(viewer.fullscreen)
+
+-- 删除在标题左侧，先关详情再确认；地点、术语没有底栏。
+Assert.eq(viewer.left_icon, "delete")
+local detail = viewer
+detail.left_callback()
+Assert.is_true(detail.closed)
+Assert.eq(confirm_text, "删除「%1」？自动识别不会再加回；手动重新生成仍可收录。")
+confirm_text, confirm_callback = nil, nil
+require("features.xray.ui").showEntity({ kind = "location", name = "岭南" })
+Assert.eq(viewer.left_icon, "delete")
+Assert.is_nil(viewer.buttons)
+
+-- 问灵：离线不开窗；联网后开对话窗并直接弹输入框。
+require("features.xray.ui").showEntity({ kind = "character", name = "李善德" })
+detail = viewer
+Assert.eq(detail.buttons[1].text, "问灵")
+connected = false
+detail.buttons[1].callback()
+Assert.eq(viewer, detail)
+Assert.eq(toasts[#toasts], "网络不可用，请先连接 Wi-Fi")
+connected = true
+detail.buttons[1].callback()
+local chat_view = viewer
+Assert.is_true(chat_view ~= detail and chat_view.shown)
+Assert.eq(input.fields[1].text, "")
+input.callback("  ")
+Assert.len(chats, 0, "空话不发")
+
+-- 失败、取消：这一轮不进对话，刚才的话留在输入框里。
+input.callback(" 你好 ")
+Assert.len(chats[1].messages, 2)
+Assert.eq(chats[1].messages[1].content, "扮演李善德")
+Assert.eq(chats[1].messages[2].content, "你好")
+chats[1].cb(nil, "timeout")
+Assert.eq(toasts[#toasts], "问灵失败：%1")
+Assert.is_nil(chat_view.content)
+chat_view.buttons[1].callback()
+Assert.eq(input.fields[1].text, "你好")
+input.callback("你好")
+dialogs[#dialogs].on_cancel()
+Assert.is_true(chats[2].cancelled)
+chats[2].cb("晚到的回答")
+Assert.is_nil(chat_view.content, "取消后的回答丢掉")
+
+-- 成功：对话追加并停在末页；下一轮带上整条对话，没有失败的残留。
+chat_view.buttons[1].callback()
+input.callback("你好")
+chats[3].cb("在下李善德")
+Assert.is_true(chat_view.content.to_end)
+chat_view.buttons[1].callback()
+Assert.eq(input.fields[1].text, "", "发成功就清空草稿")
+input.callback("去哪儿？")
+local roles = {}
+for i, message in ipairs(chats[4].messages) do roles[i] = message.role end
+Assert.eq(table.concat(roles, ","), "system,user,assistant,user")
+Assert.eq(chats[4].messages[3].content, "在下李善德")
 
 -- 划词查：本地已收录的直接出详情，离线、未配置 AI 也行，不走 AI
 local_entities["翠翠"] = { kind = "character", name = "翠翠", role = "主角" }
