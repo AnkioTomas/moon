@@ -84,6 +84,17 @@ local Container = Widget:extend{
     end,
 }
 
+-- 同 KOReader：依次画全部子件，overlap_offset 是相对左上角的偏移。
+local OverlapGroup = Container:extend{
+    paintTo = function(self, bb, x, y)
+        if self.dimen then self.dimen.x, self.dimen.y = x, y end
+        for _idx, child in ipairs(self) do
+            local off = child.overlap_offset or { 0, 0 }
+            child:paintTo(bb, x + off[1], y + off[2])
+        end
+    end,
+}
+
 local InputContainer = Container:extend{}
 function InputContainer._prep(o)
     o.key_events = o.key_events or {}
@@ -505,7 +516,7 @@ function Kit.install(theme)
         ["ui/widget/container/framecontainer"] = Container,
         ["ui/widget/container/topcontainer"] = Container,
         ["ui/widget/container/bottomcontainer"] = Container,
-        ["ui/widget/overlapgroup"] = Container,
+        ["ui/widget/overlapgroup"] = OverlapGroup,
         ["ui/widget/verticalgroup"] = group(true),
         ["ui/widget/horizontalgroup"] = group(false),
         ["ui/widget/horizontalspan"] = { new = function(_, o) return Widget:new{ dimen = geom{ w = o.width, h = 0 } } end },

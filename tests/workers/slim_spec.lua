@@ -44,6 +44,18 @@ package.loaded["ui.themes.widgets.image.core"] = {
 Assert.eq(Slim.dropPluginBitmaps(), 1)
 Assert.eq(released[1], "plugin")
 
+-- 首页立体封面的梯形缓存一起放掉。
+package.loaded["desktop.pages.home.recent_cards"] = {
+    clearWarpCache = function(release)
+        release({ stride = 4, h = 4, free = function() released[#released + 1] = "warp" end })
+        return 1
+    end,
+}
+Assert.eq(Slim.dropPluginBitmaps(), 2)
+Assert.eq(released[3], "warp")
+package.loaded["desktop.pages.home.recent_cards"] = nil
+released = { "plugin" }
+
 local ImageCache = {
     items = {},
     cache = {},

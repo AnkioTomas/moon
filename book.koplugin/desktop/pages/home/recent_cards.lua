@@ -8,6 +8,7 @@
 --]]
 
 local Blitbuffer = require("ffi/blitbuffer")
+local ffi = require("ffi")
 local Book = require("ui.widgets.book")
 local CoverCell = require("ui.widgets.cover")
 local CenterContainer = require("ui/widget/container/centercontainer")
@@ -19,8 +20,11 @@ local InputContainer = require("ui/widget/container/inputcontainer")
 local MoonSettings = require("utils.settings")
 local OverlapGroup = require("ui/widget/overlapgroup")
 local VerticalGroup = require("ui/widget/verticalgroup")
+local UIManager = require("ui/uimanager")
 local VerticalSpan = require("ui/widget/verticalspan")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local lfs = require("libs/libkoreader-lfs")
+local Night = require("utils.night")
 local Theme = require("ui.themes")
 local Icon = require("ui.themes.widgets.icon")
 local Progress = require("ui.themes.widgets.progress")
@@ -98,11 +102,10 @@ end
 ---@return integer
 local function cornerInset(i, r)
     if i >= r then return 0 end
-    for j = 0, r - 1 do
-        local dx, dy = r - i, r - j
-        if dx * dx + dy * dy <= r * r then return j end
-    end
-    return r
+    local dx = r - i
+    local d2 = r * r - dx * dx
+    if d2 <= 0 then return r end
+    return r - math.floor(math.sqrt(d2))
 end
 
 ---@class BookRecentCardPerspective : WidgetContainer
@@ -140,7 +143,7 @@ local function columnAt(t, rho)
 end
 
 -- 立体侧封面：整本 2:3 正图透视压进窄槽；外缘近、内缘远。
--- 梯形采样极贵：结果挂模块 LRU，滑动 refresh 重建控件时复用，widget 不拥有缓冲。
+-- 采样贵，结果放模块级 LRU（条数 + 字节双上限），滑动重建和关书回桌面都复用；widget 不拥有缓冲。
 ---@class BookRecentCardStereo : WidgetContainer
 ---@field dimen table
 ---@field src_w integer
@@ -148,76 +151,175 @@ end
 ---@field side integer
 ---@field rho number
 ---@field book_key string
----@field _warp BlitBuffer|nil
----@field _tops integer[]|nil
----@field _heights integer[]|nil
+---@field stamp string 封面文件标识（路径 + 修改时间 + 大小）；占位 / 文字封面为空串
+---@field _screen table|nil
 local Stereo = WidgetContainer:extend{}
 
-local WARP_MAX = 24
-local warp_cache = {} ---@type table<string, { warp: BlitBuffer, tops: integer[], heights: integer[] }>
+local WARP_MAX = 16
+local WARP_MAX_BYTES = 2 * 1024 * 1024
+---@type table<string, { warp: BlitBuffer, tops: integer[], heights: integer[], runs: integer[], bytes: integer }>
+local warp_cache = {}
 local warp_order = {} ---@type string[]
+local warp_bytes = 0
+local warp_env ---@type string|nil
 
-local function warpClear()
+--- 影响所有封面画法的全局设置；变了就整体作废。
+---@return string
+local function warpEnv()
+    local t = Theme.current()
+    local ui = MoonSettings.get("ui")
+    return table.concat({
+        tostring(t.name or ""),
+        tostring(t.color and t.color.page or ""),
+        tostring(t.raised and t.raised.radius or 0),
+        Night.on() and "1" or "0",
+        tostring(ui.library_cover_mode),
+        tostring(ui.home_text_cover),
+        tostring(ui.library_cover_radius),
+        tostring(ui.library_text_cover_style),
+        tostring(ui.library_text_cover_truncate),
+    }, "\0")
+end
+
+---@param release (fun(bb: BlitBuffer))|nil
+---@return integer
+local function warpClear(release)
+    local n = 0
     for key, entry in pairs(warp_cache) do
-        entry.warp:free()
+        if release then release(entry.warp) else entry.warp:free() end
         warp_cache[key] = nil
+        n = n + 1
     end
     warp_order = {}
+    warp_bytes = 0
+    return n
 end
 
 ---@param key string
----@param entry { warp: BlitBuffer, tops: integer[], heights: integer[] }
-local function warpPut(key, entry)
-    if warp_cache[key] then
-        local old = warp_cache[key]
-        if old.warp ~= entry.warp then old.warp:free() end
-    else
-        warp_order[#warp_order + 1] = key
+local function warpTouch(key)
+    local n = #warp_order
+    if warp_order[n] == key then return end
+    for i = 1, n - 1 do
+        if warp_order[i] == key then
+            table.remove(warp_order, i)
+            warp_order[n] = key
+            return
+        end
     end
+end
+
+---@param key string
+---@param entry { warp: BlitBuffer, tops: integer[], heights: integer[], runs: integer[], bytes: integer }
+local function warpPut(key, entry)
+    warp_order[#warp_order + 1] = key
     warp_cache[key] = entry
-    while #warp_order > WARP_MAX do
+    warp_bytes = warp_bytes + entry.bytes
+    while #warp_order > WARP_MAX or (warp_bytes > WARP_MAX_BYTES and #warp_order > 1) do
         local evict = table.remove(warp_order, 1)
-        warp_cache[evict].warp:free()
+        local doomed = warp_cache[evict]
+        warp_bytes = warp_bytes - doomed.bytes
+        doomed.warp:free()
         warp_cache[evict] = nil
     end
 end
 
-function Stereo:getSize()
-    return self.dimen
-end
-
---- widget 不拥有 _warp（归模块缓存）；只放下子控件。
----@param full boolean|nil
-function Stereo:free(full)
-    self._warp, self._tops, self._heights = nil, nil, nil
-    WidgetContainer.free(self, full)
-end
-
---- 生成梯形缓冲与每列 tops/heights；命中模块缓存则跳过采样。
----@param typ any|nil
-function Stereo:ensureWarp(typ)
-    if self._warp then return end
-    local sw, sh = self.src_w, self.src_h
-    local dw, dh = self.dimen.w, self.dimen.h
-    local key = table.concat({
-        self.book_key or "", tostring(self.side or 0), tostring(sw), tostring(sh),
-        tostring(dw), tostring(dh), tostring(self.rho or 0), tostring(typ or ""),
-    }, "\0")
-    local hit = warp_cache[key]
-    if hit then
-        self._warp, self._tops, self._heights = hit.warp, hit.tops, hit.heights
-        return
+--- 计算单列中落在源图圆角内（inset <= sy <= sh-1-inset）的 dy 闭区间 [dy0, dy1]，避免内层循环分支。
+---@param col_h integer
+---@param sh integer
+---@param inset integer
+---@return integer dy0
+---@return integer dy1
+local function colBounds(col_h, sh, inset)
+    if col_h <= 1 then
+        if inset <= 0 then return 0, 0 end
+        return 1, 0
     end
-    local src = (typ and Blitbuffer.new(sw, sh, typ) or Blitbuffer.new(sw, sh)) --[[@as BlitBuffer]]
-    src:fill(Blitbuffer.COLOR_WHITE)
-    self[1]:paintTo(src, 0, 0)
-    local warp = (typ and Blitbuffer.new(dw, dh, typ) or Blitbuffer.new(dw, dh)) --[[@as BlitBuffer]]
-    warp:fill(Blitbuffer.COLOR_WHITE)
-    local outer_left = self.side < 0
-    local radius = coverRadius(sw, sh)
-    local rho = self.rho
+    if inset <= 0 then return 0, col_h - 1 end
+    local max_sy = sh - 1 - inset
+    if inset > max_sy then return 1, 0 end
+    local scale = (sh - 1) / (col_h - 1)
+    local dy0 = math.max(0, math.ceil((inset - 0.5) / scale))
+    while dy0 > 0 and math.floor((dy0 - 1) * scale + 0.5) >= inset do dy0 = dy0 - 1 end
+    while dy0 < col_h and math.floor(dy0 * scale + 0.5) < inset do dy0 = dy0 + 1 end
+    local dy1 = math.min(col_h - 1, math.floor((max_sy + 0.5) / scale))
+    while dy1 + 1 < col_h and math.floor((dy1 + 1) * scale + 0.5) <= max_sy do dy1 = dy1 + 1 end
+    while dy1 >= 0 and math.floor(dy1 * scale + 0.5) > max_sy do dy1 = dy1 - 1 end
+    return dy0, dy1
+end
+
+--- 合并相邻同顶同高的非空列，供阴影 paintRect 与梯形 blitFrom 共用（扁平 4 元组：dx, top, col_h, run）。
+---@param tops integer[]
+---@param heights integer[]
+---@param dw integer
+---@return integer[]
+local function buildRuns(tops, heights, dw)
+    local runs = {}
+    local dx = 0
+    while dx < dw do
+        local top, col_h = tops[dx + 1], heights[dx + 1]
+        local run = 1
+        while dx + run < dw
+            and tops[dx + run + 1] == top
+            and heights[dx + run + 1] == col_h do
+            run = run + 1
+        end
+        if col_h > 0 then
+            local n = #runs
+            runs[n + 1] = dx
+            runs[n + 2] = top
+            runs[n + 3] = col_h
+            runs[n + 4] = run
+        end
+        dx = dx + run
+    end
+    return runs
+end
+
+--- 透视采样写入 warp；BB8 / RGB16 / RGB24 / RGB32 直接按指针拷贝，其余类型逐点 getPixel。
+---@param src BlitBuffer
+---@param warp BlitBuffer
+---@param sw integer
+---@param sh integer
+---@param dw integer
+---@param dh integer
+---@param outer_left boolean
+---@param radius integer
+---@param rho number
+---@return integer[] tops
+---@return integer[] heights
+local function warpSample(src, warp, sw, sh, dw, dh, outer_left, radius, rho)
     local last, src_last = dw - 1, sw - 1
     local tops, heights = {}, {}
+    local sstride = tonumber(src.stride)
+    local dstride = tonumber(warp.stride)
+    local bb_type = src.getType and src:getType() or nil
+    local has_raw = src.data ~= nil and warp.data ~= nil and sstride and dstride
+    local mode = 0 -- 0 fallback, 1 BB8, 2 RGB16, 3 RGB24, 4 RGB32
+    local sptr, dptr, sstep, dstep
+    if has_raw then
+        if bb_type == Blitbuffer.TYPE_BB8 then
+            mode = 1
+            sptr = ffi.cast("const uint8_t*", src.data)
+            dptr = ffi.cast("uint8_t*", warp.data)
+            sstep, dstep = sstride, dstride
+        elseif bb_type == Blitbuffer.TYPE_BBRGB32 and sstride % 4 == 0 and dstride % 4 == 0 then
+            mode = 4
+            sptr = ffi.cast("const uint32_t*", src.data)
+            dptr = ffi.cast("uint32_t*", warp.data)
+            sstep, dstep = sstride / 4, dstride / 4
+        elseif bb_type == Blitbuffer.TYPE_BBRGB16 and sstride % 2 == 0 and dstride % 2 == 0 then
+            mode = 2
+            sptr = ffi.cast("const uint16_t*", src.data)
+            dptr = ffi.cast("uint16_t*", warp.data)
+            sstep, dstep = sstride / 2, dstride / 2
+        elseif bb_type == Blitbuffer.TYPE_BBRGB24 then
+            mode = 3
+            sptr = ffi.cast("const uint8_t*", src.data)
+            dptr = ffi.cast("uint8_t*", warp.data)
+            sstep, dstep = sstride, dstride
+        end
+    end
+
     for dx = 0, last do
         local t = (outer_left and dx or (last - dx)) / last
         local u, relative_h = columnAt(t, rho)
@@ -228,21 +330,85 @@ function Stereo:ensureWarp(typ)
         local top = math.floor((dh - col_h) / 2)
         -- 源图圆角外的行不进梯形，否则角上是一块白。
         local inset = cornerInset(math.min(src_x, sw - 1 - src_x), radius)
-        local first, last
-        for dy = 0, col_h - 1 do
-            local sy = col_h <= 1 and 0 or math.floor(dy * (sh - 1) / (col_h - 1) + 0.5)
-            if sy >= inset and sy <= sh - 1 - inset then
-                first = first or dy
-                last = dy
-                warp:setPixelClamped(dx, top + dy, src:getPixel(src_x, sy))
+        local dy0, dy1 = colBounds(col_h, sh, inset)
+        if dy0 <= dy1 then
+            local sh_last, col_last = sh - 1, col_h - 1
+            if mode == 1 or mode == 2 or mode == 4 then
+                for dy = dy0, dy1 do
+                    local sy = col_h <= 1 and 0 or math.floor(dy * sh_last / col_last + 0.5)
+                    dptr[(top + dy) * dstep + dx] = sptr[sy * sstep + src_x]
+                end
+            elseif mode == 3 then
+                local sx3, dx3 = src_x * 3, dx * 3
+                for dy = dy0, dy1 do
+                    local sy = col_h <= 1 and 0 or math.floor(dy * sh_last / col_last + 0.5)
+                    local si = sy * sstep + sx3
+                    local di = (top + dy) * dstep + dx3
+                    dptr[di] = sptr[si]
+                    dptr[di + 1] = sptr[si + 1]
+                    dptr[di + 2] = sptr[si + 2]
+                end
+            else
+                for dy = dy0, dy1 do
+                    local sy = col_h <= 1 and 0 or math.floor(dy * sh_last / col_last + 0.5)
+                    warp:setPixelClamped(dx, top + dy, src:getPixel(src_x, sy))
+                end
             end
+            tops[dx + 1] = top + dy0
+            heights[dx + 1] = dy1 - dy0 + 1
+        else
+            tops[dx + 1] = top
+            heights[dx + 1] = 0
         end
-        tops[dx + 1] = top + (first or 0)
-        heights[dx + 1] = first and (last - first + 1) or 0
     end
+    return tops, heights
+end
+
+function Stereo:getSize()
+    return self.dimen
+end
+
+--- 梯形缓冲归模块缓存，这里只放下子控件。
+---@param full boolean|nil
+function Stereo:free(full)
+    self._screen = nil
+    WidgetContainer.free(self, full)
+end
+
+--- 取梯形缓存项，没有就采样入缓存。每次绘制都现取：缓冲可能已被淘汰释放，widget 不能留引用。
+---@param typ any|nil
+---@return { warp: BlitBuffer, tops: integer[], heights: integer[], runs: integer[], bytes: integer }
+function Stereo:ensureWarp(typ)
+    local env = warpEnv()
+    if warp_env ~= env then
+        warpClear()
+        warp_env = env
+    end
+    local sw, sh = self.src_w, self.src_h
+    local dw, dh = self.dimen.w, self.dimen.h
+    local key = table.concat({
+        self.book_key, self.stamp, tostring(self.side), tostring(sw), tostring(sh),
+        tostring(dw), tostring(dh), tostring(self.rho), tostring(typ),
+    }, "\0")
+    local hit = warp_cache[key]
+    if hit then
+        warpTouch(key)
+        return hit
+    end
+    local src = (typ and Blitbuffer.new(sw, sh, typ) or Blitbuffer.new(sw, sh)) --[[@as BlitBuffer]]
+    src:fill(Blitbuffer.COLOR_WHITE)
+    self[1]:paintTo(src, 0, 0)
+    local warp = (typ and Blitbuffer.new(dw, dh, typ) or Blitbuffer.new(dw, dh)) --[[@as BlitBuffer]]
+    warp:fill(Blitbuffer.COLOR_WHITE)
+    local tops, heights = warpSample(src, warp, sw, sh, dw, dh, self.side < 0, coverRadius(sw, sh), self.rho)
     src:free()
-    warpPut(key, { warp = warp, tops = tops, heights = heights })
-    self._warp, self._tops, self._heights = warp, tops, heights
+    local runs = buildRuns(tops, heights, dw)
+    local bytes = (tonumber(warp.stride) or dw) * dh
+    local entry = {
+        warp = warp, tops = tops, heights = heights, runs = runs, bytes = bytes,
+    }
+    warpPut(key, entry)
+    return entry
 end
 
 ---@param bb BlitBuffer
@@ -255,33 +421,21 @@ function Stereo:paintTo(bb, x, y)
         self[1]:paintTo(bb, x, y)
         return
     end
-    self:ensureWarp(bb.getType and bb:getType() or nil)
-    local warp, tops, heights = self._warp, self._tops, self._heights
+    self._screen = Geom:new{ x = x, y = y, w = dw, h = dh }
+    local entry = self:ensureWarp(bb.getType and bb:getType() or nil)
+    local warp, tops, heights, runs = entry.warp, entry.tops, entry.heights, entry.runs
     local raised = Theme.current().raised
     local shadow = Theme.px(raised.shadow or 0)
     if shadow > 0 and bb.paintRect then
         local color = Theme.color(raised.shadow_color)
-        for dx = 0, dw - 1 do
-            if heights[dx + 1] > 0 then
-                bb:paintRect(x + dx + shadow, y + tops[dx + 1] + shadow, 1, heights[dx + 1], color)
-            end
+        for i = 1, #runs, 4 do
+            bb:paintRect(x + runs[i] + shadow, y + runs[i + 1] + shadow, runs[i + 3], runs[i + 2], color)
         end
     end
-    -- 按列合并同高段，blitFrom 一次画一截（无 alpha，只贴梯形本体）。
+    -- 按预合并的同高段一次 blitFrom 一截（无 alpha，只贴梯形本体）。
     if bb.blitFrom then
-        local dx = 0
-        while dx < dw do
-            local top, col_h = tops[dx + 1], heights[dx + 1]
-            local run = 1
-            while dx + run < dw
-                and tops[dx + run + 1] == top
-                and heights[dx + run + 1] == col_h do
-                run = run + 1
-            end
-            if col_h > 0 then
-                bb:blitFrom(warp, x + dx, y + top, dx, top, run, col_h)
-            end
-            dx = dx + run
+        for i = 1, #runs, 4 do
+            bb:blitFrom(warp, x + runs[i], y + runs[i + 1], runs[i], runs[i + 1], runs[i + 3], runs[i + 2])
         end
         return
     end
@@ -508,25 +662,39 @@ end
 local function coverCard(ctx, item, on_tap, stereo)
     local src_w = item.src_w or item.cw
     local src_h = item.src_h or item.ch
-    local body = (Book.cover(ctx.plugin, ctx.source, item.book, src_w, src_h, {
+    local book = item.book
+    local is_stereo_side = stereo and item.dist > 0
+    local stamp, stereo_ref = "", nil
+    local body = (Book.cover(ctx.plugin, ctx.source, book, src_w, src_h, {
         badge = false,
         shadow = item.dist == 0,
         show_parent = ctx.desktop,
         home = true,
+        -- 封面已在缓存时，构建途中就同步回调（此时还没有 stereo_ref）；要排队解码 / 下载的后到。
+        on_ready = is_stereo_side and function(path)
+            stamp = table.concat({ path, tostring(lfs.attributes(path, "modification")),
+                tostring(lfs.attributes(path, "size")) }, "\0")
+            if not stereo_ref then return end
+            stereo_ref.stamp = stamp
+            -- 封面画在离屏缓冲里，图片内核记的坐标不是屏幕坐标，得按梯形的位置刷。
+            if stereo_ref._screen then UIManager:setDirty(ctx.desktop, "ui", stereo_ref._screen) end
+        end or nil,
     }))
     if item.dist > 0 then
         if stereo then
-            local book = item.book
-            body = Stereo:new{
+            stereo_ref = Stereo:new{
                 dimen = Geom:new{ w = item.cw, h = item.ch },
                 src_w = src_w,
                 src_h = src_h,
                 side = item.side,
                 rho = item.rho or STEREO.rho,
-                book_key = tostring(book.source_id or "") .. "\0"
-                    .. tostring(book.stable_id or book.title or ""),
+                -- 书名作者会画进文字封面，改了要重新采样。
+                book_key = table.concat({ tostring(book.source_id), tostring(book.stable_id),
+                    Book.title(book), Book.author(book) }, "\0"),
+                stamp = stamp,
                 body,
             }
+            body = stereo_ref
         else
             body = Perspective:new{ dimen = Geom:new{ w = item.cw, h = item.ch }, body }
         end
@@ -738,9 +906,11 @@ function M:createWidget()
     return CenterContainer:new{ dimen = Geom:new{ w = w, h = math.max(1, h) }, host }
 end
 
---- 组件销毁时丢掉梯形缓存，别跨首页生命周期占着 BlitBuffer。
-function M:onDestroy()
-    warpClear()
+--- 清空并释放所有立体梯形缓存（fork 子进程瘦身用）。
+---@param release (fun(bb: BlitBuffer))|nil
+---@return integer 释放条数
+function M.clearWarpCache(release)
+    return warpClear(release)
 end
 
 --- 测试用：当前梯形缓存条数。
@@ -749,6 +919,12 @@ function M._warpCacheSize()
     local n = 0
     for _key in pairs(warp_cache) do n = n + 1 end
     return n
+end
+
+--- 测试用：当前梯形缓存总字节数。
+---@return integer
+function M._warpCacheBytes()
+    return warp_bytes
 end
 
 return M

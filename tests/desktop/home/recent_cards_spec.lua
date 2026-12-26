@@ -12,11 +12,15 @@ local Widget = require("ui/widget/widget")
 Kit.sections.home = {}
 
 local covers = {}
+local cover_path ---@type string|nil 封面已在缓存：和真图片内核一样，构建途中就同步回调 on_ready
+local sampled = 0 -- 侧封面被画进离屏缓冲（即重新采样）的次数
 package.preload["ui.widgets.book"] = function()
     return {
         cover = function(_, _, book, cw, ch, opts)
-            local w = Widget:new{ dimen = { w = cw, h = ch }, book = book, shadow = opts.shadow, home = opts.home }
+            local w = Widget:new{ dimen = { w = cw, h = ch }, book = book, shadow = opts.shadow, home = opts.home, on_ready = opts.on_ready }
             function w:onHomePause() self.paused = true end
+            function w:paintTo() if opts.on_ready then sampled = sampled + 1 end end
+            if cover_path and opts.on_ready then opts.on_ready(cover_path) end
             covers[#covers + 1] = w
             return w
         end,
@@ -214,16 +218,78 @@ do -- 立体：两环五本、底边对齐；侧封面更窄；paintTo 走梯形
     local bb = Kit.canvas()
     slot:paintTo(bb, 0, 0)
     Assert.is_true(bb.pixels > 0, "立体 paintTo 采样写像素")
-    local cached = Cards._warpCacheSize()
-    Assert.is_true(cached > 0, "侧封面梯形进模块缓存")
+    Assert.eq(sampled, 4, "四本侧封面各采样一次")
+    slot:paintTo(Kit.canvas(), 0, 0)
+    Assert.eq(sampled, 4, "重绘不重新采样")
+    cards:destroy()
+    Cards.clearWarpCache()
+    Assert.eq(Cards._warpCacheSize(), 0)
+    Assert.eq(Cards._warpCacheBytes(), 0)
+
+    -- 封面已在缓存：每次构建都会同步触发 on_ready，重建仍要命中梯形缓存。
+    local file = os.tmpname()
+    local function write(text)
+        local f = assert(io.open(file, "wb"))
+        f:write(text)
+        f:close()
+    end
+    ---@return BookHomeRecentCards cards
+    ---@return table slot
+    local function show()
+        local fresh = Cards:new()
+        local built = fresh:build(ctx, { width = 600, height = 220 })
+        fresh:activate()
+        built:paintTo(Kit.canvas(), 0, 0)
+        return fresh, built
+    end
+    write("cover")
+    cover_path, sampled = file, 0
+    show():destroy()
+    Assert.eq(sampled, 4)
+    cards, slot = show()
+    Assert.eq(sampled, 4, "关书回桌面重建：封面没变就不重新采样")
     local host = slot[1][1]
     host:onSwipeCards({ direction = "west" })
-    Assert.eq(cards.focus, 2)
-    local bb2 = Kit.canvas()
-    slot:paintTo(bb2, 0, 0)
-    Assert.is_true(Cards._warpCacheSize() >= cached, "滑动重建复用梯形缓存")
+    host:onSwipeCards({ direction = "east" })
+    slot:paintTo(Kit.canvas(), 0, 0)
+    Assert.eq(sampled, 4, "滑走再滑回来不重新采样")
     cards:destroy()
-    Assert.eq(Cards._warpCacheSize(), 0, "destroy 清梯形缓存")
+    write("new cover")
+    show():destroy()
+    Assert.eq(sampled, 8, "同路径换了封面要重新采样")
+    reading[1].title = "改名"
+    show():destroy()
+    Assert.eq(sampled, 9, "书名会画进文字封面，改名只重采这一本")
+    Kit.display.library_cover_radius = "square"
+    show():destroy()
+    Assert.eq(sampled, 13, "封面样式设置变了整体作废")
+    Kit.display.library_cover_radius = nil
+
+    -- 封面后到：只重采这一本，并按梯形的屏幕位置刷新。
+    cover_path, covers, sampled = nil, {}, 0
+    Cards.clearWarpCache()
+    cards, slot = show()
+    local late
+    for _idx, cover in ipairs(covers) do late = late or cover.on_ready end
+    Kit.dirty = {}
+    late(file)
+    Assert.len(Kit.dirty, 1)
+    Assert.eq(Kit.dirty[1].widget, ctx.desktop)
+    Assert.is_true(Kit.dirty[1].region.w < 600, "只刷这一本")
+    slot:paintTo(Kit.canvas(), 0, 0)
+    Assert.eq(sampled, 5, "占位梯形换成真封面")
+    cards:destroy()
+
+    for _i = 1, 5 do -- 每轮都是新封面，条数不能一直涨
+        write(string.rep("x", _i))
+        cover_path = file
+        show():destroy()
+    end
+    Assert.eq(Cards._warpCacheSize(), 16, "缓存条数有上限")
+    cover_path = nil
+    os.remove(file)
+    Assert.eq(Cards.clearWarpCache(), 16)
+    Assert.eq(Cards._warpCacheBytes(), 0)
     Cards.saveLayout("stack")
     reading = {}
 end

@@ -79,14 +79,20 @@ end
 
 ---@return integer
 function Slim.dropPluginBitmaps()
+    local total = 0
     local core = package.loaded["ui.themes.widgets.image.core"]
-    if not core or type(core.releaseCachedBitmaps) ~= "function" then return 0 end
-    local ok, n = pcall(core.releaseCachedBitmaps, Slim.releaseBlit)
-    if not ok then
-        logger.warn("book.worker slim bitmaps failed", n)
-        return 0
+    if core and type(core.releaseCachedBitmaps) == "function" then
+        local ok, n = pcall(core.releaseCachedBitmaps, Slim.releaseBlit)
+        if ok then total = total + (tonumber(n) or 0)
+        else logger.warn("book.worker slim bitmaps failed", n) end
     end
-    return n
+    local cards = package.loaded["desktop.pages.home.recent_cards"]
+    if cards and type(cards.clearWarpCache) == "function" then
+        local ok, n = pcall(cards.clearWarpCache, Slim.releaseBlit)
+        if ok then total = total + (tonumber(n) or 0)
+        else logger.warn("book.worker slim recent_cards warp failed", n) end
+    end
+    return total
 end
 
 ---@param fn function|nil
