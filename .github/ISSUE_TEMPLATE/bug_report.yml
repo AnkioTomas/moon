@@ -1,0 +1,64 @@
+name: Bug 反馈
+description: 报错、闪退、显示不对、同步不上
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先[更新到最新版](https://moon.ankio.net/manual/device/update)再试一次，并搜一下有没有相同的 issue。一个 issue 只写一个问题。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 现象
+      description: 发生了什么，本来应该怎样。有截图或照片直接拖进来。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 从打开月读开始，一步步写到出问题。偶发的话写明大概多久一次。
+      placeholder: |
+        1. 打开……
+        2. 点……
+        3. 出现……
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 设备型号
+      description: 「设置 → 我的设备」里的「型号」，也可以写商品名。
+      placeholder: Kindle Paperwhite 5
+    validations:
+      required: true
+  - type: input
+    id: moon_version
+    attributes:
+      label: 月读版本
+      description: 「设置 → 我的设备」里的「版本」。请写具体版本号，不要写“最新版”。
+      placeholder: v0.8.14
+    validations:
+      required: true
+  - type: input
+    id: koreader_version
+    attributes:
+      label: KOReader 版本
+      description: 「设置 → 我的设备」里的「KOReader」。
+      placeholder: v2026.07
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: 书源或书籍格式
+      description: 和某个书源、某本书有关时填写。
+      placeholder: 微信读书 / 本地 EPUB
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志
+      description: |
+        出问题后马上打开「远程管理」，在电脑或手机浏览器里点「下载日志」，把下载到的 zip 拖进来。没有日志，多数问题查不出原因。[怎么导出日志](https://moon.ankio.net/manual/maintenance/debug)
+
+        月读打不开时，用数据线从 KOReader 目录里取 `crash.log` 和 `.moon/book.log`。这两个原始文件没有脱敏，上传前请检查有没有账号、Cookie 等信息。

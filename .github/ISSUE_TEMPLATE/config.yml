@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用问题先看手册
+    url: https://moon.ankio.net/manual
+    about: 安装、连接、书源、同步等用法都在这里。
+  - name: 讨论群
+    url: https://qm.qq.com/q/GO36eLVN8y
+    about: 不确定是不是 Bug，或者想聊聊用法，加 QQ 群【月读】。
