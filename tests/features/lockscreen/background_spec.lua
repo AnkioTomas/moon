@@ -236,6 +236,25 @@ Assert.eq(background("folder").cache_key(), "1")
 cycle_stub.lock_cycles = 0
 Assert.is_nil(settings.lock_screen_asset_cache)
 
+-- folder 随机：同一轮多次取是同一张，换轮不与上一张重复，只有一张图时照样给
+settings.lock_screen_folder_random = true
+local last
+for cycle = 1, 20 do
+    cycle_stub.lock_cycles = cycle
+    local pick = Background.resolve(background("folder"))
+    Assert.is_true(pick == wall or pick == folder_dir .. "/b.jpg")
+    Assert.eq(Background.resolve(background("folder")), pick, "同一轮固定")
+    Assert.is_true(pick ~= last, "不连着两次同一张")
+    last = pick
+end
+files[folder_dir] = { mode = "directory", modification = 3 }
+files[folder_dir .. "/__dir__"] = { "a.png" }
+Assert.eq(Background.resolve(background("folder")), wall)
+cycle_stub.lock_cycles = 21
+Assert.eq(Background.resolve(background("folder")), wall)
+settings.lock_screen_folder_random = nil
+cycle_stub.lock_cycles = 0
+
 -- 用户选的文件夹 / 自定义图优先于默认位置
 local picked = "/mnt/us/wallpapers"
 settings.lock_screen_folder = picked

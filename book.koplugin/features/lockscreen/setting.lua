@@ -14,6 +14,7 @@ Setting.defaults = {
     lock_screen_component = "current",
     lock_screen_position = "center-center",
     lock_screen_wide = true,
+    lock_screen_folder_random = false,
     lock_screen_bill_period = "7d",
     lock_screen_poster_style = "vertical",
     lock_screen_poster_sort = "recent_read",

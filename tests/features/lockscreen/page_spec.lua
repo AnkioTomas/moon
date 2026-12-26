@@ -62,6 +62,7 @@ package.preload["features.lockscreen.settings"] = function()
         setPosterSort = function(value) log[#log + 1] = "sort:" .. value end,
         setCustomImage = function(value) log[#log + 1] = "image:" .. value end,
         setFolder = function(value) log[#log + 1] = "folder:" .. value end,
+        setFolderRandom = function(value) log[#log + 1] = "folder_random:" .. tostring(value) end,
         setTypoFont = function(id) log[#log + 1] = "font:" .. id end,
         cardOpacity = function() return 100 end,
         setCardOpacity = function(value) log[#log + 1] = "opacity:" .. tostring(value) end,
@@ -236,6 +237,12 @@ Assert.eq(chooser.path, "/")
 Assert.is_nil(chooser.filter)
 chooser.on_select("/mnt/us/walls")
 Assert.eq(log[#log - 1], "folder:/mnt/us/walls")
+local order_row = folder_rows[4]({})
+Assert.eq(order_row.title, "换图顺序")
+Assert.eq(order_row.status, "按文件名", "默认仍按顺序")
+order_row.callback()
+Themed.last("list").on_select("random")
+Assert.eq(log[#log - 1], "folder_random:true")
 
 -- 文字海报：「选择字体…」只打开字体选择器，选定字体后才写配置。
 local picker

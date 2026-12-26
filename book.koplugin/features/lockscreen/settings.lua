@@ -311,6 +311,12 @@ function M.setFolder(path)
     save("lock_screen_folder", path)
 end
 
+--- 文件夹壁纸随机换图；关着按文件名顺序轮换。
+---@param random boolean
+function M.setFolderRandom(random)
+    save("lock_screen_folder_random", random)
+end
+
 --- 设置自定义留言；去空白后为空则清除，回到默认句子。
 ---@param message string
 function M.setCustomMessage(message)

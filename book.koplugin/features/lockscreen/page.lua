@@ -196,6 +196,13 @@ function Lockscreen:rows(desktop)
             icon = "folder", title = _("选择文件夹"), subtitle = path,
             callback = function() choosePath(desktop, path, false, Settings.setFolder) end,
         }
+        local random = require("utils.settings").get("features.lockscreen").lock_screen_folder_random
+        rows[#rows + 1] = choiceRow(desktop, {
+            icon = "shuffle", title = _("换图顺序"), status = random and _("随机") or _("按文件名"),
+            items = { { text = _("按文件名"), value = "name" }, { text = _("随机"), value = "random" } },
+            current = random and "random" or "name",
+            apply = function(value) Settings.setFolderRandom(value == "random") end,
+        })
     elseif background == "poster" then
         local style = Poster.style()
         rows[#rows + 1] = choiceRow(desktop, {

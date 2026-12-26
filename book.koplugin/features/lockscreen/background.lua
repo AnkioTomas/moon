@@ -84,13 +84,24 @@ local function folderFiles(dir)
     return files
 end
 
---- 每次锁屏换一张：按 lock_cycles 轮换，不落盘。唤醒后 +1，下次合成取下一张。
+local random_pick = {} -- { cycle, files, path }：本轮随机抽中的图
+
+--- 每次锁屏换一张，不落盘；唤醒后 lock_cycles +1，下次合成才换。
+--- 默认按文件名顺序轮换；随机时同一轮内固定（算缓存键和合成会各取一次），并避开上一张。
 ---@return string|nil
 local function folderPick()
     local files = folderFiles(M.folder())
     if #files == 0 then return nil end
     local cycle = require("features.lockscreen.cycle").lock_cycles
-    return files[(cycle % #files) + 1]
+    if not MoonSettings.get("features.lockscreen").lock_screen_folder_random then
+        return files[(cycle % #files) + 1]
+    end
+    if random_pick.cycle ~= cycle or random_pick.files ~= files then
+        local index = math.random(#files)
+        if files[index] == random_pick.path then index = index % #files + 1 end
+        random_pick = { cycle = cycle, files = files, path = files[index] }
+    end
+    return random_pick.path
 end
 
 -- 背景描述：path 给图（contain 整图缩进，缺省铺满裁切），blocks 给自绘铺底，
