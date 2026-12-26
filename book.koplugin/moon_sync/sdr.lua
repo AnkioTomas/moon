@@ -17,8 +17,6 @@ local bit = require("bit")
 
 local Sdr = {}
 
-local SEEN = "moon_sync_sdr"
-
 --- 阅读进度和笔记。sidecar 清阅读数据时删的就是这些，再加本机路径和文件校验。
 local DENY = {
     last_xpointer = true, last_page = true, percent_finished = true, summary = true, stats = true,
@@ -189,25 +187,6 @@ function Sdr.bySource(rows)
         end
     end
     return out
-end
-
----@return table
-function Sdr.loadSeen()
-    local raw = require("utils.fs").read(require("utils.paths").cacheDir() .. "/" .. SEEN)
-    if type(raw) ~= "string" or raw == "" then return {} end
-    local ok, doc = pcall(require("utils.json").decode, raw)
-    if not ok or type(doc) ~= "table" then return {} end
-    return doc
-end
-
----@param seen table
-function Sdr.saveSeen(seen)
-    local Paths = require("utils.paths")
-    if not Paths.ensureDir(Paths.cacheDir()) then return end
-    local file = io.open(Paths.cacheDir() .. "/" .. SEEN, "wb")
-    if not file then return end
-    file:write(require("utils.json").encode(seen))
-    file:close()
 end
 
 ---@param path string

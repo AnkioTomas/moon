@@ -262,26 +262,39 @@ function Reading.confirmNotes(source_id, book)
 end
 
 ---@param source_id string
+---@param stable_id string
+---@return string
+function Reading.seenKey(source_id, stable_id)
+    return source_id .. "/" .. Reading.fileName(stable_id)
+end
+
+--- 有统计的书。只有要上传的书才读出明细，其余只占一个空壳：整源几万行读进内存 Kindle 扛不住。
+--- latest 是上次收下的远端修改时间，不是最后阅读时间：文件总在读完之后才上传，拿阅读时间比会每轮都重拉。
+---@param source_id string
+---@param seen table<string, number>
 ---@return table<string, { stable_id: string, rows: table[], dirty: integer[], latest: number }>
-function Reading.statsByBook(source_id)
+function Reading.statsByBook(source_id, seen)
+    local books = {}
+    local ids, nids = DB.query([[SELECT DISTINCT stable_id FROM reading_stats
+        WHERE source_id=? AND record_type IN ('page', 'page_rollup');]], source_id)
+    for i = 1, nids do
+        local id = ids[1][i]
+        if Reading.fileName(id) then
+            books[id] = { stable_id = id, rows = {}, dirty = {}, latest = seen[Reading.seenKey(source_id, id)] or 0 }
+        end
+    end
     local result, nrows = DB.query([[SELECT stable_id, id, record_type, page, start_time, duration, total_pages,
         chapter_idx, chapter_fraction, event_count, last_time, sync_status
         FROM reading_stats WHERE source_id=? AND record_type IN ('page', 'page_rollup')
-        ORDER BY start_time ASC, id ASC;]], source_id)
-    local books = {}
+        AND stable_id IN (SELECT stable_id FROM reading_stats
+            WHERE source_id=? AND sync_status=0 AND record_type IN ('page', 'page_rollup'))
+        ORDER BY start_time ASC, id ASC;]], source_id, source_id)
     for _idx, row in ipairs(rows(result, nrows, {
         "stable_id", "id", "record_type", "page", "start_time", "duration", "total_pages",
         "chapter_idx", "chapter_fraction", "event_count", "last_time", "sync_status",
     })) do
-        local id = Reading.fileName(row.stable_id) and row.stable_id
-        if id then
-            local book = books[id]
-            if not book then
-                book = { stable_id = id, rows = {}, dirty = {}, latest = 0 }
-                books[id] = book
-            end
-            local at = math.max(tonumber(row.start_time) or 0, tonumber(row.last_time) or 0)
-            if at > book.latest then book.latest = at end
+        local book = books[row.stable_id]
+        if book then
             if tonumber(row.sync_status) == 0 then book.dirty[#book.dirty + 1] = tonumber(row.id) end
             book.rows[#book.rows + 1] = {
                 record_type = row.record_type,
@@ -299,28 +312,24 @@ function Reading.statsByBook(source_id)
     return books
 end
 
---- 写上别的设备的统计。本设备的行留在本地，等这次推送自己的文件。
+--- 写上别的设备的统计，一本书一个事务。本设备的行留在本地，等这次推送自己的文件。
 ---@param source_id string
 ---@param stable_id string
 ---@param doc table|nil
 ---@param device_id string
----@return integer
+---@return integer|nil applied 写库失败返回 nil
 function Reading.applyStats(source_id, stable_id, doc, device_id)
     if not Reading.fileName(stable_id) or type(doc) ~= "table" then return 0 end
     local StatsDB = require("book.stats_db")
-    local applied = 0
-    for owner, list in pairs(doc) do
-        if owner ~= device_id and type(list) == "table" then
-            for _idx, row in ipairs(list) do
-                if type(row) == "table" then
-                    row.source_id = source_id
-                    row.stable_id = stable_id
-                    if StatsDB.add(row, StatsDB.SYNCED) then applied = applied + 1 end
-                end
+    return DB.transaction(function()
+        local applied = 0
+        for owner, list in pairs(doc) do
+            if owner ~= device_id and type(list) == "table" then
+                applied = applied + StatsDB.mergeDevice(source_id, stable_id, list)
             end
         end
-    end
-    return applied
+        return applied
+    end)
 end
 
 ---@param ids integer[]

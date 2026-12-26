@@ -19,12 +19,14 @@ local Fs = require("utils.fs")
 local Paths = require("utils.paths")
 local Lock = require("moon_sync.lock")
 local Plan = require("moon_sync.plan")
+local Seen = require("moon_sync.seen")
 local _ = require("gettext")
 
 local Run = {}
 
 local ROOT_NAME = ".moon-koreader"
 local STAMP = "moon_sync_device"
+local SEEN_SDR, SEEN_EXTRA, SEEN_STATS = "moon_sync_sdr", "moon_sync_extra", "moon_sync_stats"
 
 ---@return string
 local function stampPath()
@@ -191,6 +193,7 @@ local function putExisting(dav, path, src, cb)
     }
 end
 
+--- 逐项执行。当场完成的项在循环里接着走，不递归：几千本不用动的书连着跳过会撑爆栈。
 ---@param items any[]
 ---@param step fun(item: any, cb: fun(err: string|nil)): table|nil
 ---@param cb fun(ok: boolean|nil, err: string|nil)
@@ -198,23 +201,26 @@ local function series(items, step, cb)
     local index = 0
     local wrapper = {}
     local function go(err)
-        if wrapper.cancelled then return end
-        if err then cb(nil, err); return end
-        index = index + 1
-        local item = items[index]
-        if item == nil then cb(true); return end
-        local started = false
-        local sync_err, ran_sync
-        local job = step(item, function(step_err)
-            if not started then
-                ran_sync, sync_err = true, step_err
-                return
-            end
-            go(step_err)
-        end)
-        started = true
-        wrapper.job = job
-        if ran_sync then go(sync_err) end
+        while true do
+            if wrapper.cancelled then return end
+            if err then cb(nil, err); return end
+            index = index + 1
+            local item = items[index]
+            if item == nil then cb(true); return end
+            local started = false
+            local sync_err, ran_sync
+            local job = step(item, function(step_err)
+                if not started then
+                    ran_sync, sync_err = true, step_err
+                    return
+                end
+                go(step_err)
+            end)
+            started = true
+            wrapper.job = job
+            if not ran_sync then return end
+            err = sync_err
+        end
     end
     function wrapper.cancel()
         wrapper.cancelled = true
@@ -601,10 +607,16 @@ local function syncFallback(handle, dav, root, item, device_id, cb)
     local function after_notes(err)
         if err or handle.cancelled then return cb(err) end
         if not item.stats then return cb() end
-        syncPerBook(handle, dav, base .. "/Stats", item.id, Reading.statsByBook(item.id), device_id, ".json",
-            function(id, doc) Reading.applyStats(item.id, id, doc, device_id) end,
+        local seen = Seen.load(SEEN_STATS)
+        syncPerBook(handle, dav, base .. "/Stats", item.id, Reading.statsByBook(item.id, seen), device_id, ".json",
+            function(id, doc, mtime)
+                if Reading.applyStats(item.id, id, doc, device_id) then seen[Reading.seenKey(item.id, id)] = mtime end
+            end,
             function(book) Reading.confirmStats(book.dirty) end,
-            cb)
+            function(stats_err)
+                Seen.save(SEEN_STATS, seen)
+                cb(stats_err)
+            end)
     end
     local function after_progress(err)
         if err or handle.cancelled then return cb(err) end
@@ -813,12 +825,12 @@ end
 local function syncSdr(handle, dav, root, cb)
     local Sdr = require("moon_sync.sdr")
     local groups = Sdr.bySource(require("book.books_db").sidecarBooks())
-    local seen = Sdr.loadSeen()
+    local seen = Seen.load(SEEN_SDR)
     local ids = {}
     for id in pairs(groups) do ids[#ids + 1] = id end
     table.sort(ids)
     local function done(err)
-        Sdr.saveSeen(seen)
+        Seen.save(SEEN_SDR, seen)
         cb(err)
     end
     if #ids == 0 then return done() end
@@ -932,7 +944,7 @@ end
 ---@param cb fun(err: string|nil)
 function Run.extra(handle, dav, root, cb)
     local Extra = require("moon_sync.extra")
-    local seen = Extra.loadSeen()
+    local seen = Seen.load(SEEN_EXTRA)
     local base = root .. "/" .. ROOT_NAME .. "/extra"
     local job = series(Extra.providers(), function(provider, next_provider)
         local dir = base .. "/" .. provider.id
@@ -963,7 +975,7 @@ function Run.extra(handle, dav, root, cb)
             end)
         end)
     end, function(ok, err)
-        Extra.saveSeen(seen)
+        Seen.save(SEEN_EXTRA, seen)
         cb(ok and nil or err)
     end)
     handle.job = job

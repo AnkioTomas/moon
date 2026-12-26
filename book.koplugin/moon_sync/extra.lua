@@ -16,8 +16,6 @@
 
 local Extra = {}
 
-local SEEN = "moon_sync_extra"
-
 ---@class BookSyncDataProvider
 ---@field id string
 ---@field merge boolean|nil
@@ -63,25 +61,6 @@ function Extra.action(spec)
     if remote_changed then return "pull" end
     if local_changed then return "push" end
     return "skip"
-end
-
----@return table<string, { hash: string, mtime: number|nil }>
-function Extra.loadSeen()
-    local raw = require("utils.fs").read(require("utils.paths").cacheDir() .. "/" .. SEEN)
-    if type(raw) ~= "string" or raw == "" then return {} end
-    local ok, doc = pcall(require("utils.json").decode, raw)
-    if not ok or type(doc) ~= "table" then return {} end
-    return doc
-end
-
----@param seen table
-function Extra.saveSeen(seen)
-    local Paths = require("utils.paths")
-    if not Paths.ensureDir(Paths.cacheDir()) then return end
-    local file = io.open(Paths.cacheDir() .. "/" .. SEEN, "wb")
-    if not file then return end
-    file:write(require("utils.json").encode(seen))
-    file:close()
 end
 
 return Extra

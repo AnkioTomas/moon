@@ -374,6 +374,51 @@ function StatsDB.add(row, status)
     ) ~= nil
 end
 
+--- 时间戳所在的本地整点，和 page_rollup 的 start_time 同一口径。
+---@param ts number
+---@return integer
+local function hourOf(ts)
+    local clock = os.date("*t", ts)
+    ---@cast clock osdate
+    clock.min, clock.sec = 0, 0
+    return os.time(clock)
+end
+
+--- 并入另一台设备的一栏逐页 / 汇总行，返回写入行数。
+--- 逐页行在各设备上键相同，重复并入由唯一索引挡掉；压成汇总后键没了，同一段阅读会再加一遍。
+--- 所以同一本书的同一小时只认一种形态：已有汇总就不再收，已有逐页就不收汇总。
+--- 代价是对方在那个小时另外读的、本机从没收到过的部分不计，宁可少算不双计。
+---@param source_id string
+---@param stable_id string
+---@param rows table[]
+---@return integer
+function StatsDB.mergeDevice(source_id, stable_id, rows)
+    -- 只看并入之前的状态：同一栏里的汇总和逐页是压缩到一半的两部分，互不重叠。
+    local result, nrows = DB.query(
+        [[SELECT start_time, record_type FROM reading_stats
+          WHERE source_id=? AND stable_id=? AND record_type IN ('page','page_rollup');]],
+        source_id, stable_id
+    )
+    local pages, rollups = {}, {}
+    for i = 1, nrows do
+        local hours = result[2][i] == ROLLUP_RECORD and rollups or pages
+        hours[hourOf(tonumber(result[1][i]))] = true
+    end
+    local merged = 0
+    for _idx, row in ipairs(rows) do
+        local start_time = type(row) == "table" and StatsDB.valid(row)
+        if start_time then
+            local hour = hourOf(start_time)
+            row.source_id, row.stable_id = source_id, stable_id
+            if not rollups[hour] and not (row.record_type == ROLLUP_RECORD and pages[hour])
+                and StatsDB.add(row, StatsDB.SYNCED) then
+                merged = merged + 1
+            end
+        end
+    end
+    return merged
+end
+
 --- 列出指定源的待上传统计。
 ---@param source_id string
 ---@param limit number|nil
@@ -1175,10 +1220,7 @@ function StatsDB.compactSynced(source_id, before_ts, limit)
     local groups, order, ids = {}, {}, {}
     for i = 1, nrows do
         local ts = tonumber(result[4][i]) or 0
-        local clock = os.date("*t", ts)
-        ---@cast clock osdate
-        clock.min, clock.sec = 0, 0
-        local hour = os.time(clock)
+        local hour = hourOf(ts)
         local stable_id = result[2][i]
         local key = stable_id .. "\31" .. tostring(hour)
         local group = groups[key]

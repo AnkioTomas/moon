@@ -109,9 +109,10 @@ StatsDB.add({
     source_id = source_id, stable_id = "book-1", record_type = "page",
     page = 1, start_time = 10, duration = 5,
 }, StatsDB.PENDING)
-local stat_books = Reading.statsByBook(source_id)
+local stat_books = Reading.statsByBook(source_id, { [Reading.seenKey(source_id, "book-1")] = 77 })
 Assert.eq(#stat_books["book-1"].rows, 1)
 Assert.eq(#stat_books["book-1"].dirty, 1)
+Assert.eq(stat_books["book-1"].latest, 77, "比的是上次收下的远端修改时间，不是最后阅读时间")
 Reading.applyStats(source_id, "book-1", {
     other = { { record_type = "page", page = 2, start_time = 20, duration = 6 } },
 }, "me")
@@ -122,6 +123,8 @@ Assert.eq(tonumber(DB.rowexec(
 Assert.eq(tonumber(DB.rowexec(
     "SELECT sync_status FROM reading_stats WHERE source_id=? AND stable_id=? AND page=2;",
     source_id, "book-1")), 1, "别的设备的统计写进来")
+local clean = Reading.statsByBook(source_id, {})["book-1"]
+Assert.eq(#clean.rows + #clean.dirty, 0, "没有要上传的书不读明细")
 
 ProgressDB.removeIdentity("local", "audit-a")
 ProgressDB.removeIdentity("local", "audit-b")
