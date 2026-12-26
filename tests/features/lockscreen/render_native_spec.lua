@@ -149,6 +149,40 @@ local ok_run, err_run = xpcall(function()
     os.remove(jpeg_path)
     color_screen = true
 
+    -- 模糊封面（分享卡片底图）：真实 BlitBuffer 的 data 不是 uint8_t *，原生与纯 Lua 都要能画且结果一致。
+    local Codec = require("native.codec")
+    local orig_blur, blurred, native_calls = Codec.boxBlur, {}, 0
+    ---@type BlitBuffer
+    ---@diagnostic disable-next-line: assign-type-mismatch
+    local pattern = BB.new(80, 80, BB.TYPE_BBRGB32)
+    for i = 0, 79 do pattern:paintRectRGB32(i, 0, 1, 80, BB.ColorRGB32(i * 3, 255 - i * 3, i % 7 * 30, 0xFF)) end
+    written, write_err = require("ffi/jpeg").encodeToFile(
+        jpeg_path, ffi.cast("const unsigned char *", pattern.data), 80, 80, 4, 100, pattern.stride)
+    pattern:free()
+    Assert.is_true(written, tostring(write_err))
+    for _idx, native in ipairs({ true, false }) do
+        Codec.boxBlur = function(...)
+            if not native then return false end
+            local done = orig_blur(...)
+            if done then native_calls = native_calls + 1 end
+            return done
+        end
+        ok_size, err_size = Render.writeSize(card, 8, 8, {
+            { kind = "image", file = jpeg_path, x = 0, y = 0, width = 8, height = 8, blur = true },
+            { kind = "overlay", x = 0, y = 0, width = 8, height = 4, color = BB.COLOR_BLACK, alpha = 0.4 },
+        }, cream)
+        Codec.boxBlur = orig_blur
+        Assert.is_true(ok_size, tostring(err_size))
+        decoded, image = Png.decodeFromFile(card, 4)
+        Assert.is_true(decoded)
+        blurred[#blurred + 1] = ffi.string(image.data, 8 * 8 * 4)
+        ffi.C.free(image.data)
+        os.remove(card)
+    end
+    os.remove(jpeg_path)
+    Assert.eq(native_calls, 1, "模糊真的走了原生")
+    Assert.eq(blurred[1], blurred[2], "原生模糊与纯 Lua 一致")
+
     -- 水平渐变按列插值，不是两截色块。
     local from = BB.ColorRGB32(0x2A, 0x26, 0x22, 0xFF)
     local to = BB.ColorRGB32(0x8A, 0x7A, 0x66, 0xFF)

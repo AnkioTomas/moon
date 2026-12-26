@@ -5,6 +5,8 @@ libmoon_codec 原生加速模块全量校验：
   3. 大 TXT 热路径（UTF-8 / GBK / 换行 / XML 转义 / 整章 HTML / Text2Epub 原生 vs 纯 Lua 一致）
   4. 图像像素算子（blurBuffer RGB32 & BB8、nightPixels RGB32 原生 vs 纯 Lua 逐像素一致 + stride 对齐）
   5. AES-GCM（4-bit Shoup GHASH 128/192/256 + 篡改拒绝）与 HKDF-SHA256（RFC 5869）
+  6. MOBI 记录解压（PalmDOC / HUFF·CDIC，含损坏与随机输入）
+  7. 半透明叠色与透明背景合成
 
 @module tests.native.codec_native_spec
 --]]
@@ -378,4 +380,166 @@ do
         42
     )
     Assert.eq(hx(okm), "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865")
+end
+
+-- ============================================================================
+-- 6. MOBI 记录解压（PalmDOC / HUFF·CDIC 原生 vs 纯 Lua：正常、损坏、随机输入结果与报错一致）
+-- ============================================================================
+do
+    local function upvalue(fn, name)
+        for i = 1, 255 do
+            local n, v = debug.getupvalue(fn, i)
+            if not n then break end
+            if n == name then return v end
+        end
+        error("upvalue not found: " .. name)
+    end
+    -- 临时屏蔽 Codec 的某个入口，跑同一段代码的纯 Lua 路径
+    local function withoutNative(key, off, fn)
+        local orig = Codec[key]
+        Codec[key] = off
+        local r = { pcall(fn) }
+        Codec[key] = orig
+        return unpack(r)
+    end
+    -- 去掉 "file:line: " 前缀后比较，C 失败后由 Lua 重跑报错，文案应当一样
+    local function outcome(ok, v)
+        return tostring(ok) .. "|" .. tostring(v):gsub("^[^%s]+:%d+: ", "")
+    end
+    math.randomseed(20261226)
+    local function randomBytes(n)
+        local t = {}
+        for i = 1, n do t[i] = string.char(math.random(0, 255)) end
+        return table.concat(t)
+    end
+
+    local Kf8 = require("features.azw3.kf8")
+    local palmdoc = upvalue(upvalue(upvalue(Kf8.extract, "extractFile"), "readText"), "palmdoc")
+    local function run(data)
+        local dst = ffi.new("uint8_t[?]", #data * 5 + 1)
+        return ffi.string(dst, palmdoc(data, #data, dst))
+    end
+    local cases = {
+        "", "\0", "plain", "\8ab", "\3\230\156\136", "\200\225", "\128", "ab\128\0", "ab\128\24", "abc\128\24", "abc\128\31",
+        "x\128\8\128\15\128\15", string.rep("\200", 500),
+    }
+    for _i = 1, 400 do cases[#cases + 1] = "seed text 0123456789" .. randomBytes(math.random(1, 80)) end
+    local failed_cases = 0
+    for i, data in ipairs(cases) do
+        local native = outcome(pcall(run, data))
+        local lua = outcome(withoutNative("palmdoc", function() return nil end, function() return run(data) end))
+        if native:sub(1, 5) == "false" then failed_cases = failed_cases + 1 end
+        Assert.eq(native, lua, "palmdoc case " .. i)
+    end
+    Assert.is_true(failed_cases > 0 and failed_cases < #cases, "正常与损坏输入都要覆盖到")
+
+    local Huff = require("features.azw3.huff")
+    local function fixture(name)
+        local f = assert(io.open("tests/fixtures/azw3_huff/" .. name, "rb"))
+        local d = f:read("*a")
+        f:close()
+        return d
+    end
+    local recs = { fixture("huff.bin"), fixture("cdic1.bin"), fixture("cdic2.bin") }
+    local rec, plain = fixture("record1.bin"), fixture("record1.out")
+    local tables, blob, slots, count
+    local orig_unpack = Codec.huffUnpack
+    Codec.huffUnpack = function(...)
+        tables, blob, slots, count = ...
+        return orig_unpack(...)
+    end
+    Huff.reader(recs)(rec)
+    Codec.huffUnpack = orig_unpack
+    Assert.eq(Codec.huffUnpack(tables, blob, slots, count, rec), plain, "原生自身解出，不靠 Lua 兜底")
+    Assert.is_nil(Codec.huffUnpack(tables, blob, slots, 1, rec), "词典下标越界")
+    Assert.eq(Codec.huffUnpack(tables, blob, slots, count, ""), "")
+
+    local inputs = { "", "\0", rec, rec:sub(1, 1), rec:sub(1, 401), rec .. "\255\255\255" }
+    for _i = 1, 150 do
+        inputs[#inputs + 1] = randomBytes(math.random(1, 60))
+        local at = math.random(1, #rec - 4)
+        inputs[#inputs + 1] = rec:sub(1, at) .. randomBytes(3) .. rec:sub(at + 4)
+    end
+    local native_ok = 0
+    for i, data in ipairs(inputs) do
+        -- 每例新建解压器：Lua 版展开词典会改写自身状态
+        local native = outcome(pcall(function() return Huff.reader(recs)(data) end))
+        local lua = outcome(withoutNative("active", function() return false end, function() return Huff.reader(recs)(data) end))
+        Assert.eq(native, lua, "huff case " .. i)
+        if Codec.huffUnpack(tables, blob, slots, count, data) then native_ok = native_ok + 1 end
+    end
+    Assert.is_true(native_ok > 100, "多数输入应由原生完成")
+
+    -- 自引用词典：每个条目都标成未展开并指向整段记录，必须有限时间内失败而不是爆栈
+    local loop = ffi.new("uint32_t[?]", count * 2)
+    for i = 0, count - 1 do loop[i * 2], loop[i * 2 + 1] = 0, #rec end
+    Assert.is_nil(Codec.huffUnpack(tables, rec, loop, count, rec))
+end
+
+-- ============================================================================
+-- 7. 半透明叠色与透明背景合成（原生 vs 原 Lua 公式逐字节一致）
+-- ============================================================================
+do
+    -- 256 个取值 × 全部颜色/透明度组合；行尾填充字节不得改动
+    for _i, alpha in ipairs({ 0.001, 0.1, 0.25, 1 / 3, 0.4, 0.5, 0.62, 0.66, 0.9, 0.999 }) do
+        for _j, bpp in ipairs({ 1, 4 }) do
+            local w, h, color = 128, 2, { 0, 137, 255 }
+            local stride = w * bpp + 5
+            local buf, ref = ffi.new("uint8_t[?]", stride * h), ffi.new("uint8_t[?]", stride * h)
+            for i = 0, stride * h - 1 do buf[i] = i % 256; ref[i] = i % 256 end
+            Assert.is_true(Codec.blendRect(buf, stride, w, h, bpp, color[1], color[2], color[3], alpha))
+            local inv, bad = 1 - alpha, 0
+            for y = 0, h - 1 do
+                for x = 0, stride - 1 do
+                    local i, want = y * stride + x, nil
+                    local c = bpp == 4 and x % 4 or 0
+                    if x >= w * bpp or c == 3 then
+                        want = ref[i]
+                    else
+                        want = math.max(0, math.min(255, math.floor(ref[i] * inv + color[c + 1] * alpha + 0.5)))
+                    end
+                    if buf[i] ~= want then bad = bad + 1 end
+                end
+            end
+            Assert.eq(bad, 0, string.format("blend bpp=%d alpha=%.3f", bpp, alpha))
+        end
+    end
+
+    -- 全部 (分量, alpha) 组合，两遍；隔行模拟主体画过的像素
+    local w, h, stride = 256, 256, 256 * 4 + 8
+    local bg = ffi.new("uint8_t[?]", stride * h)
+    for a = 0, 255 do
+        for v = 0, 255 do
+            local o = a * stride + v * 4
+            bg[o], bg[o + 1], bg[o + 2], bg[o + 3] = v, 255 - v, (v * 7) % 256, a
+        end
+    end
+    local function lua(bb, first)
+        for y = 0, h - 1 do
+            for x = 0, w - 1 do
+                local i = y * stride + x * 4
+                local a = bg[i + 3]
+                if a < 255 then
+                    local r, g, b = bg[i] + 255 - a, bg[i + 1] + 255 - a, bg[i + 2] + 255 - a
+                    if first then
+                        bb[i], bb[i + 1], bb[i + 2], bb[i + 3] = bit.band(r, 255), bit.band(g, 255), bit.band(b, 255), 255
+                    elseif bb[i] == r and bb[i + 1] == g and bb[i + 2] == b then
+                        local k = a > 0 and 255 / a or 0
+                        for c = 0, 2 do bb[i + c] = math.min(255, math.floor(bg[i + c] * k + 0.5)) end
+                        bb[i + 3] = a
+                    end
+                end
+            end
+        end
+    end
+    local n = stride * h
+    local got, want = ffi.new("uint8_t[?]", n), ffi.new("uint8_t[?]", n)
+    ffi.copy(got, bg, n)
+    ffi.copy(want, bg, n)
+    for _i, first in ipairs({ true, false }) do
+        Assert.is_true(Codec.alphaPass(got, bg, w, h, stride, first))
+        lua(want, first)
+        Assert.eq(ffi.string(got, n), ffi.string(want, n), "alphaPass first=" .. tostring(first))
+        for y = 0, h - 1, 2 do got[y * stride + 40] = 1; want[y * stride + 40] = 1 end
+    end
 end

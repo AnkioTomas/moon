@@ -18,6 +18,7 @@ DRM、结构损坏直接 error。HUFF/CDIC 见 `features.azw3.huff`。
 local bit = require("bit")
 local ffi = require("ffi")
 require("ffi/posix_h")
+local Codec = require("native.codec")
 local Fs = require("utils.fs")
 local Image = require("utils.image")
 local Text = require("utils.text")
@@ -120,6 +121,8 @@ end
 --- PalmDOC 解压 data 的前 size 字节到 dst，返回输出字节数。
 --- dst 至少 size * 5 字节：最坏是 2 字节反向引用展开成 10 字节。
 local function palmdoc(data, size, dst)
+    local done = Codec.palmdoc(data, size, dst)
+    if done then return done end
     local src = ffi.cast("const uint8_t *", data)
     local n, i = 0, 0
     while i < size do

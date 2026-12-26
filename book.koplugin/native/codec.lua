@@ -39,6 +39,15 @@ local CDEF = [[
                                 uint8_t *dst, int32_t dst_stride,
                                 int32_t w, int32_t h, int32_t bpp, int32_t radius);
     int32_t moon_codec_rgb32_darken(uint8_t *data, int32_t w, int32_t h, int32_t stride, double factor);
+    int32_t moon_codec_blend_rect(uint8_t *data, int32_t stride, int32_t w, int32_t h, int32_t bpp,
+                                  int32_t r, int32_t g, int32_t b, double alpha);
+    int32_t moon_codec_alpha_pass(uint8_t *bb, const uint8_t *bg, int32_t w, int32_t h,
+                                  int32_t stride, int32_t first);
+
+    int32_t moon_codec_palmdoc(const uint8_t *src, int32_t size, uint8_t *dst);
+    int32_t moon_codec_huff_unpack(const uint32_t *tables, const uint8_t *blob,
+                                   const uint32_t *slots, int32_t slot_count,
+                                   const uint8_t *data, int32_t len, uint8_t *out, int32_t cap);
 ]]
 
 local SCRATCH_CAP = 65536
@@ -75,6 +84,10 @@ local function selfTest(lib)
     local px = ffi.new("uint8_t[4]", 100, 200, 50, 128)
     if lib.moon_codec_rgb32_darken(px, 1, 1, 4, 0.5) ~= 0 then return false end
     if px[0] ~= 50 or px[1] ~= 100 or px[2] ~= 25 or px[3] ~= 128 then return false end
+    if lib.moon_codec_blend_rect(px, 4, 1, 1, 4, 255, 0, 25, 0.5) ~= 0 then return false end
+    if px[0] ~= 153 or px[1] ~= 50 or px[2] ~= 25 or px[3] ~= 128 then return false end
+    -- 5. PalmDOC：字面量 "abc" + 距离 3 长度 3 的反向引用
+    if lib.moon_codec_palmdoc("abc\128\24", 5, SCRATCH) ~= 6 or ffi.string(SCRATCH, 6) ~= "abcabc" then return false end
     return true
 end
 
@@ -90,6 +103,10 @@ local FN_FMT_CH
 local FN_IS_SPECIAL
 local FN_BOX_BLUR
 local FN_RGB32_DARKEN
+local FN_BLEND_RECT
+local FN_ALPHA_PASS
+local FN_PALMDOC
+local FN_HUFF
 
 local inf_state_size = 0
 local inf_state_scratch = nil
@@ -97,7 +114,7 @@ local inf_in_use = false
 
 local function initLib()
     if cached_lib ~= nil then return cached_lib or nil end
-    local lib = require("native.load").open("codec", CDEF, selfTest)
+    local lib = require("native.load").open("codec", CDEF, selfTest) --[[@as any]]
     if not lib then
         cached_lib = false
         return nil
@@ -113,6 +130,10 @@ local function initLib()
     FN_IS_SPECIAL = lib.moon_codec_is_special_line
     FN_BOX_BLUR = lib.moon_codec_box_blur
     FN_RGB32_DARKEN = lib.moon_codec_rgb32_darken
+    FN_BLEND_RECT = lib.moon_codec_blend_rect
+    FN_ALPHA_PASS = lib.moon_codec_alpha_pass
+    FN_PALMDOC = lib.moon_codec_palmdoc
+    FN_HUFF = lib.moon_codec_huff_unpack
     inf_state_size = lib.moon_codec_inflate_state_size()
     inf_state_scratch = ffi.new("uint8_t[?]", inf_state_size)
     cached_lib = lib
@@ -336,6 +357,60 @@ end
 function Codec.rgb32Darken(data, w, h, stride, factor)
     if not initLib() then return false end
     return FN_RGB32_DARKEN(data, w, h, stride, factor) == 0
+end
+
+--- 半透明纯色叠到已有像素。成功返回 true，原生不可用返回 false。
+---@param data ffi.cdata* 矩形左上角
+---@param stride integer
+---@param w integer
+---@param h integer
+---@param bpp integer 1（只用 r）或 4
+---@param r integer
+---@param g integer
+---@param b integer
+---@param alpha number 0..1
+---@return boolean
+function Codec.blendRect(data, stride, w, h, bpp, r, g, b, alpha)
+    if not initLib() then return false end
+    return FN_BLEND_RECT(data, stride, w, h, bpp, r, g, b, alpha) == 0
+end
+
+--- 透明背景合成的一遍（RGB32，语义见 features/lockscreen/render.lua alphaPass）。成功返回 true。
+---@param bb ffi.cdata*
+---@param bg ffi.cdata*
+---@param w integer
+---@param h integer
+---@param stride integer
+---@param first boolean
+---@return boolean
+function Codec.alphaPass(bb, bg, w, h, stride, first)
+    if not initLib() then return false end
+    return FN_ALPHA_PASS(bb, bg, w, h, stride, first and 1 or 0) == 0
+end
+
+--- PalmDOC 解压 data 的前 size 字节到 dst（至少 size * 5 字节）。
+--- 原生不可用或数据损坏返回 nil，由 Lua 版重跑报错。
+---@param data string
+---@param size integer
+---@param dst ffi.cdata*
+---@return integer|nil
+function Codec.palmdoc(data, size, dst)
+    if not initLib() then return nil end
+    local n = FN_PALMDOC(data, size, dst)
+    return n >= 0 and n or nil
+end
+
+--- 解压一条 HUFF/CDIC 记录。原生不可用、数据损坏或输出超过 scratch（64KB，记录上限）返回 nil。
+---@param tables ffi.cdata* uint32_t[578]，布局见 native/codec/mobi_ops.h
+---@param blob string 词典条目拼接
+---@param slots ffi.cdata* uint32_t[2 * slot_count]
+---@param slot_count integer
+---@param data string
+---@return string|nil
+function Codec.huffUnpack(tables, blob, slots, slot_count, data)
+    if not initLib() then return nil end
+    local n = FN_HUFF(tables, blob, slots, slot_count, data, #data, SCRATCH, SCRATCH_CAP)
+    return n >= 0 and ffi.string(SCRATCH, n) or nil
 end
 
 return Codec

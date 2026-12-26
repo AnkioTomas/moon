@@ -13,6 +13,7 @@ local TextBoxWidget = require("ui/widget/textboxwidget")
 local Paths = require("utils.paths")
 local Layout = require("features.lockscreen.layout")
 local Screen = require("device").screen
+local Codec = require("native.codec")
 
 local M = {}
 
@@ -417,7 +418,14 @@ local function blendRect(bb, x, y, width, height, color, alpha)
     local data = require("ffi").cast("uint8_t *", bb.data)
     local stride = tonumber(bb.stride)
     local inv = 1 - alpha
-    if bb:getType() == Blitbuffer.TYPE_BBRGB32 then
+    local rgb = bb:getType() == Blitbuffer.TYPE_BBRGB32
+    local target = math.floor(0.299 * cr + 0.587 * cg + 0.114 * cb + 0.5)
+    local bpp = rgb and 4 or 1
+    if Codec.blendRect(data + y * stride + x * bpp, stride, width, height, bpp,
+            rgb and cr or target, cg, cb, alpha) then
+        return
+    end
+    if rgb then
         for row = 0, height - 1 do
             local dest = (y + row) * stride + x * 4
             for col = 0, width - 1 do
@@ -429,7 +437,6 @@ local function blendRect(bb, x, y, width, height, color, alpha)
         end
         return
     end
-    local target = math.floor(0.299 * cr + 0.587 * cg + 0.114 * cb + 0.5)
     for row = 0, height - 1 do
         local dest = (y + row) * stride + x
         for col = 0, width - 1 do
@@ -471,14 +478,11 @@ end
 ---@param src BlitBuffer
 ---@param radius number
 ---@return BlitBuffer
-local ok_codec_ls, Codec_ls = pcall(require, "native.codec")
-if not ok_codec_ls then Codec_ls = nil end
-
 local function blurBuffer(src, radius)
     radius = math.max(1, math.floor(tonumber(radius) or 1))
     local sw, sh = src:getWidth(), src:getHeight()
     local typ = src.getType and src:getType() or Blitbuffer.TYPE_BBRGB32
-    if Codec_ls and src.data ~= nil and src.stride ~= nil
+    if src.data ~= nil and src.stride ~= nil
         and (not src.getRotation or src:getRotation() == 0)
         and (typ == Blitbuffer.TYPE_BBRGB32 or typ == Blitbuffer.TYPE_BB8) then
         local bpp = typ == Blitbuffer.TYPE_BBRGB32 and 4 or 1
@@ -488,10 +492,12 @@ local function blurBuffer(src, radius)
         ---@type BlitBuffer
         ---@diagnostic disable-next-line: assign-type-mismatch
         local tmp = Blitbuffer.new(sw, sh, typ)
-        if work.data ~= nil and tmp.data ~= nil and Codec_ls.boxBlur(
-            src.data, tonumber(src.stride),
-            tmp.data, tonumber(tmp.stride),
-            work.data, tonumber(work.stride),
+        -- BlitBuffer.data 是 ColorRGB32 * / Color8 *，不会隐式转成 uint8_t *。
+        local cast = require("ffi").cast
+        if work.data ~= nil and tmp.data ~= nil and Codec.boxBlur(
+            cast("uint8_t *", src.data), tonumber(src.stride),
+            cast("uint8_t *", tmp.data), tonumber(tmp.stride),
+            cast("uint8_t *", work.data), tonumber(work.stride),
             sw, sh, bpp, radius
         ) then
             tmp:free()
@@ -871,6 +877,7 @@ local function alphaPass(bb, bg, first)
     local d = ffi.cast("uint8_t *", bb.data)
     local s = ffi.cast("uint8_t *", bg.data)
     local stride = tonumber(bb.stride)
+    if Codec.alphaPass(d, s, bb:getWidth(), bb:getHeight(), stride, first) then return end
     for y = 0, bb:getHeight() - 1 do
         for x = 0, bb:getWidth() - 1 do
             local i = y * stride + x * 4

@@ -123,7 +123,8 @@ build_lib() {
     if want linux; then
         if [ -n "$NDK_BIN" ] && [ -x "$NDK_BIN/clang" ]; then
             CL="$NDK_BIN/clang"
-            LF="-ffreestanding -nostdinc -fuse-ld=lld -nostdlib -nodefaultlibs"
+            # -z defs：有未定义符号直接链接失败，否则要到设备上调用时才崩。
+            LF="-ffreestanding -nostdinc -fuse-ld=lld -nostdlib -nodefaultlibs -Wl,-z,defs"
             # shellcheck disable=SC2086
             compile linux-armel so "$dir/libmoon_${name}_linux-armel_v1.so" \
                 "$CL" --target=armv7-linux-gnueabi -mfloat-abi=softfp -mfpu=neon $LF

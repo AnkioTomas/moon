@@ -11,6 +11,8 @@ MOBI HUFF/CDIC 解压（compression = 0x4448）。
 --]]
 
 local bit = require("bit")
+local ffi = require("ffi")
+local Codec = require("native.codec")
 
 local Huff = {}
 
@@ -147,6 +149,29 @@ function Reader:unpack(data)
     return table.concat(out)
 end
 
+--- 码表与词典摊平成 C 侧布局（native/codec/mobi_ops.h）。
+---@return ffi.cdata* tables, string blob, ffi.cdata* slots, integer slot_count
+function Reader:flatten()
+    local tables = ffi.new("uint32_t[578]")
+    for i, entry in ipairs(self.dict1) do
+        tables[i * 2 - 2] = entry[1] + entry[2]
+        tables[i * 2 - 1] = entry[3]
+    end
+    for codelen = 0, 32 do
+        tables[512 + codelen] = self.mincode[codelen]
+        tables[545 + codelen] = self.maxcode[codelen]
+    end
+    local count, parts, at = #self.dictionary, {}, 0
+    local slots = ffi.new("uint32_t[?]", count * 2)
+    for i, slot in ipairs(self.dictionary) do
+        parts[i] = slot[1]
+        slots[i * 2 - 2] = at
+        slots[i * 2 - 1] = #slot[1] + (slot[2] ~= 0 and 0x80000000 or 0)
+        at = at + #slot[1]
+    end
+    return tables, table.concat(parts), slots, count
+end
+
 --- 从 HUFF + CDIC 记录列表构造解压器；返回 `unpack(data) -> string`。
 ---@param records string[] records[1] = HUFF，其后为 CDIC
 ---@return fun(data: string): string
@@ -157,8 +182,13 @@ function Huff.reader(records)
     for i = 2, #records do
         r:loadCdic(records[i])
     end
+    if not Codec.active() then
+        return function(data) return r:unpack(data) end
+    end
+    local tables, blob, slots, count = r:flatten()
     return function(data)
-        return r:unpack(data)
+        -- 坏记录 C 侧只返回失败，由 Lua 版重跑报出原因
+        return Codec.huffUnpack(tables, blob, slots, count, data) or r:unpack(data)
     end
 end
 

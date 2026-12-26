@@ -1,4 +1,4 @@
-/* 图像像素算子：O(1)/像素可分离盒式模糊 + RGB32 夜间压暗查表。
+/* 图像像素算子：O(1)/像素可分离盒式模糊、RGB32 夜间压暗查表、半透明叠色、透明背景合成。
  * 完全 freestanding，零堆分配，支持任意行跨度（stride）。
  */
 
@@ -141,6 +141,73 @@ static int32_t codec_rgb32_darken(uint8_t *data, int32_t w, int32_t h, int32_t s
             p[0] = lut[p[0]];
             p[1] = lut[p[1]];
             p[2] = lut[p[2]];
+        }
+    }
+    return 0;
+}
+
+/* 半透明纯色叠到已有像素：out = floor(v * (1 - alpha) + c * alpha + 0.5)。
+ * alpha 与颜色在整块内不变，每通道先算 256 项查表。分步赋值是为了不让编译器合成 FMA，
+ * 保证舍入与 Lua 版逐位一致。bpp 为 4（前三字节 RGB，alpha 不动）或 1（只用 r）。
+ */
+static int32_t codec_blend_rect(uint8_t *data, int32_t stride, int32_t w, int32_t h, int32_t bpp,
+                                int32_t r, int32_t g, int32_t b, double alpha) {
+    if (!data || w <= 0 || h <= 0 || (bpp != 1 && bpp != 4) || stride < w * bpp) return -1;
+    if (!(alpha >= 0.0 && alpha <= 1.0)) return -1;
+    int32_t color[3] = { r, g, b };
+    uint8_t lut[3][256];
+    int32_t channels = bpp == 4 ? 3 : 1;
+    double inv = 1.0 - alpha;
+    for (int32_t c = 0; c < channels; c++) {
+        double add = (double)color[c] * alpha;
+        for (int32_t i = 0; i < 256; i++) {
+            double v = (double)i * inv;
+            v = v + add;
+            v = v + 0.5;
+            int32_t iv = (int32_t)v;
+            lut[c][i] = (uint8_t)(iv > 255 ? 255 : iv);
+        }
+    }
+    for (int32_t y = 0; y < h; y++) {
+        uint8_t *p = data + (int64_t)y * stride;
+        if (bpp == 1) {
+            for (int32_t x = 0; x < w; x++) p[x] = lut[0][p[x]];
+        } else {
+            for (int32_t x = 0; x < w; x++, p += 4) {
+                p[0] = lut[0][p[0]];
+                p[1] = lut[1][p[1]];
+                p[2] = lut[2][p[2]];
+            }
+        }
+    }
+    return 0;
+}
+
+/* 透明背景两遍处理（RGB32，bg 为预乘 alpha 原图）：
+ * first != 0：背景透明处压白并置不透明；
+ * first == 0：主体没画过（仍等于压白值）的像素还原成背景的直通 alpha。
+ */
+static int32_t codec_alpha_pass(uint8_t *bb, const uint8_t *bg, int32_t w, int32_t h,
+                                int32_t stride, int32_t first) {
+    if (!bb || !bg || w <= 0 || h <= 0 || stride < w * 4) return -1;
+    for (int32_t y = 0; y < h; y++) {
+        uint8_t *d = bb + (int64_t)y * stride;
+        const uint8_t *s = bg + (int64_t)y * stride;
+        for (int32_t x = 0; x < w; x++, d += 4, s += 4) {
+            int32_t a = s[3];
+            if (a == 255) continue;
+            int32_t r = s[0] + 255 - a, g = s[1] + 255 - a, b = s[2] + 255 - a;
+            if (first) {
+                d[0] = (uint8_t)r; d[1] = (uint8_t)g; d[2] = (uint8_t)b; d[3] = 255;
+            } else if (d[0] == r && d[1] == g && d[2] == b) {
+                double k = a > 0 ? 255.0 / (double)a : 0.0;
+                for (int32_t c = 0; c < 3; c++) {
+                    double v = (double)s[c] * k;
+                    v = v + 0.5;
+                    d[c] = v >= 255.0 ? 255 : (uint8_t)(int32_t)v;
+                }
+                d[3] = (uint8_t)a;
+            }
         }
     }
     return 0;
