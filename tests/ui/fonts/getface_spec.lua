@@ -85,7 +85,8 @@ package.preload["ffi/freetype"] = function()
             opened[#opened + 1] = { path = path, size = size, faceindex = faceindex }
             if path:find("broken", 1, true) then error("freetype error code: 8") end
             if not files[path] then error("font not found: " .. tostring(path)) end
-            return { path = path, size = size, faceindex = faceindex, done = function() end }
+            return { path = path, size = size, faceindex = faceindex, done = function() end,
+                getEmboldenHalfStrength = function(_, factor) return size * factor end }
         end,
     }
 end
@@ -123,6 +124,7 @@ Assert.eq(face.hash, weird .. "36")
 Assert.eq(opened[1].path, path)
 Assert.eq(opened[1].size, 36)
 Assert.is_true(Font.faces[face.hash] == face)
+Assert.eq(face.embolden_half_strength, 13.5, "带合成粗体强度，否则没有粗体文件的字体加粗无效")
 
 local face0 = Fonts.getFace(weird, 18, 0)
 Assert.eq(face0.hash, weird .. "36/0")

@@ -485,6 +485,8 @@ function Fonts.getFace(font, size, faceindex)
         ftsize = ftsize,
         hash = hash,
         is_real_bold = type(Font.isRealBoldFont) == "function" and Font:isRealBoldFont(realname) or false,
+        -- 合成粗体的强度（与宿主同为 3/8）。缺了它 bold 不生效，细体字形还会被当成粗体缓存。
+        embolden_half_strength = ftsize:getEmboldenHalfStrength(3 / 8),
         hb_features = { "+kern", "+liga" },
     }
     -- 主字体直接返回自己；其余回落到 Font.fallbacks（Noto 等），由 patch 进宿主 getFace。
