@@ -76,7 +76,8 @@ end
 local function broadcast(self, method, ...)
     for _i, id in ipairs(Components.enabledLayout()) do
         local child = self.components[id]
-        if child and child[method] then child[method](child, ...) end
+        -- 还没翻到的页，组件没构建过、没有 ctx；翻过去时 build 会取最新数据。
+        if child and child.ctx and child[method] then child[method](child, ...) end
     end
 end
 

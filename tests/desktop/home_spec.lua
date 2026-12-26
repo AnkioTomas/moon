@@ -231,3 +231,27 @@ do -- 暂停退出编辑并保存；销毁全部组件
     home:destroy()
     Assert.is_nil(next(home.components))
 end
+
+do -- 未构建的跨页组件（ctx 为 nil，如第三方扩展组件）不收 onEvent，避免 nil ctx 报错
+    local fresh = Home:new{ desktop = desktop }
+    fresh.active = true
+    Kit.sections.home.home_widgets = {
+        { id = "recent_hero", page = 1, order = 1, height = "default" },
+        { id = "recent_list", page = 2, order = 1, height = "default" },
+    }
+    heights.recent_hero, heights.recent_list = 400, 400
+    events = {}
+    fresh:updateView()
+    -- 第 2 页的 recent_list 尚未 build，ctx 仍为 nil
+    Assert.not_nil(fresh.components.recent_hero.ctx)
+    Assert.is_nil(fresh.components.recent_list.ctx)
+    fresh:onEvent("shelf_changed")
+    Assert.contains(events, "recent_hero:shelf_changed")
+    local leaked = false
+    for _idx, ev in ipairs(events) do
+        if ev == "recent_list:shelf_changed" then leaked = true end
+    end
+    Assert.is_false(leaked, "ctx 为 nil 的未构建组件不得收到 onEvent")
+    fresh:destroy()
+    Assert.is_nil(next(fresh.components))
+end
