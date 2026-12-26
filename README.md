@@ -22,7 +22,6 @@
   <a href="https://moon-store.ankio.net/"><strong>月读市场</strong></a> ·
   <a href="https://moon.ankio.net/jailbreak"><strong>Kindle 越狱</strong></a> ·
   <a href="https://moon.ankio.net/manual"><strong>用户手册</strong></a> ·
-  <a href="https://moon.ankio.net/faq"><strong>常见问题</strong></a> ·
   <a href="https://moon.ankio.net/develop"><strong>开发文档</strong></a>
 </p>
 
@@ -41,18 +40,39 @@
 
 | | |
 |---|---|
-| 书库 | 首页、图书馆、书城、订阅。本地目录、WebDAV，以及 Kavita、Legado 等书源；官方平台书源以第三方插件提供 |
-| 阅读 | 快捷面板、上下栏、侧栏、划词查词、翻页动画、重新排版 |
-| 辅助 | AI 解释、X-Ray、整书双语、段评、生僻字注音 |
-| 设备 | 组合锁屏、中文输入法、局域网远程管理 |
+| 桌面 | [首页组件](https://moon.ankio.net/manual/desktop/bar/home)自己拼，多页可翻；[书架](https://moon.ankio.net/manual/desktop/pages/shelf)按作者、系列、分类找书；[订阅](https://moon.ankio.net/manual/desktop/pages/subscribe) RSS、网页和公众号 |
+| 书源 | 本地目录、WebDAV、[Kavita、Legado、BookOrbit 等](https://moon.ankio.net/manual/library/sources)，还有 [Z-Library](https://moon.ankio.net/manual/desktop/pages/zlib) 和 [OPDS](https://moon.ankio.net/manual/desktop/pages/opds) 书城；官方平台书源以第三方插件提供 |
+| 排版 | [排版混搭](https://moon.ankio.net/manual/reader/ui/typeset)、[竖排](https://moon.ankio.net/manual/reader/ui/vertical)、[仿生阅读](https://moon.ankio.net/manual/reader/ui/bionic)；[重新排版](https://moon.ankio.net/manual/reader/ui/reflow)给乱掉的 TXT、MOBI 重建目录和段落；直接打开 [AZW3](https://moon.ankio.net/manual/reader/ui/azw3) |
+| 阅读 | [快捷面板](https://moon.ankio.net/manual/reader/ui/panel)、上下栏、侧栏、翻页动画、段评；[划词](https://moon.ankio.net/manual/reader/lookup/lookup)查词典、翻译、百科，[扫描版 PDF 也能选字](https://moon.ankio.net/manual/reader/lookup/ocr) |
+| 辅助 | [AI 解释与问书](https://moon.ankio.net/manual/reader/smart/ai)、[X-Ray 人物表](https://moon.ankio.net/manual/reader/smart/xray)、[整书双语](https://moon.ankio.net/manual/reader/smart/translate)、[生僻字注音与英文生词释义](https://moon.ankio.net/manual/reader/lookup/rare) |
+| 记录 | [阅读统计](https://moon.ankio.net/manual/desktop/pages/insight)、[年度回顾](https://moon.ankio.net/manual/desktop/pages/rewind)、[书摘图片](https://moon.ankio.net/manual/reader/lookup/share)、[全书笔记导出](https://moon.ankio.net/manual/system/connect/notes) |
+| 设备 | [组合锁屏](https://moon.ankio.net/manual/security/lockscreen)、[自动夜间与亮度](https://moon.ankio.net/manual/appearance/nightmode)、[中文输入法](https://moon.ankio.net/manual/system/local/ime)、[电脑浏览器远程管理](https://moon.ankio.net/manual/system/connect/remote)、[WebDAV 多设备同步](https://moon.ankio.net/manual/library/moon-sync) |
 
-每个功能的开关、默认值和操作步骤在[用户手册](https://moon.ankio.net/manual)。数据源各自能同步什么，见[数据源](https://moon.ankio.net/manual/sources)。
+每个功能的开关、默认值和操作步骤在[用户手册](https://moon.ankio.net/manual)。数据源各自能同步什么，见[数据源](https://moon.ankio.net/manual/library/sources)。
 
 <p align="center">
   <img src="screenshots/library.png" width="32%" alt="图书馆">
   <img src="screenshots/detail.png" width="32%" alt="书籍详情">
   <img src="screenshots/stats_overview.png" width="32%" alt="阅读统计">
 </p>
+
+<p align="center">
+  <img src="screenshots/reader_panel.png" width="32%" alt="阅读快捷面板">
+  <img src="screenshots/ai_explain.png" width="32%" alt="划词后的 AI 解释">
+  <img src="screenshots/xray.png" width="32%" alt="X-Ray 人物卡片">
+</p>
+
+<p align="center">
+  <img src="screenshots/rare.png" width="32%" alt="生僻字注音">
+  <img src="screenshots/lock_receipt.png" width="32%" alt="小票样式的锁屏">
+  <img src="screenshots/lock_stats.png" width="32%" alt="阅读统计锁屏">
+</p>
+
+<p align="center">
+  <img src="screenshots/remote_index.png" width="97%" alt="电脑浏览器里的远程管理">
+</p>
+
+截图里的书和阅读数据是示例。
 
 ## 安装
 
@@ -86,9 +106,9 @@
 | [翻页器](https://github.com/AnkioTomas/ko-pageturner) | 蓝牙翻页器的手势和想法选择 |
 | [小黑屋](https://github.com/AnkioTomas/ko-adarkroom) | 《A Dark Room》中文移植 |
 | [阿页的阁楼](https://github.com/AnkioTomas/ko-paper-sprite) | 书签纸灵 |
-| [游戏合集](https://github.com/AnkioTomas/ko-games) | 22 个离线小游戏 |
+| [游戏合集](https://github.com/AnkioTomas/ko-games) | 28 个离线小游戏 |
 
-怎么玩见[游戏](https://moon.ankio.net/manual/library/games)。
+怎么玩见[游戏](https://moon.ankio.net/manual/games)。
 
 ## 给开发者
 
