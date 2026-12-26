@@ -8,7 +8,7 @@
 每个 spec 在独立 luajit 进程中运行，避免跨文件卸/装 ffi 导致
 ctype 表重建（CI 段错误）或 Mac 上 static const 重复 cdef 失败。
 
-依赖：系统 luajit + libsqlite3，没有别的。有本机 koreader/ 克隆时 frontend 模块
+依赖：系统 luajit + libsqlite3，以及 tools/build_native.sh 编好的本机 C 库。有本机 koreader/ 克隆时 frontend 模块
 用真的，否则用 tests/support/stubs 的桩；有模拟器构建时再多跑需要 native 库的 spec。
 
 @module tests.run

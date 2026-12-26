@@ -112,11 +112,29 @@
 
 ## 给开发者
 
-交付物只有 `book.koplugin/`，没有构建步骤。测试：
+交付物是 `book.koplugin/`。主体是 Lua；解压、加解密、图像处理和字形识别里耗时的部分用 C 写，源码在 `book.koplugin/native/`。编好的动态库不进 git，克隆后要先编译：
 
 ```bash
-./tests/run.sh
+tools/build_native.sh --only=osx   # 编本机用的库；Linux 上换成 --only=linux
+./tests/run.sh                     # 离线测试，需要 luajit 和仓库根的 koreader/（见开发文档）
 ```
+
+要装到设备上，编出对应平台的库再打包：
+
+```bash
+tools/build_native.sh              # 编本机工具链支持的全部平台，缺工具的会跳过
+tools/package.sh                   # 输出 book.koplugin.zip，需要 luajit、rsync、zip
+```
+
+| 目标平台 | `--only=` | 需要 |
+|---|---|---|
+| Kindle、Kobo 等 Linux 设备 | `linux` | Android NDK（CI 用 r27c），用它的 clang 交叉编译 |
+| Android | `android` | Android NDK |
+| Windows | `windows` | mingw-w64 |
+| macOS | `osx` | Xcode 命令行工具，只能在 macOS 上编 |
+| iOS | `ios` | Xcode，只能在 macOS 上编 |
+
+NDK 从 `ANDROID_NDK_HOME` 或 Android SDK 目录里找。缺动态库时插件仍能启动，多数功能改用较慢的 Lua 实现；但 RSA 没有 Lua 实现，依赖它的第三方书源会用不了。所以别直接拷源码到设备上用，普通用户请下载 [Releases](https://github.com/AnkioTomas/moon/releases/latest) 里的包，各平台的库都已编好。
 
 环境、模拟器、架构和怎么写书源，见[开发文档](https://moon.ankio.net/develop)。月读服务（网页书库）是另一个仓库：[AnkioTomas/book](https://github.com/AnkioTomas/book)。
 

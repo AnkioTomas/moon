@@ -1,6 +1,6 @@
 # AGENTS.md
 
-KOReader 插件「月读」：纯 Lua（LuaJIT）。唯一交付物是 `book.koplugin/`（复制到 KOReader `plugins/` 即可）。可选 native 动态库由 CI 编译打进 Release，**不入库**。
+KOReader 插件「月读」：Lua（LuaJIT）+ C（`book.koplugin/native/`，热路径与 RSA）。唯一交付物是 `book.koplugin/`。C 动态库**不入库**：本地先跑 `tools/build_native.sh`，Release 由 CI 编译打包。除 RSA 外缺库都回退 Lua。
 
 你是代码审查者，不是美化器：找设计缺陷、删不必要复杂度、保护兼容性、最小改动解决真实问题。垃圾就直说哪里垃圾、怎么改——只批技术。
 
@@ -29,7 +29,7 @@ KOReader 插件「月读」：纯 Lua（LuaJIT）。唯一交付物是 `book.kop
 
 ## 命令
 
-- 测试：`./tests/run.sh`；单测 `./tests/run.sh tests/book/content_spec.lua`
+- 测试：`./tests/run.sh`（先编本机 native，否则 codec / 锁屏 spec 失败）；单测 `./tests/run.sh tests/book/content_spec.lua`
 - 模拟器：`./run.sh`（需本机 `koreader/`）；`./run.sh --watch` 监视 `book.koplugin/` 免构建重启
 - native：`tools/build_native.sh`（`--only=osx,linux,...` / `--require-all`）。产物 `book.koplugin/native/**/*.{so,dylib,dll}`，git 忽略，Release CI 分平台编进包
 - 静态诊断（仓库根，路径必须绝对）：`lua-language-server --check="$PWD" --configpath="$PWD/.luarc.json" --checklevel=Warning`（约 2 分钟，提交前 0 条）
@@ -90,6 +90,7 @@ KOReader 插件「月读」：纯 Lua（LuaJIT）。唯一交付物是 `book.kop
 - 禁止臆造 API；禁止 `goto`；未用参数写 `_name`（裸 `_` 是 gettext）
 - 模块头 `--[[-- ... @module ... --]]`；参数 `---@param`
 - 类型桩仅 `book.koplugin/types/`（无业务、无运行时）；业务 `---@class` 写在拥有模块顶
+- JSON 编解码走 `utils/json.lua`（KOReader 自带的 rapidjson，只收严格 JSON，键序固定），禁止直接用 `json` / `dkjson` / `rapidjson` 编解码；空数组用 `require("rapidjson").array()`
 - 文字处理走 `utils/text.lua`，图片魔数走 `utils/image.lua`，禁止业务里再写一份
 
 ### 目录与 require
