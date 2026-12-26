@@ -168,7 +168,8 @@ local function hookDesktopActivated()
     end)
 end
 
---- 插件启动：缓存失效时先撤下旧图；在线背景未就绪才下一帧下载合成。
+--- 插件启动：下一拍再查缓存（算键要查好几次库），失效就撤下旧图，在线背景未就绪才下载合成。
+--- 这之前就锁屏也没关系：电源键路径自己会再验一次缓存。
 --- 本地背景的重建留给唤醒 / desktop.activated，不进电源键、也不在开书路径卡主线程。
 function M.onCreate()
     hookScreensaver()
@@ -178,11 +179,13 @@ function M.onCreate()
         logger.dbg("book.lockscreen onCreate skipped", "mode_disabled")
         return
     end
-    local plan = Compose.plan()
-    if Compose.cacheValid(plan) then return end
-    Settings.clearCover()
-    if require("features.lockscreen.background").isFresh(plan.asset) then return end
-    require("ui/uimanager"):nextTick(function() require("ui.guard").call("lockscreen.create", M.refresh, nil, false, "onCreate") end)
+    require("ui/uimanager"):nextTick(require("ui.guard").wrap("lockscreen.create", function()
+        local plan = Compose.plan()
+        if Compose.cacheValid(plan) then return end
+        Settings.clearCover()
+        if require("features.lockscreen.background").isFresh(plan.asset) then return end
+        M.refresh(nil, false, "onCreate")
+    end))
 end
 
 --- 唤醒：锁屏次数 +1（文字海报 / 文件夹 / 未就绪内容按次换图）；下一拍异步刷失效缓存。

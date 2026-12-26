@@ -85,7 +85,7 @@ tick_queue[1]()
 table.remove(tick_queue, 1)
 Assert.eq(closed, 1)
 Assert.eq(opened, 1, "关书与开桌面同一拍，不让原生文件管理器先上屏")
-Assert.eq(#tick_queue, 0)
+Assert.eq(#tick_queue, 1, "下一拍只剩整堆 GC")
 conf.back_to_desktop = false
 reader:handleEvent(back)
 Assert.eq(native, 4, "关闭开关立即恢复原生行为")

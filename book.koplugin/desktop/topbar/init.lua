@@ -74,6 +74,9 @@ local function batteryIcon(pct, charging)
     return "battery_android_" .. tostring(math.min(6, math.floor(pct * 7 / 100)))
 end
 
+---@type integer|nil, number|nil 剩余内存的读取时刻与读数
+local memory_at, memory_avail
+
 ---@type BookTopBarItem[]
 local ITEMS = {
     {
@@ -105,9 +108,12 @@ local ITEMS = {
         label = _("剩余运行内存"), icon = "memory", sample = "128M", bar_icon = "memory",
         minute = true,
         read = function()
-            local avail = util.calcFreeMem()
-            if avail == nil then return nil end
-            return util.getFriendlySize(avail), "memory"
+            -- 读 /proc/meminfo 在老 Kindle 上要 9ms，开桌面时一口气读三次；
+            -- 数字每次还都不一样，害得刚拼好的顶栏马上又重建。同一秒只读一次。
+            local now = os.time()
+            if memory_at ~= now then memory_at, memory_avail = now, util.calcFreeMem() end
+            if memory_avail == nil then return nil end
+            return util.getFriendlySize(memory_avail), "memory"
         end,
     },
     {

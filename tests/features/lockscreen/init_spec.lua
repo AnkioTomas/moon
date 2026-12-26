@@ -358,9 +358,14 @@ local ok_run, err_run = pcall(function()
     -- 例外：实时主体在锁屏瞬间现生成、从未生成过也现生成。关机 / 重启画面不碰锁屏图。
     render_writes = 0
     current_cover = cover_a
+    local real_plan, plans = Compose.plan, 0
+    Compose.plan = function(...) plans = plans + 1 return real_plan(...) end
     LockScreen.onCreate()
     LockScreen.onCreate()
+    Assert.eq(plans, 0, "启动 / 关书这一拍不查库算缓存键")
     Stubs.flush()
+    Assert.eq(plans, 2)
+    Compose.plan = real_plan
     Assert.eq(render_writes, 0, "本地背景：启动不预合成")
     current_cover = cover_a
     Screensaver:setup()

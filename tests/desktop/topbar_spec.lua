@@ -38,9 +38,10 @@ package.preload["datetime"] = function()
 end
 package.preload["ui/network/manager"] = function() return { isWifiOn = function() return false end } end
 package.preload["datastorage"] = function() return { getDataDir = function() return "/tmp/moon" end } end
+local mem_reads = 0
 package.preload["util"] = function()
     return {
-        calcFreeMem = function() return 268400000 end,
+        calcFreeMem = function() mem_reads = mem_reads + 1 return 268400000 end,
         getFriendlySize = function(b) return string.format("%.1f GB", b / 1e9) end,
     }
 end
@@ -296,6 +297,20 @@ do -- Pause：全部拆掉；之后心跳 / 事件不换顶栏
     Assert.eq(swaps, swaps_before)
     bar:onEvent("topbar_changed")
     Assert.is_false(bar.active, "暂停中改设置不重挂")
+end
+
+do -- 剩余内存：同一秒内只读一次 /proc/meminfo
+    local real_time, now = os.time, 1000
+    os.time = function(...) return ... and real_time(...) or now end
+    local Memory = TopBar.find("memory")
+    mem_reads = 0
+    Memory.read()
+    Memory.read()
+    Assert.eq(mem_reads, 1, "同一秒只读一次")
+    now = now + 1
+    Memory.read()
+    Assert.eq(mem_reads, 2, "下一秒重读")
+    os.time = real_time
 end
 
 Kit.color_enabled = true

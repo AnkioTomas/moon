@@ -53,8 +53,6 @@ function ReaderExit.closeToDesktop(ui, plugin)
             if not lfs.attributes(file, "access") then DocCache.cached[key] = nil end
         end
         if ui and ui.onClose then ui:onClose() end
-        -- KOReader 只在下次开书时才 GC；不收的话整本书的残留与随后重建的 FM / 桌面叠在一起，低内存机型在此处顶到上限。
-        collectgarbage()
         Perf.slow("exit onClose", started_at)
         -- 打开书时 ReaderUI 会关掉 FileManager；这里先重建，否则关闭文档后窗口栈为空直接退出。
         local fm = Desktop.ensureFileManager()
@@ -62,6 +60,9 @@ function ReaderExit.closeToDesktop(ui, plugin)
         local host = Desktop.hostPlugin(fm, reader_plugin)
         if host then Desktop.open(host) end
         Perf.slow("exit total", started_at)
+        -- KOReader 只在下次开书时才 GC，这里主动收掉整本书的残留。整堆 GC 要 150ms 上下、只腾出几 MB，
+        -- 放到桌面画出来之后（下一拍），不让用户对着旧书页等。
+        UIManager:nextTick(function() collectgarbage() end)
     end))
 end
 

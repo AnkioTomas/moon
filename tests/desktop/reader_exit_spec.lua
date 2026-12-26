@@ -119,7 +119,8 @@ Assert.eq(#tick_queue, 1, "只安排关书这一拍")
 next_tick()
 Assert.eq(reader_closed, 1)
 Assert.eq(opened_desktop, 1, "关书、FM、桌面同一拍，中间不能让原生文件管理器先上屏")
-Assert.eq(#tick_queue, 0, "不再拆第二拍")
+Assert.eq(#tick_queue, 1, "桌面不拆第二拍，下一拍只剩整堆 GC")
+flush_ticks()
 
 -- 正式版形状下重复重建菜单：正式版不会重建已固化的 Tab，这里只断言同一张 Tab 不叠包。
 tab.callback()
@@ -172,6 +173,24 @@ link_selected = true
 Assert.eq(ui:onKeyPress(key), "native press", "链接选择仍交给原生处理")
 reader_on_top = false
 Assert.is_false(ui:onKeyPress(key), "阅读器被弹窗盖住时不响应返回键")
+
+-- 整堆 GC 不挡在桌面前面：先开桌面，下一拍才收。
+do
+    local real_gc, order = collectgarbage, {}
+    _G.collectgarbage = function(...)
+        if ... == nil then order[#order + 1] = "gc:" .. opened_desktop end
+        return real_gc(...)
+    end
+    tick_queue = {}
+    local before = opened_desktop
+    ReaderExit.closeToDesktop({ onClose = function() end }, { name = "book" })
+    next_tick()
+    Assert.eq(opened_desktop, before + 1)
+    Assert.len(order, 0, "开桌面这一拍不做整堆 GC")
+    flush_ticks()
+    _G.collectgarbage = real_gc
+    Assert.eq(order[1], "gc:" .. (before + 1))
+end
 
 settings_error = "injected reader setting failure"
 drawer_on = true

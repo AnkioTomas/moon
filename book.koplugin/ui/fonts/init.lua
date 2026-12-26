@@ -445,6 +445,22 @@ function Fonts.resolveFacePath(realname)
     return select(1, resolvePath(realname))
 end
 
+--- 查 `Font.faces`，键与宿主 getFace 相同。
+---@param realname string
+---@param orig_size number
+---@param faceindex number|nil
+---@return table|nil face
+---@return string hash
+---@return number scaled
+local function cachedFace(realname, orig_size, faceindex)
+    local scaled = require("device").screen:scaleBySize(orig_size)
+    local hash = realname .. scaled
+    if faceindex then hash = hash .. "/" .. faceindex end
+    local face = Font.faces[hash]
+    if face then face.orig_size = orig_size end
+    return face, hash, scaled
+end
+
 --- 按绝对路径打开 face，写入与宿主相同的 `Font.faces` 缓存键。
 --- 回落字体名通常在内置目录，经 patch 后走宿主实现，这里不复制一份 getFallbackFont。
 ---@param font string
@@ -454,15 +470,9 @@ end
 function Fonts.getFace(font, size, faceindex)
     if type(font) ~= "string" or font == "" then return nil end
     local orig_size = size or (Font.sizemap and Font.sizemap[font]) or 16
-    local scaled = require("device").screen:scaleBySize(orig_size)
     local realname = (Font.fontmap and Font.fontmap[font]) or font
-    local hash = realname .. scaled
-    if faceindex then hash = hash .. "/" .. faceindex end
-    local cached = Font.faces[hash]
-    if cached then
-        if cached.orig_size ~= orig_size then cached.orig_size = orig_size end
-        return cached
-    end
+    local cached, hash, scaled = cachedFace(realname, orig_size, faceindex)
+    if cached then return cached end
     local path = Fonts.resolveFacePath(realname) or Fonts.resolveFacePath(font)
     if not path then return nil end
     local ok, ftsize = pcall(require("ffi/freetype").newFaceSize, path, scaled, faceindex)
@@ -514,6 +524,12 @@ function Fonts.patchGetFace()
     Font.getFace = function(self, font, size, faceindex)
         font = font or (self.fontmap and self.fontmap.cfont)
         local realname = (self.fontmap and self.fontmap[font]) or font
+        -- 已打开过的直接给：一次开桌面要问近两百次，每次都去 stat 字体文件共 30ms 上下。
+        -- 删字体时 purgeFontCaches 会清 Font.faces，不会拿到已删的。
+        if type(realname) == "string" then
+            local cached = cachedFace(realname, size or (self.sizemap and self.sizemap[font]) or 16, faceindex)
+            if cached then return cached end
+        end
         local dir = FontList.fontdir
         if type(realname) == "string" and dir and Fonts.isFile(dir .. "/" .. realname) then
             return orig(self, font, size, faceindex)

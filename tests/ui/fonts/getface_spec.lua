@@ -14,6 +14,7 @@ local files = {
     ["/system/fonts/broken%2Font.ttf"] = true,
 }
 local opened = {}
+local stats = 0
 package.preload["gettext"] = function() return function(s) return s end end
 package.preload["utils.log"] = function() return { info = function() end, warn = function() end, dbg = function() end } end
 package.preload["utils.paths"] = function()
@@ -28,6 +29,7 @@ end
 package.preload["libs/libkoreader-lfs"] = function()
     return {
         attributes = function(path, key)
+            stats = stats + 1
             if files[path] and (not key or key == "mode") then return "file" end
         end,
     }
@@ -143,6 +145,15 @@ Assert.is_true(patched == face)
 -- 内置目录字体仍走原实现（本桩不打开文件）
 local builtin = Font:getFace("cfont", 16)
 Assert.is_true(type(builtin) == "table")
+
+-- 已打开过的字体不再 stat 文件；只改原始字号时同步 orig_size，与宿主一致
+stats = 0
+Assert.is_true(Font:getFace("cfont", 16) == builtin)
+Assert.is_true(Font:getFace("cfont") == builtin, "缺省字号取 sizemap")
+Assert.is_true(Font:getFace(weird, 18) == face)
+Assert.eq(stats, 0)
+Font:getFace("cfont", 17)
+Assert.is_true(stats > 0, "新字号仍要查文件")
 
 -- fallback 走 Font.fallbacks → 内置 Noto，不复制宿主粗体变体逻辑
 local fb = face.getFallbackFont(1)
