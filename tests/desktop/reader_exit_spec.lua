@@ -209,3 +209,12 @@ Assert.matches(Themed.last("text_viewer").text, settings_error)
 Assert.eq(menu.closed, closed_before)
 Assert.eq(#tick_queue, 0, "出错不安排关书")
 Themed.last("text_viewer"):close()
+
+-- 关书切桌面不要整屏闪刷：KOReader 的 onClose 只有收到 false 才不带 full。
+do
+    local full_refresh
+    tick_queue = {}
+    ReaderExit.closeToDesktop({ onClose = function(_self, full) full_refresh = full end }, { name = "book" })
+    flush_ticks()
+    Assert.is_false(full_refresh)
+end
