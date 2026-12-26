@@ -6,6 +6,7 @@ native/crypto 原生密码库：标准测试向量，以及原生路径与纯 Lu
 --]]
 
 local Assert = require("support.assert")
+local bit = require("bit")
 local ffi = require("ffi")
 
 local ROOT = assert(_G.BOOK_TEST_ROOT, "BOOK_TEST_ROOT")
@@ -117,7 +118,7 @@ local gct = h("42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e2
 local gtag = h("5bc94fbc3221a5db94fae95ae7121a47")
 Assert.eq(N.gcm.decrypt(gk, giv, ga, gct .. gtag), gp, "GCM TC4 解密")
 Assert.eq(L.gcm.decrypt(gk, giv, ga, gct .. gtag), gp, "GCM TC4 Lua 解密")
-local bad = gct .. gtag:sub(1, 15) .. string.char(gtag:byte(16) ~ 1)
+local bad = gct .. gtag:sub(1, 15) .. string.char(bit.bxor(gtag:byte(16), 1))
 Assert.is_nil(N.gcm.decrypt(gk, giv, ga, bad), "GCM 标签不符")
 Assert.is_nil(L.gcm.decrypt(gk, giv, ga, bad), "GCM Lua 标签不符")
 Assert.is_nil(N.gcm.decrypt(gk, giv, ga, "short"), "GCM 太短")
@@ -168,7 +169,7 @@ end
 Assert.is_nil(N.des.decrypt("", dkey, div))
 Assert.is_nil(N.des.decrypt("1234567", dkey, div))
 local broken = N.des.encrypt("hello", dkey, div)
-broken = broken:sub(1, -2) .. string.char(broken:byte(-1) ~ 0xff)
+broken = broken:sub(1, -2) .. string.char(bit.bxor(broken:byte(-1), 0xff))
 same(N.des.decrypt(broken, dkey, div), L.des.decrypt(broken, dkey, div), "DES 坏填充一致")
 
 -- ---- SM3 ----

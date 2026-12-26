@@ -79,6 +79,11 @@ runs:
           test -f koreader/frontend/ui/uimanager.lua
         fi
 
+    # 动态库不入库；codec / 锁屏的测试要求宿主平台的库已经编好。
+    - name: Build native libraries
+      shell: bash
+      run: tools/build_native.sh --only=linux
+
     - name: Run every spec without skips
       shell: bash
       run: |
