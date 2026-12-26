@@ -5,11 +5,11 @@
 --]]
 
 local Assert = require("support.assert")
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     local JSON = require("support.json_stub")
     return { encode = JSON.encode, decode = JSON.decode }
 end
-package.loaded["json"] = nil
+package.loaded["utils.json"] = nil
 local Run = require("moon_sync.run")
 local Reading = require("moon_sync.reading")
 

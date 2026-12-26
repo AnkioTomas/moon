@@ -7,7 +7,7 @@ if not Config.available() then
     Assert.skip("沙箱数据目录未就绪，请用 ./tests/run.sh 运行")
 end
 
-package.preload["json"] = function() return require("support.json_stub") end
+package.preload["utils.json"] = function() return require("support.json_stub") end
 local downloaded = {}
 package.preload["http.request"] = function()
     return {

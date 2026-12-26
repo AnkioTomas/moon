@@ -16,7 +16,7 @@ package.preload["device"] = function()
         },
     }
 end
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return { decode = require("support.json_stub").decode }
 end
 

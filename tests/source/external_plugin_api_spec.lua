@@ -85,8 +85,8 @@ package.preload["utils.settings"] = function()
     return { getSource = function() return {} end }
 end
 
-package.loaded["json"] = nil
-package.preload["json"] = function() return require("support.json_stub") end
+package.loaded["utils.json"] = nil
+package.preload["utils.json"] = function() return require("support.json_stub") end
 
 local BookDB = require("book.books_db")
 local Store = require("book.store")

@@ -52,7 +52,7 @@ package.preload["socket"] = function()
 end
 
 -- 覆盖全局 json 空壳：encode 需要真序列化（rows 只含 string/number/boolean/nil）
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     local function encode(v)
         local t = type(v)
         if t == "string" then

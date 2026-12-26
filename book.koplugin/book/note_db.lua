@@ -86,7 +86,7 @@ function NoteDB.prepareAccountSync(source_id, stable_prefix, source)
         local pending = #annotations > 0 and (book and book.deleted == 0 and 1 or 2) or 0
         if not DB.exec([[UPDATE notes SET payload=?, sync_status=?, account_pending=?
             WHERE source_id=? AND stable_id=? AND chapter_idx=?;]],
-            require("json").encode(annotations), pending > 0 and 0 or 1, pending,
+            require("utils.json").encode(annotations), pending > 0 and 0 or 1, pending,
             source_id, result[1][i], result[2][i]) then return false end
     end
     return true

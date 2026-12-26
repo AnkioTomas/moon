@@ -6,7 +6,7 @@ local Stubs = require("support.stubs")
 
 Stubs.install()
 Stubs.reset()
-package.preload["json"] = function() return require("support.json_stub") end
+package.preload["utils.json"] = function() return require("support.json_stub") end
 local JSON = require("support.json_stub")
 
 local snapshot = {}

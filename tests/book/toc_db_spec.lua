@@ -13,7 +13,7 @@ package.preload["utils.paths"] = function()
     return { dbPath = function() return path end, sanitizeSourceId = function(id) return id end }
 end
 local JSON = require("support.json_stub")
-package.preload["json"] = function() return JSON end
+package.preload["utils.json"] = function() return JSON end
 local DB = require("utils.db")
 Assert.is_true(DB.exec([[CREATE TABLE toc_snapshots (
     source_id TEXT NOT NULL, stable_id TEXT NOT NULL, fetched_at INTEGER NOT NULL,
@@ -54,11 +54,11 @@ local stored, fetched_at = TocDB.read("jdread", "legacy")
 same(stored, list)
 Assert.is_nil(TocDB.read("wechat", "legacy"), "跨源隔离")
 
-local encode = package.loaded.dkjson.encode
-package.loaded.dkjson.encode = function() error("incremental update must not encode JSON") end
+local encode = JSON.encode
+JSON.encode = function() error("incremental update must not encode JSON") end
 Toc.setWords("jdread", "legacy", 1, 1500)
 Toc.markPaid("jdread", "legacy", "one", true)
-package.loaded.dkjson.encode = encode
+JSON.encode = encode
 stored = TocDB.read("jdread", "legacy")
 Assert.eq(stored[1].words, 1500)
 Assert.is_true(stored[1].paid)

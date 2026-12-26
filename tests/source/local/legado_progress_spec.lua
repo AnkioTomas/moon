@@ -6,7 +6,7 @@ Legado 进度文件名与 BookProgress JSON。章号比 KOReader 目录小 1。
 
 local Assert = require("support.assert")
 local Json = require("support.json_stub")
-package.loaded["json"] = { encode = Json.encode, decode = Json.decode }
+package.loaded["utils.json"] = { encode = Json.encode, decode = Json.decode }
 
 local Layout = require("source.local.layout")
 local legado = Layout.get("legado")

@@ -60,7 +60,7 @@ local function rowEntry(self, row, rel, base)
         entry.deviceId = require("utils.device_id").ensure()
         entry.downloadUrl = "[WebDav]/" .. self:webdavPath() .. "/" .. rel
         entry.coverUrl, entry.rate, entry.groupName = "", "0", ""
-        entry.groupBooks = require("json").util.InitArray({})
+        entry.groupBooks = require("rapidjson").array()
     end
     local category = type(entry.category) == "string" and entry.category or ""
     local _series, prefix_num = category:match(SERIES_PREFIX)
@@ -91,7 +91,7 @@ end
 ---@param raw string
 ---@return any|nil
 local function decodeBooksSync(raw)
-    local JSON = require("json")
+    local JSON = require("utils.json")
     local ok_json, decoded = pcall(JSON.decode, raw)
     if ok_json then
         return decoded
@@ -992,11 +992,11 @@ end
 ---@param cb fun(ok: boolean|nil, err: string|nil)
 ---@return { cancel: fun() }
 local function writeBooksSync(self, list, remote_version, cb)
-    local JSON = require("json")
+    local JSON = require("utils.json")
     local version = math.max(remote_version or 0, knownVersion(self) or 0) + 1
     local device = require("utils.device_id").ensure()
     for _idx, entry in ipairs(list) do entry.syncVersion, entry.syncDevice = version, device end
-    local data = require("ffi/zlib").zlib_compress(JSON.encode(#list > 0 and list or JSON.util.InitArray({})))
+    local data = require("ffi/zlib").zlib_compress(JSON.encode(#list > 0 and list or require("rapidjson").array()))
     if not data then return defer(cb, false, _("无法生成 WebDAV 书目文件")) end
     return putText(self, self:layout():catalog(self), self:webdavCacheRoot() .. "/.books.sync.upload", data,
         function(ok, err)

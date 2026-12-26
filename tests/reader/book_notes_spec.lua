@@ -9,7 +9,7 @@ local Assert = require("support.assert")
 
 local state = { rows = {}, snapshot = nil, goto_calls = {}, shown = nil, closed = 0 }
 
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     local JsonStub = require("support.json_stub")
     return { encode = JsonStub.encode, decode = JsonStub.decode }
 end
@@ -54,7 +54,7 @@ end
 package.preload["ui.guard"] = function()
     return { wrap = function(_, fn) return fn end }
 end
-for _, name in ipairs({ "json", "l10n", "gettext", "book.note_db", "reader.session", "ui/uimanager",
+for _, name in ipairs({ "utils.json", "l10n", "gettext", "book.note_db", "reader.session", "ui/uimanager",
     "ui/event", "ui.themes.widgets.list", "ui.guard", "reader.book_notes" }) do
     package.loaded[name] = nil
 end

@@ -8,7 +8,7 @@ Book (moon) HTTP 客户端（Bearer Token）
 @module koplugin.book.source.moon.client
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 local logger = require("utils.log")
 local Request = require("http.request")
 local Header = require("http.request.header")

@@ -4,7 +4,7 @@
 @module koplugin.book.desktop.detail.scrape.platform.qimao
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 local Novel = require("desktop.detail.scrape.novel")
 local Request = require("http.request")
 local Text = require("utils.text")

@@ -11,8 +11,8 @@ local Json = require("support.json_stub")
 local Themed = require("support.theme_stubs")
 Themed.install()
 
-package.preload["json"] = function()
-    return { encode = Json.encode, decode = Json.decode, util = { InitArray = function(t) return t end } }
+package.preload["utils.json"] = function()
+    return { encode = Json.encode, decode = Json.decode }
 end
 package.preload["ffi/zlib"] = function()
     return { zlib_compress = function(s) return "Z" .. s end, zlib_uncompress = function(s) return s:sub(2) end }
@@ -168,7 +168,7 @@ package.preload["workers.job"] = function()
     }
 end
 
-for _, name in ipairs({ "book.books_db", "book.progress_db", "book.note_db", "json", "ffi/zlib", "utils.settings", "utils.log",
+for _, name in ipairs({ "book.books_db", "book.progress_db", "book.note_db", "utils.json", "ffi/zlib", "utils.settings", "utils.log",
     "workers.job", "source.local.client" }) do
     package.loaded[name] = nil
 end

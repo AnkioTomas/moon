@@ -2,8 +2,8 @@
 
 local Assert = require("support.assert")
 local JSON = require("support.json_stub")
-package.preload["json"] = function() return JSON end
-package.loaded["json"] = nil
+package.preload["utils.json"] = function() return JSON end
+package.loaded["utils.json"] = nil
 
 local row
 local saved
@@ -90,7 +90,7 @@ Assert.eq(flushed, 2)
 
 Assert.is_false((Note.mutate({ key = "bad" })))
 
-for _idx, name in ipairs({ "json", "book.note_db", "source.registry", "ui/network/manager", "reader.session",
+for _idx, name in ipairs({ "utils.json", "book.note_db", "source.registry", "ui/network/manager", "reader.session",
     "apps/reader/readerui", "book.note" }) do
     package.preload[name] = nil
     package.loaded[name] = nil

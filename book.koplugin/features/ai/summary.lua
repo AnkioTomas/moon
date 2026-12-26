@@ -102,7 +102,7 @@ local function enqueue(pending)
     local key = taskKey(pending.source_id, pending.stable_id, pending.chapter_idx)
     local existing = Tasks.get(key)
     if existing then return existing end
-    local ok, messages = pcall(require("json").decode, pending.messages)
+    local ok, messages = pcall(require("utils.json").decode, pending.messages)
     local valid = ok and type(messages) == "table" and #messages > 0
     if valid then
         for _idx, message in ipairs(messages) do
@@ -264,7 +264,7 @@ function Summary.onPage(ui)
     local text = chapterText(ui, identity, toc, prev.idx, idx)
     if #text < MIN_TEXT then return end
     local title = Text.trim(entry.title)
-    local messages = require("json").encode(Summary.messages(Text.trim(identity.book and identity.book.title), title, text))
+    local messages = require("utils.json").encode(Summary.messages(Text.trim(identity.book and identity.book.title), title, text))
     if not SummaryDB.putPending(identity.source_id, identity.stable_id, prev.idx, title, messages) then
         require("ui.themes.widgets.toast"):new{
             text = _("无法保存摘要待办，未发起 AI 请求"),

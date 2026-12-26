@@ -26,7 +26,7 @@ notes 表只存原书坐标：远端同步只认原书。衍生版和原书结�
 @module koplugin.book.reader.session.derived_note
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 local NoteDB = require("book.note_db")
 local Normalize = require("book.note.normalize")
 local _ = require("gettext")

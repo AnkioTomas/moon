@@ -9,7 +9,7 @@ local Stubs = require("support.stubs")
 
 package.preload["l10n"] = function() return { apply = function() end } end
 package.preload["gettext"] = function() return function(s) return s end end
-package.preload["json"] = function() return { decode = require("support.json_stub").decode } end
+package.preload["utils.json"] = function() return { decode = require("support.json_stub").decode } end
 package.preload["http.request"] = function() return { get = function() error("原生后端不走 HTTP") end } end
 package.preload["device"] = function() return { isKindle = function() return true end } end
 

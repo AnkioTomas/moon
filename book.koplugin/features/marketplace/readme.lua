@@ -40,7 +40,7 @@ end
 local function loadEntry(key)
     local text = require("utils.fs").read(entryPath(key))
     if not text then return nil end
-    local ok, data = pcall(require("json").decode, text)
+    local ok, data = pcall(require("utils.json").decode, text)
     return (ok and type(data) == "table") and data or nil
 end
 
@@ -78,7 +78,7 @@ local function store(key, detail, plugin)
         updated_at = os.time(),
     }
     Paths.ensureDir(Readme.cacheDir())
-    require("utils.fs").write(entryPath(key), require("json").encode(entry))
+    require("utils.fs").write(entryPath(key), require("utils.json").encode(entry))
     return entry
 end
 

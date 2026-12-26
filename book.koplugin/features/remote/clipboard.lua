@@ -7,7 +7,7 @@ handler 决定是否同步到当前输入框。空 body 表示清空。
 @module koplugin.book.features.remote.clipboard
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 
 local Clipboard = {}
 

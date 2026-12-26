@@ -6,7 +6,7 @@ OpenAI 兼容 Chat Completions 客户端。只负责协议，不拥有阅读上�
 
 require("l10n").apply()
 
-local JSON = require("json")
+local JSON = require("utils.json")
 local Request = require("http.request")
 local Settings = require("utils.settings")
 local Text = require("utils.text")

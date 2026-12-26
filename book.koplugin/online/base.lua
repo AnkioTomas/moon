@@ -9,7 +9,7 @@ fetch 是 HTTP 原语：args.ttl == 0 试查，不写盘、不下图。
 @module koplugin.book.online.base
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 local Request = require("http.request")
 local Image = require("utils.image")
 local Text = require("utils.text")

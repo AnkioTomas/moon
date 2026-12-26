@@ -9,8 +9,8 @@ local Assert = require("support.assert")
 local Config = require("support.config")
 
 local JSON = require("support.json_stub")
-package.loaded["json"] = JSON
-package.preload["json"] = function() return JSON end
+package.loaded["utils.json"] = JSON
+package.preload["utils.json"] = function() return JSON end
 
 local sqlite_ok = pcall(require, "lua-ljsqlite3/init")
 if not sqlite_ok then

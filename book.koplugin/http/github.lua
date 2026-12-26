@@ -13,7 +13,7 @@ GitHub 加速镜像调度（仓库文件 + Release 资产，与 Z-Library 相同
 @module koplugin.book.http.github
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 local Request = require("http.request")
 local logger = require("utils.log")
 

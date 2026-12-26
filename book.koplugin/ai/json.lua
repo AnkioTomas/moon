@@ -6,7 +6,7 @@ AI JSON 解码：剥离 Markdown fence，再解析对象。
 
 require("l10n").apply()
 
-local JSON = require("json")
+local JSON = require("utils.json")
 local Text = require("utils.text")
 local logger = require("utils.log")
 local _ = require("gettext")

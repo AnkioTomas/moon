@@ -6,11 +6,11 @@
 --]]
 
 local Assert = require("support.assert")
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     local JSON = require("support.json_stub")
     return { encode = JSON.encode, decode = JSON.decode }
 end
-package.loaded["json"] = nil
+package.loaded["utils.json"] = nil
 
 local DB = require("utils.db")
 require("book.books_db")
@@ -20,7 +20,7 @@ local XrayDB = require("features.xray.db")
 local SummaryDB = require("ai.summary_db")
 local Extra = require("moon_sync.extra")
 local Run = require("moon_sync.run")
-local json = require("json")
+local json = require("utils.json")
 
 -- ── 判定 ───────────────────────────────────────────────
 

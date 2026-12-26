@@ -13,7 +13,7 @@
 @module koplugin.book.features.remote.ext_route
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 local Ext = require("utils.extension")
 
 local ExtRoute = {}

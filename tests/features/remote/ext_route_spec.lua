@@ -2,7 +2,7 @@
 
 local Assert = require("support.assert")
 require("support.stubs").install()
-package.loaded["json"] = { encode = function() return "{}" end, decode = require("support.json_stub").decode }
+package.loaded["utils.json"] = { encode = function() return "{}" end, decode = require("support.json_stub").decode }
 
 local Ext = require("utils.extension")
 Ext.reset()

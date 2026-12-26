@@ -28,10 +28,10 @@ package.preload["http.request"] = function()
         end,
     }
 end
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return { decode = require("support.json_stub").decode }
 end
-for _, name in ipairs({ "http.request", "json", MODULE }) do package.loaded[name] = nil end
+for _, name in ipairs({ "http.request", "utils.json", MODULE }) do package.loaded[name] = nil end
 local Platform = require(MODULE)
 
 local function search(body, err)
@@ -73,7 +73,7 @@ do
     Assert.eq(err, "连接超时")
 end
 
-for _, name in ipairs({ "http.request", "json", MODULE }) do
+for _, name in ipairs({ "http.request", "utils.json", MODULE }) do
     package.preload[name] = nil
     package.loaded[name] = nil
 end

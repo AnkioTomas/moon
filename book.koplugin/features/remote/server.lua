@@ -18,7 +18,7 @@
 
 local socket = require("socket")
 local logger = require("utils.log")
-local JSON = require("json")
+local JSON = require("utils.json")
 local Text = require("utils.text")
 
 local HEADER_LIMIT = 32 * 1024 -- 扩展回调的 GET 查询串最长 16 KiB（cookie 登录态），另留请求头余量

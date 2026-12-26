@@ -23,7 +23,7 @@
 require("l10n").apply()
 
 local DerivedNote = require("reader.session.derived_note")
-local JSON = require("json")
+local JSON = require("utils.json")
 local Markup = require("features.translate.markup")
 local Text = require("utils.text")
 local readMeta = DerivedNote.readMeta

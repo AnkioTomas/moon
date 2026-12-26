@@ -38,7 +38,7 @@ function Azw3Document.cached(file)
     local dir = cacheDir(file)
     local f = io.open(dir .. "/info.json", "rb")
     if not f then return nil end
-    local ok, info = pcall(require("json").decode, f:read("*a"))
+    local ok, info = pcall(require("utils.json").decode, f:read("*a"))
     f:close()
     if not ok or type(info) ~= "table" then return nil end
     if info.html and require("libs/libkoreader-lfs").attributes(dir .. "/" .. info.html, "mode") ~= "file" then
@@ -54,7 +54,7 @@ end
 function Azw3Document.prepare(file)
     local cached = Azw3Document.cached(file)
     if cached then return cached end
-    local JSON = require("json")
+    local JSON = require("utils.json")
     local Paths = require("utils.paths")
     local ffiUtil = require("ffi/util")
     local dir = cacheDir(file)

@@ -15,7 +15,7 @@
 @module koplugin.book.features.remote.pair
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 local _ = require("gettext")
 
 local Pair = {}

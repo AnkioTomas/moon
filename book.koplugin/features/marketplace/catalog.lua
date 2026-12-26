@@ -82,7 +82,7 @@ end
 
 local function decodePayload(text)
     if type(text) ~= "string" or text == "" then return nil end
-    local ok, data = pcall(require("json").decode, text)
+    local ok, data = pcall(require("utils.json").decode, text)
     return (ok and type(data) == "table") and data or nil
 end
 
@@ -180,7 +180,7 @@ local function pluginColumns(item)
         Installed.repoKey(item) or "",
         (type(desc) == "string" and desc ~= "") and 1 or 0,
         buildSearchText(item),
-        require("json").encode(item)
+        require("utils.json").encode(item)
 end
 
 local function buildFilter(query, category, kind)

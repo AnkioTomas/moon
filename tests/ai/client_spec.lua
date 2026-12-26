@@ -7,7 +7,7 @@ local settings = { ai_endpoint = " https://example.test/v1/ ", ai_api_key = " se
 package.preload["utils.settings"] = function() return { get = function() return settings end } end
 local sent
 local encoded
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return {
         encode = function(value)
             encoded = value

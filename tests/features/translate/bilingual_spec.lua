@@ -4,8 +4,8 @@ local Assert = require("support.assert")
 local Stubs = require("support.stubs")
 Stubs.install()
 package.preload["l10n"] = function() return { apply = function() end } end
-package.preload["json"] = function() return require("support.json_stub") end
-package.loaded["json"] = nil
+package.preload["utils.json"] = function() return require("support.json_stub") end
+package.loaded["utils.json"] = nil
 
 -- 子进程同步跑完。回传走真正的 worker 帧，待译原文塞进结果里会在这里失败。
 local job_frames = {}

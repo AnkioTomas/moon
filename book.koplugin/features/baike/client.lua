@@ -7,7 +7,7 @@
 @module koplugin.book.features.baike.client
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 local logger = require("utils.log")
 local Text = require("utils.text")
 
@@ -118,7 +118,7 @@ function Client.lookupAsync(word, callback)
             callback(nil, tostring(err))
             return
         end
-        local ok, payload = pcall(JSON.decode, content, JSON.decode.simple)
+        local ok, payload = pcall(JSON.decode, content, true)
         if not ok then
             logger.warn("invalid Baidu Baike response:", payload)
             callback(nil, "invalid response")

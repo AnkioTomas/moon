@@ -18,8 +18,8 @@ package.preload["book.note_db"] = function()
     return { get = function() return nil end, upsert = function(_, _, _, payload) stored = payload return true end }
 end
 package.preload["book.store"] = function() return {} end
-package.preload["json"] = function() return require("support.json_stub") end
-package.loaded["json"] = nil
+package.preload["utils.json"] = function() return require("support.json_stub") end
+package.loaded["utils.json"] = nil
 
 local Paths = require("utils.paths")
 local SessionNote = require("reader.session.note")

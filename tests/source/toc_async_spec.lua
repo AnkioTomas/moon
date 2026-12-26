@@ -86,7 +86,7 @@ Assert.eq(calls, 1)
 Assert.is_false(TocDB.put("18ta", "native", {}), "已有目录时拒绝空列表")
 Assert.len(TocDB.read("18ta", "native"), 1)
 
-Assert.is_true(BookDB.setToc("18ta", "legacy", require("dkjson").encode(list)))
+Assert.is_true(BookDB.setToc("18ta", "legacy", require("utils.json").encode(list)))
 Toc.readAsync("18ta", "legacy", done)
 tick()
 Assert.not_nil(BookDB.getToc("18ta", "legacy"))

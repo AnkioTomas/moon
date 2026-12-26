@@ -2,7 +2,7 @@
 
 local Assert = require("support.assert")
 
-package.preload["json"] = function() return require("support.json_stub") end
+package.preload["utils.json"] = function() return require("support.json_stub") end
 
 local seen = {}
 local responder

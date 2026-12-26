@@ -66,9 +66,9 @@ local function decodeRows(source_id, stable_id, rows, count)
         local entry = {}
         local payload = rows[8] and rows[8][i]
         if payload then
-            local decoded, _position, err = require("dkjson").decode(payload)
-            if type(decoded) ~= "table" then
-                logger.warn("book.toc extra decode failed", source_id, stable_id, i, err or "expected JSON object")
+            local ok, decoded = pcall(require("utils.json").decode, payload, true)
+            if not ok or type(decoded) ~= "table" then
+                logger.warn("book.toc extra decode failed", source_id, stable_id, i, decoded)
                 return nil
             end
             entry = decoded
@@ -133,7 +133,7 @@ function TocDB.put(source_id, stable_id, list, fetched_at)
                 extra[key] = value
             end
         end
-        encoded[i] = next(extra) and require("dkjson").encode(extra) or false
+        encoded[i] = next(extra) and require("utils.json").encode(extra) or false
     end
     local metadata, metadata_count
     local ok = DB.transaction(function()

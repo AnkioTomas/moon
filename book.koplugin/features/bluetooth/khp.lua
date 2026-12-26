@@ -19,7 +19,7 @@ available()、status(cb)、setEnabled(on, cb)、setConnected(dev, connect, cb)�
 
 require("l10n").apply()
 
-local JSON = require("json")
+local JSON = require("utils.json")
 local Request = require("http.request")
 local Text = require("utils.text")
 local Guard = require("ui.guard")

@@ -34,7 +34,7 @@ books_db 调用：markFinished（手动已读补 100% 待上传进度）、moveI
 ---@field account_pending boolean|nil 待迁移到新账号；用户重新阅读 / 选进度或同步确认后清除
 
 local DB = require("utils.db")
-local JSON = require("json")
+local JSON = require("utils.json")
 local logger = require("utils.log")
 local BookDB = require("book.books_db")
 

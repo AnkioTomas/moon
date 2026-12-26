@@ -17,7 +17,7 @@ package.preload["utils.log"] = function()
 end
 package.preload["utils.awake"] = function() return { hold = function() end } end
 local JSON = require("support.json_stub")
-package.preload["json"] = function() return JSON end
+package.preload["utils.json"] = function() return JSON end
 local cfg, configured, connected = { ai_chapter_summary = true }, true, true
 package.preload["utils.settings"] = function() return { get = function() return cfg end } end
 package.preload["ui/network/manager"] = function() return { isConnected = function() return connected end } end

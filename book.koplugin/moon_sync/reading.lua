@@ -241,7 +241,7 @@ function Reading.applyNotes(source_id, stable_id, devices, mtime)
         end
     end
     local Normalize = require("book.note.normalize")
-    local JSON = require("json")
+    local JSON = require("utils.json")
     local applied = 0
     for bucket, items in pairs(buckets) do
         local ok, payload = pcall(JSON.encode, Normalize.pack(items, true))

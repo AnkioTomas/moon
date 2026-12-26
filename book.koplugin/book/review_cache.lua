@@ -15,7 +15,7 @@ kind = "hot"（key 为空串，payload 是热点数组）或 "page"（key = rang
 --]]
 
 local DB = require("utils.db")
-local JSON = require("json")
+local JSON = require("utils.json")
 local _ = require("gettext")
 
 local ReviewCache = {}

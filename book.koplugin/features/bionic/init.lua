@@ -13,7 +13,7 @@ require("l10n").apply()
 
 local DerivedNote = require("reader.session.derived_note")
 local Fs = require("utils.fs")
-local JSON = require("json")
+local JSON = require("utils.json")
 local Markup = require("features.bionic.markup")
 local MoonSettings = require("utils.settings")
 local readMeta = DerivedNote.readMeta

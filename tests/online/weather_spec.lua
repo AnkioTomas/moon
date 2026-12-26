@@ -7,7 +7,7 @@ local Assert = require("support.assert")
 
 package.preload["device"] = function() return { model = "KindlePaperWhite5" } end
 
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return { decode = require("support.json_stub").decode }
 end
 

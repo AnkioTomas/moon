@@ -10,7 +10,7 @@ POST body 走 server:_acceptText 攒内存不落盘（上限 256KB——一段�
 @module koplugin.book.features.remote.input
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 
 local Input = {}
 

@@ -36,7 +36,7 @@ package.preload["book.books_db"] = function()
         end,
     }
 end
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return require("support.json_stub")
 end
 
@@ -90,7 +90,7 @@ do
     for i = 1, 80 do
         local id = "many-" .. i
         rows["fanqie:" .. id] = {
-            payload = require("json").encode({ { idx = 1, uid = id } }),
+            payload = require("utils.json").encode({ { idx = 1, uid = id } }),
             at = now,
         }
         Assert.eq(Toc.uid("fanqie", id, 1), id)

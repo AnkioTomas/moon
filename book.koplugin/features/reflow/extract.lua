@@ -22,7 +22,7 @@ local UIManager = require("ui/uimanager")
 local Perf = require("utils.perf")
 local Text = require("utils.text")
 local Paths = require("utils.paths")
-local JSON = require("json")
+local JSON = require("utils.json")
 local _ = require("gettext")
 
 local Extract = {}

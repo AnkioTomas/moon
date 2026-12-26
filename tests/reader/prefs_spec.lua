@@ -86,7 +86,7 @@ package.preload["source.registry"] = function()
     }
 end
 
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return {
         encode = function(value)
             return require("ffi/util").serialize(value)
@@ -157,7 +157,7 @@ package.preload["ffi/util"] = function()
 end
 
 package.loaded["reader.prefs"] = nil
-package.loaded["json"] = nil
+package.loaded["utils.json"] = nil
 package.loaded["ffi/util"] = nil
 package.loaded["ui.fonts"] = nil
 package.loaded["ui.fonts.reader"] = nil
@@ -423,7 +423,7 @@ ui.doc_settings.data.book_reader_font_id = "demo.ttf"
 -- 高亮刚在菜单里改完还没 SaveSettings：sidecar 是旧的 red，活状态才是当前格式。
 ui.view = { highlight = { saved_drawer = "underscore", saved_color = "green" } }
 -- 另一本已有快照的书：排版（copt / 字体）跟着换，但它自己的 doc（右开本、语言、专属 CSS、高亮格式）原样保留。
-other_payload = require("json").encode({
+other_payload = require("utils.json").encode({
     font_face = "Old Face", font_id = "old.ttf", copt = { font_size = 10, stale_only_here = 90 },
     doc = { inverse_reading_order = true, text_lang = "ja", book_style_tweak = "p{color:red}", highlight_drawer = "lighten" },
 })
@@ -440,7 +440,7 @@ for key, value in pairs(ui.document.configurable) do
     if key ~= "book_font_face" and (vt == "number" or vt == "string") then Assert.eq(global_data["copt_" .. key], value) end
 end
 Assert.eq(flushed, 1)
-local synced = require("json").decode(other_payload)
+local synced = require("utils.json").decode(other_payload)
 Assert.eq(synced.font_face, "Demo Face")
 Assert.eq(synced.font_id, "demo.ttf")
 Assert.eq(synced.copt.font_size, ui.document.configurable.font_size)
@@ -453,7 +453,7 @@ Assert.is_nil(synced.doc.highlight_color)
 -- 旧格式快照（没有 doc 字段）：只换排版，不凭空造 doc（write 时才不会清掉那章自己的微调）
 other_payload = "{\"font_face\":\"Old\",\"copt\":{\"font_size\":9}}"
 Assert.is_true(ReaderPrefs.saveDefaults(ui))
-local legacy = require("json").decode(other_payload)
+local legacy = require("utils.json").decode(other_payload)
 Assert.eq(legacy.copt.font_size, ui.document.configurable.font_size)
 Assert.is_nil(legacy.doc)
 -- 新书 sidecar 没有字体 id 时，按默认插件字体注册。
@@ -481,7 +481,7 @@ Assert.eq(from_global.data.copt_line_spacing, 120)
 Assert.eq(from_global.data.font_face, "Demo Face")
 
 -- 有 per-book 快照时仍优先该书（换章不回落全局）。
-saved_payload = require("json").encode({
+saved_payload = require("utils.json").encode({
     font_face = "Book Face",
     copt = { font_size = 18 },
 })
@@ -544,10 +544,10 @@ local after_default = emptySidecar()
 Assert.is_true(inject(after_default, { file = "/chapter2.html", setFontFace = function() end }))
 Assert.eq(after_default.data.copt_font_size, 31)
 Assert.eq(after_default.data.copt_line_spacing, 140)
-Assert.eq(require("json").decode(other_payload).copt.font_size, 31)
+Assert.eq(require("utils.json").decode(other_payload).copt.font_size, 31)
 
 -- 3a) 文件书：inject 不灌 reader_prefs；老 sidecar 原样保留（不被全书快照盖掉）
-saved_payload = require("json").encode({ font_face = "Should Not Apply", copt = { font_size = 77 } })
+saved_payload = require("utils.json").encode({ font_face = "Should Not Apply", copt = { font_size = 77 } })
 local old_file_book = {
     data = { copt_font_size = 12, font_face = "Old Sidecar" },
     saveSetting = ui.doc_settings.saveSetting,
@@ -582,7 +582,7 @@ Assert.is_true(inject(seeded, { file = "/chapter.html", setFontFace = function()
 Assert.eq(global_data.copt_block_rendering_mode, 1)
 Assert.eq(seeded.data.copt_block_rendering_mode, 1)
 
-saved_payload = require("json").encode({
+saved_payload = require("utils.json").encode({
     font_face = "Book Face",
     copt = { font_size = 18, block_rendering_mode = 3, word_expansion = 5 },
 })
@@ -599,14 +599,14 @@ Assert.is_true(inject(keep_web, { file = "/chapter.html", setFontFace = function
 Assert.eq(keep_web.data.copt_block_rendering_mode, 3)
 
 global_data.copt_block_rendering_mode = 1
-saved_payload = require("json").encode({
+saved_payload = require("utils.json").encode({
     copt = { block_rendering_mode = 2 },
 })
 local keep_book = emptySidecar()
 Assert.is_true(inject(keep_book, { file = "/chapter.html", setFontFace = function() end }))
 Assert.eq(keep_book.data.copt_block_rendering_mode, 2)
 
-saved_payload = require("json").encode({ copt = { block_rendering_mode = 3 } })
+saved_payload = require("utils.json").encode({ copt = { block_rendering_mode = 3 } })
 local whole_web = {
     data = { copt_block_rendering_mode = 3 },
     saveSetting = ui.doc_settings.saveSetting,
@@ -618,7 +618,7 @@ Assert.eq(whole_web.data.copt_block_rendering_mode, 3)
 
 -- 订阅文章（ephemeral 源）不降级。快照里的网页模式留下；没存过模式时写成网页，不吃全局平面。
 global_data.copt_block_rendering_mode = 1
-rss_payload = require("json").encode({
+rss_payload = require("utils.json").encode({
     copt = { font_size = 22, block_rendering_mode = 3, word_expansion = 0 },
 })
 local rss_kept = emptySidecar()

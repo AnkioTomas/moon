@@ -31,7 +31,7 @@ local function stubDbDeps()
         return { md5 = function(s) return s end }
     end
     -- extra 列要真的编解码，全局 json stub 的 encode 是会抛错的空壳
-    package.preload["json"] = function()
+    package.preload["utils.json"] = function()
         local function encode(value)
             local kind = type(value)
             if kind == "string" then return '"' .. value .. '"' end
@@ -47,7 +47,7 @@ local function stubDbDeps()
             decode = require("support.json_stub").decode,
         }
     end
-    package.loaded["json"] = nil
+    package.loaded["utils.json"] = nil
 end
 
 local function clearMods()
@@ -232,7 +232,7 @@ do
     local q = calls[#calls]
     Assert.is_true(q.sql:find("INSERT INTO pending_progress", 1, true) ~= nil)
     Assert.eq(q.args[12], 1)
-    Assert.eq(require("json").decode(q.args[13]).fraction, 0.2, "采用云端即记为与云端一致的位置")
+    Assert.eq(require("utils.json").decode(q.args[13]).fraction, 0.2, "采用云端即记为与云端一致的位置")
     Assert.is_true(q.sql:find("synced=COALESCE(excluded.synced, pending_progress.synced)", 1, true) ~= nil,
         "本地保存不能抹掉基准")
 
@@ -382,7 +382,7 @@ do
     Assert.is_true(q.sql:find("UPDATE pending_progress SET sync_status=1, synced=?, extra=?", 1, true) ~= nil)
     Assert.is_true(q.sql:find("source_id=? AND stable_id=? AND updated_at=?", 1, true) ~= nil)
     Assert.eq(q.argc, 5)
-    local synced = require("json").decode(q.args[1])
+    local synced = require("utils.json").decode(q.args[1])
     Assert.eq(synced.fraction, 0.5)
     Assert.eq(synced.chapter_idx, 2)
     Assert.is_nil(synced.page, "基准只存冲突判断用得到的坐标")
@@ -397,7 +397,7 @@ do
         fraction = 0, chapter_idx = 13,
         extra = { offset = 2075, at_fraction = 0, chapter_idx = 13 },
     }))
-    local legado = require("json").decode(calls[#calls - 1].args[1])
+    local legado = require("utils.json").decode(calls[#calls - 1].args[1])
     Assert.eq(legado.extra.offset, 2075, "占位 0% 的章内字符要记进同步基线")
     Assert.eq(legado.chapter_idx, 13)
 

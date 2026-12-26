@@ -295,7 +295,7 @@ local function matchCatalogInDB(locals, by_record)
     )
     local out = {}
     for i = 1, result and nrows or 0 do
-        local ok, item = pcall(require("json").decode, result[1][i])
+        local ok, item = pcall(require("utils.json").decode, result[1][i])
         if ok and type(item) == "table" then out[#out + 1] = item end
     end
     return out

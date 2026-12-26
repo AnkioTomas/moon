@@ -22,7 +22,7 @@ target 字段：
 @module koplugin.book.utils.plugin_update
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 local Request = require("http.request")
 local Paths = require("utils.paths")
 local Text = require("utils.text")

@@ -9,7 +9,7 @@ local Stubs = require("support.stubs")
 
 package.preload["l10n"] = function() return { apply = function() end } end
 package.preload["gettext"] = function() return function(s) return s end end
-package.preload["json"] = function() return { decode = require("support.json_stub").decode } end
+package.preload["utils.json"] = function() return { decode = require("support.json_stub").decode } end
 for _idx, name in ipairs({ "kindle", "kobo" }) do
     package.preload["features.bluetooth." .. name] = function() return { available = function() return false end } end
 end

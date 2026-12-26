@@ -532,26 +532,28 @@ local function installLuaSocket()
     end)
 end
 
+--- rapidjson / json.util 随 KOReader 分发，裸 LuaJIT 装不进来；utils.json 用真的，底下换成最小替身。
 local function installJson()
-    installIfMissing("dkjson", function()
+    package.preload["rapidjson"] = function()
         local JSON = require("support.json_stub")
         return {
+            null = JSON.null,
+            array = function(t) return setmetatable(t or {}, JSON.array_mt) end,
             encode = JSON.encode,
-            decode = function(payload)
-                local ok, value = pcall(JSON.decode, payload)
-                if not ok then return nil, 1, value end
-                return value, #payload + 1
+            decode = function(text)
+                local ok, value = pcall(JSON.decode, text)
+                if not ok then return nil, value end
+                return value
             end,
         }
-    end)
-    -- Api/Auth 顶层 require("json")；离线测用不到真实编解码时顶个空壳即可
-    package.preload["json"] = function()
+    end
+    package.preload["json.util"] = function()
         return {
-            encode = function(v)
-                error("json.encode not stubbed for this test: " .. type(v), 2)
-            end,
-            decode = function(v)
-                error("json.decode not stubbed for this test", 2)
+            null = function() end,
+            IsArray = function(t)
+                local meta = getmetatable(t)
+                if meta and meta.__is_luajson_array then return true end
+                if #t == 0 then return false end
             end,
         }
     end

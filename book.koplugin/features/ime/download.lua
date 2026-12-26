@@ -17,7 +17,7 @@
 
 local lfs = require("libs/libkoreader-lfs")
 local logger = require("utils.log")
-local JSON = require("json")
+local JSON = require("utils.json")
 local Github = require("http.github")
 local Paths = require("utils.paths")
 local Perf = require("utils.perf")

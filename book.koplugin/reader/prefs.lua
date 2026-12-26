@@ -12,7 +12,7 @@
 @module koplugin.book.reader.prefs
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 local lfs = require("libs/libkoreader-lfs")
 local BookDB = require("book.books_db")
 local Fonts = require("ui.fonts")

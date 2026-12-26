@@ -8,10 +8,10 @@ local queue = {}
 package.loaded["http.request"] = nil
 package.loaded["http.cache"] = nil
 package.loaded["http.webdav"] = nil
-package.loaded["json"] = nil
+package.loaded["utils.json"] = nil
 package.loaded["source.moon.client"] = nil
 
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return { encode = JSON.encode, decode = JSON.decode }
 end
 package.preload["http.cache"] = function()

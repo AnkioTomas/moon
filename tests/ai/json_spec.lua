@@ -3,7 +3,7 @@
 local Assert = require("support.assert")
 local Json = require("support.json_stub")
 
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return { decode = Json.decode, encode = Json.encode }
 end
 package.preload["logger"] = function()

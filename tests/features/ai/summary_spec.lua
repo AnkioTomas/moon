@@ -5,7 +5,7 @@
 local Assert = require("support.assert")
 local Themed = require("support.theme_stubs")
 Themed.install()
-package.preload["json"] = function() return require("support.json_stub") end
+package.preload["utils.json"] = function() return require("support.json_stub") end
 
 package.preload["l10n"] = function() return { apply = function() end } end
 package.preload["gettext"] = function() return function(value) return value end end

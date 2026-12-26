@@ -151,7 +151,7 @@ function SessionNote.save(ui, identity, changed, done)
             source:prepareLocalAnnotations(previous, clean, deleted)
         end
     end
-    local ok, payload = pcall(require("json").encode, clean)
+    local ok, payload = pcall(require("utils.json").encode, clean)
     if not ok then
         logger.warn("book.note encode failed", identity.stable_id, payload)
         if done then done(false) end

@@ -114,7 +114,7 @@ books 表：身份 + 书架成员（软删）+ 展示元数据 + 目录/排版�
 local DB = require("utils.db")
 local TocDB = require("book.toc_db")
 local Event = require("utils.event")
-local JSON = require("json")
+local JSON = require("utils.json")
 local Text = require("utils.text")
 require("book.chapters_db")
 

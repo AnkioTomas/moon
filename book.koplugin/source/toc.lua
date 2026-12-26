@@ -100,9 +100,9 @@ local function entry(source_id, stable_id, _stale)
         local payload
         payload, fetched_at = require("book.books_db").getToc(source_id, stable_id)
         if not payload then return nil end
-        local decoded, _position, err = require("dkjson").decode(payload)
-        if type(decoded) ~= "table" then
-            logger.warn("book.toc legacy decode failed", source_id, stable_id, err)
+        local ok, decoded = pcall(require("utils.json").decode, payload, true)
+        if not ok or type(decoded) ~= "table" then
+            logger.warn("book.toc legacy decode failed", source_id, stable_id, decoded)
             return nil
         end
         if not TocDB.put(source_id, stable_id, decoded, fetched_at) then
@@ -163,7 +163,7 @@ function Toc.parseAsync(source_id, stable_id, parse, cb, fetched_at)
         if not parsed then return { error = err or "invalid toc" } end
         local output = assert(io.open(path, "wb"))
         for _idx, chapter in ipairs(parsed) do
-            assert(output:write(require("dkjson").encode(chapter), "\n"))
+            assert(output:write(require("utils.json").encode(chapter), "\n"))
         end
         assert(output:close())
         return { count = #parsed }
@@ -194,8 +194,8 @@ function Toc.parseAsync(source_id, stable_id, parse, cb, fetched_at)
                         end
                         return
                     end
-                    local chapter, _position, decode_err = require("dkjson").decode(line)
-                    if type(chapter) ~= "table" then finish(nil, decode_err or "invalid toc entry"); return end
+                    local ok, chapter = pcall(require("utils.json").decode, line, true)
+                    if not ok or type(chapter) ~= "table" then finish(nil, "invalid toc entry"); return end
                     list[#list + 1] = chapter
                 end
                 UI:scheduleIn(0.01, step)
@@ -236,8 +236,8 @@ function Toc.readAsync(source_id, stable_id, cb)
                 local payload, legacy_at = require("book.books_db").getToc(source_id, stable_id)
                 if not payload then finish(nil); return end
                 active = Toc.parseAsync(source_id, stable_id, function()
-                    local decoded, _position, err = require("dkjson").decode(payload)
-                    if type(decoded) ~= "table" then return nil, err or "invalid legacy toc" end
+                    local ok, decoded = pcall(require("utils.json").decode, payload, true)
+                    if not ok or type(decoded) ~= "table" then return nil, "invalid legacy toc" end
                     return decoded
                 end, finish, legacy_at)
                 return

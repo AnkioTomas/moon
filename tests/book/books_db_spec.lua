@@ -104,8 +104,8 @@ local function loadBook(connection, dependents)
     package.preload["lua-ljsqlite3/init"] = function()
         return { open = function() return connection end }
     end
-    package.preload["json"] = function() return require("support.json_stub") end
-    package.loaded["json"] = nil
+    package.preload["utils.json"] = function() return require("support.json_stub") end
+    package.loaded["utils.json"] = nil
     package.loaded["utils.db"] = nil
     package.loaded["utils.event"] = nil
     package.loaded["book.books_db"] = nil

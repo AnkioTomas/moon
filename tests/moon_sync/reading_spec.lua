@@ -5,11 +5,11 @@
 --]]
 
 local Assert = require("support.assert")
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     local JSON = require("support.json_stub")
     return { encode = JSON.encode, decode = JSON.decode }
 end
-package.loaded["json"] = nil
+package.loaded["utils.json"] = nil
 
 local Reading = require("moon_sync.reading")
 local ProgressDB = require("book.progress_db")
@@ -83,7 +83,7 @@ local kept = Reading.mergeDevice({ other = { { text = "theirs" } }, me = { { tex
 Assert.eq(kept.other[1].text, "theirs")
 Assert.eq(kept.me[1].text, "mine")
 
-local note = require("json").encode({
+local note = require("utils.json").encode({
     { page = "p", pos0 = "a", pos1 = "b", datetime = "t1", chapter_idx = 1, text = "local" },
 })
 NoteDB.upsert(source_id, "book-1", 1, note, 50)

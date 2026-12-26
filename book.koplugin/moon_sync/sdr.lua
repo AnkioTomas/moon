@@ -195,7 +195,7 @@ end
 function Sdr.loadSeen()
     local raw = require("utils.fs").read(require("utils.paths").cacheDir() .. "/" .. SEEN)
     if type(raw) ~= "string" or raw == "" then return {} end
-    local ok, doc = pcall(require("json").decode, raw)
+    local ok, doc = pcall(require("utils.json").decode, raw)
     if not ok or type(doc) ~= "table" then return {} end
     return doc
 end
@@ -206,7 +206,7 @@ function Sdr.saveSeen(seen)
     if not Paths.ensureDir(Paths.cacheDir()) then return end
     local file = io.open(Paths.cacheDir() .. "/" .. SEEN, "wb")
     if not file then return end
-    file:write(require("json").encode(seen))
+    file:write(require("utils.json").encode(seen))
     file:close()
 end
 

@@ -3,10 +3,10 @@
 --[[-- OPDS Atom mapper 离线用例（Calibre-Web / Komga / COPS 形态样本）。 @module tests.store.opds.mapper_spec --]]
 
 local Assert = require("support.assert")
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return { decode = require("support.json_stub").decode }
 end
-package.loaded["json"] = nil
+package.loaded["utils.json"] = nil
 package.loaded["store.opds.mapper"] = nil
 local Mapper = require("store.opds.mapper")
 

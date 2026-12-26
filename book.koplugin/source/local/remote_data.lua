@@ -192,7 +192,7 @@ local function readJson(self, remote, cb)
     return fetchText(self, remote, self:webdavCacheRoot() .. "/.stats.get", function(raw, err, missing)
         if missing then return cb(nil, nil, true) end
         if not raw then return cb(nil, err) end
-        local ok, value = pcall(require("json").decode, raw)
+        local ok, value = pcall(require("utils.json").decode, raw)
         if not ok or type(value) ~= "table" then return cb(nil, _("阅读统计文件损坏")) end
         cb(value)
     end)
@@ -224,7 +224,7 @@ end
 ---@return table<string, string>
 local function loadSeen(self)
     if not self._stats_seen then
-        local ok, seen = pcall(require("json").decode, readFile(seenPath(self)) or "")
+        local ok, seen = pcall(require("utils.json").decode, readFile(seenPath(self)) or "")
         self._stats_seen = ok and type(seen) == "table" and seen or {}
     end
     return self._stats_seen
@@ -235,7 +235,7 @@ end
 local function saveSeen(self, updates)
     local seen = loadSeen(self)
     for filename, value in pairs(updates) do seen[filename] = value end
-    writeFile(seenPath(self), require("json").encode(seen))
+    writeFile(seenPath(self), require("utils.json").encode(seen))
 end
 
 --- 把一本书的新行并进它的统计文件（去重、压缩），有变化才写回。
@@ -264,7 +264,7 @@ local function mergeBook(self, filename, rows, cb, device_id)
         local compacted
         merged, compacted = compactStats(merged, os.time() - COMPACT_AGE)
         if added == 0 and compacted == 0 then return cb(false) end
-        local body = require("json").encode(merged)
+        local body = require("utils.json").encode(merged)
         active = putText(self, path, self:webdavCacheRoot() .. "/.stats.upload", body, function(ok, put_err)
             if cancelled then return end
             if not ok then return cb(nil, put_err) end
@@ -301,7 +301,7 @@ local function commitIndex(self, before, written, own, cb, device_id)
         if device_id then index.device_id = device_id end
         active = putText(self, statsIndexPath(self, device_id),
             self:webdavCacheRoot() .. (device_id and "/.stats.device.index" or "/.stats.index"),
-            require("json").encode(index), function(ok, put_err)
+            require("utils.json").encode(index), function(ok, put_err)
                 if cancelled then return end
                 if ok then saveSeen(self, advance) end
                 cb(ok, put_err)
@@ -635,7 +635,7 @@ local function readNotes(self, rel, cb)
         function(raw, err, missing)
             if missing then return cb({}, nil, true) end
             if not raw then return cb(nil, err) end
-            local ok, devices = pcall(require("json").decode, raw)
+            local ok, devices = pcall(require("utils.json").decode, raw)
             if not ok or type(devices) ~= "table" then return cb(nil, _("笔记文件损坏")) end
             cb(devices)
         end)
@@ -651,13 +651,13 @@ end
 function RemoteData.pushNotesAsync(self, stable_id, annotations, cb)
     local rel = sidecarRel(self, stable_id)
     if not rel then return defer(cb, {}) end
-    local JSON = require("json")
+    local JSON = require("utils.json")
     local device_id = require("utils.device_id").ensure()
     local cancelled, active = false, nil
     active = readNotes(self, rel, function(devices, err)
         if cancelled then return end
         if not devices then return cb(nil, err) end
-        devices[device_id] = #annotations > 0 and annotations or JSON.util.InitArray({})
+        devices[device_id] = #annotations > 0 and annotations or require("rapidjson").array()
         active = putText(self, notesRemotePath(self, rel), self:webdavCacheRoot() .. "/.notes.upload",
             JSON.encode(devices), function(ok, put_err)
                 if cancelled then return end

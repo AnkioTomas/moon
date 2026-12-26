@@ -31,7 +31,7 @@ local decoded = {
     ['{"error":"bad gateway"}'] = { error = "bad gateway" },
     ["{}"] = {},
 }
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return {
         encode = function() return "{}" end,
         decode = function(raw)
@@ -41,7 +41,7 @@ package.preload["json"] = function()
         end,
     }
 end
-package.loaded["json"] = nil
+package.loaded["utils.json"] = nil
 package.loaded["http.request"] = nil
 package.loaded["http.cache"] = nil
 package.loaded["source.moon.client"] = nil

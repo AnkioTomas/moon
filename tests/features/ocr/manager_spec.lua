@@ -23,7 +23,7 @@ local sha256 = function(text)
 end
 
 local store = {}
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return {
         decode = function(s) return store[s] or error("bad json") end,
         encode = function(t) local key = "json#" .. tostring(t); store[key] = t; return key end,

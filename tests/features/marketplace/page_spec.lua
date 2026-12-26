@@ -9,7 +9,7 @@ end
 
 package.preload["gettext"] = function() return function(text) return text end end
 package.preload["l10n"] = function() return { apply = function() end } end
-package.preload["json"] = function() return require("support.json_stub") end
+package.preload["utils.json"] = function() return require("support.json_stub") end
 package.preload["ffi/util"] = function()
     return { template = function(s, a, b, c)
         return (s:gsub("%%1", a or ""):gsub("%%2", b or ""):gsub("%%3", c or ""))

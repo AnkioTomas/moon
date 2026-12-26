@@ -4,7 +4,7 @@ local settings = { ai_endpoint = "https://example.test/v1", ai_api_key = "k", ai
 package.preload["utils.settings"] = function()
     return { get = function() return settings end }
 end
-package.preload["json"] = function() return require("support.json_stub") end
+package.preload["utils.json"] = function() return require("support.json_stub") end
 local req
 package.preload["http.request"] = function()
     return { stream = function(opts, handlers) req = { opts = opts, h = handlers }; return { cancel = function() end } end }

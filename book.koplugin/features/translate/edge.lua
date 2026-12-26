@@ -7,7 +7,7 @@ Microsoft Edge 翻译传输：供划词翻译弹窗与整书双语对照使用�
 @module koplugin.book.features.translate.edge
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 local logger = require("utils.log")
 local Text = require("utils.text")
 
@@ -101,7 +101,7 @@ function Edge.translateListAsync(texts, target_lang, source_lang, callback)
             callback(nil, nil, err)
             return
         end
-        local decoded, payload = pcall(require("utils.json").decode, content, JSON.decode.simple)
+        local decoded, payload = pcall(JSON.decode, content, true)
         if not decoded then
             logger.warn("invalid Edge translator response:", payload)
             callback(nil, nil, "invalid JSON response")

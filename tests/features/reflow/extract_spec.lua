@@ -13,7 +13,7 @@ package.preload["l10n"] = function() return { apply = function() end } end
 package.preload["device"] = function()
     return { screen = { getWidth = function() return 600 end, getHeight = function() return 800 end } }
 end
-package.preload["json"] = function() return require("support.json_stub") end
+package.preload["utils.json"] = function() return require("support.json_stub") end
 -- 假时钟（毫秒）：每页耗时由用例的 doc.cost 决定，分批可预测
 local clock = 0
 package.preload["utils.perf"] = function() return { now = function() return clock end } end

@@ -27,11 +27,11 @@ package.preload["http.request"] = function()
     }
 end
 
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return { decode = require("support.json_stub").decode }
 end
 
-for _, name in ipairs({ "http.request", "json", "utils.json", "desktop.detail.scrape.platform.fanqie" }) do
+for _, name in ipairs({ "http.request", "utils.json", "desktop.detail.scrape.platform.fanqie" }) do
     package.loaded[name] = nil
 end
 local Platform = require("desktop.detail.scrape.platform.fanqie")
@@ -73,7 +73,7 @@ do
 end
 
 package.preload["http.request"] = nil
-package.preload["json"] = nil
-for _, name in ipairs({ "http.request", "json", "utils.json", "desktop.detail.scrape.platform.fanqie" }) do
+package.preload["utils.json"] = nil
+for _, name in ipairs({ "http.request", "utils.json", "desktop.detail.scrape.platform.fanqie" }) do
     package.loaded[name] = nil
 end

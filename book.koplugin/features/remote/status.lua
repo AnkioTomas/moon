@@ -4,7 +4,7 @@
 @module koplugin.book.features.remote.status
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 
 local Status = {}
 

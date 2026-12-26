@@ -39,7 +39,7 @@ local function jsonEncode(value)
     return "{" .. table.concat(parts, ",") .. "}"
 end
 
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return {
         encode = jsonEncode,
         decode = function(s)
@@ -50,7 +50,7 @@ package.preload["json"] = function()
         end,
     }
 end
-package.loaded["json"] = nil
+package.loaded["utils.json"] = nil
 
 local util = {
     pending = "",

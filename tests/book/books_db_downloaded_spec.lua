@@ -26,8 +26,8 @@ for _idx, name in ipairs({ "utils.db", "utils.event", "book.books_db", "book.cha
 
 -- 已同步的进度行会把位置编码进 synced 列（sync_status=1）；本 spec 只关心进度列，
 -- 给 json 一个最小实现，解码仍用 support 里的最小解析器。
-package.loaded["json"] = nil
-package.preload["json"] = function()
+package.loaded["utils.json"] = nil
+package.preload["utils.json"] = function()
     local stub = require("support.json_stub")
     return { decode = stub.decode, encode = function() return "{}" end }
 end

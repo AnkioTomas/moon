@@ -7,7 +7,7 @@
 local Assert = require("support.assert")
 local Stubs = require("support.stubs")
 local Config = require("support.config")
-package.loaded["json"] = require("support.json_stub")
+package.loaded["utils.json"] = require("support.json_stub")
 local DB = require("utils.db")
 local BookDB = require("book.books_db")
 local ProgressDB = require("book.progress_db")
@@ -130,7 +130,7 @@ do
     local source = fixture("account-note-merge", true)
     local own = { page = "p1", pos0 = "p1", pos1 = "p2", text = "旧账号划线", datetime = "2026-01-01 01:00:00" }
     local remote = { page = "p3", pos0 = "p3", pos1 = "p4", text = "新账号划线", datetime = "2026-01-01 02:00:00" }
-    Assert.is_true(NoteDB.upsert(source.id, "keep", nil, require("json").encode({ own }), 123, true))
+    Assert.is_true(NoteDB.upsert(source.id, "keep", nil, require("utils.json").encode({ own }), 123, true))
     Assert.is_true(Logout.clear(source.id, function() end))
     source.pullNotesAsync = function(_self, _identity, cb) return Base.defer(cb, { remote }) end
     source.pushNotesAsync = function(_self, _identity, annotations, cb)

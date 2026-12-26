@@ -36,7 +36,7 @@ package.preload["fontlist"] = function()
     end
     return FontList
 end
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     local Json = require("support.json_stub")
     return { decode = Json.decode, encode = Json.encode }
 end

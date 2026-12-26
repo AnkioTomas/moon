@@ -47,8 +47,8 @@ end
 local sandbox = require("support.config").dir() .. "/opds-init-spec"
 os.execute("mkdir -p '" .. sandbox .. "'")
 package.preload["store.opds.client"] = function() return { new = function() return fake end } end
-package.preload["json"] = function() return { decode = require("support.json_stub").decode } end
-package.loaded["json"] = nil
+package.preload["utils.json"] = function() return { decode = require("support.json_stub").decode } end
+package.loaded["utils.json"] = nil
 package.loaded["store.opds.mapper"] = nil
 package.preload["utils.settings"] = function() return { getSource = function() return cfg end } end
 package.preload["utils.paths"] = function()

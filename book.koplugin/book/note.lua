@@ -11,7 +11,7 @@ merge：远端空列表与字段缺失无法区分，宁可漏掉云端删除也
 @module koplugin.book.book.note
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 local NoteDB = require("book.note_db")
 local logger = require("utils.log")
 local Normalize = require("book.note.normalize")

@@ -286,8 +286,8 @@ end
 -- 在线订阅源：只认奇睿 id（qi:lang:tag）；GET 拉标签，POST 拉源；勾选入库。
 do
     local S = package.loaded["features.subscribe"]
-    package.loaded["json"] = nil
-    package.preload["json"] = function()
+    package.loaded["utils.json"] = nil
+    package.preload["utils.json"] = function()
         return { decode = require("support.json_stub").decode }
     end
     package.loaded["features.subscribe.catalog"] = nil

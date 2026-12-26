@@ -7,7 +7,7 @@ local encoded
 local fail_encode = false
 local derived_file
 
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return {
         encode = function(value)
             encoded = value
@@ -68,7 +68,7 @@ fail_encode = false
 -- 换号后首次打开，sidecar 的旧账号同步标识不能带回待迁移快照。
 do
     local db = require("book.note_db")
-    local json = require("json")
+    local json = require("utils.json")
     local derived = require("reader.session.derived_note")
     local previous_get, previous_decode, previous_collect = db.get, json.decode, derived.collect
     local source = setmetatable({ id = "moon" }, { __index = require("source.base") })
@@ -149,7 +149,7 @@ Assert.len(writes, 1, "衍生版不写库")
 os.remove(dir .. "/meta.json")
 os.remove(dir)
 
-for _, name in ipairs({ "json", "book.note_db", "logger", "book.store", "book.note", "reader.session.note" }) do
+for _, name in ipairs({ "utils.json", "book.note_db", "logger", "book.store", "book.note", "reader.session.note" }) do
     package.preload[name] = nil
     package.loaded[name] = nil
 end

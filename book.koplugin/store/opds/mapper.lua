@@ -9,7 +9,7 @@ Atom 只取目录浏览需要的字段（entry / link / title / author / summary
 @module koplugin.book.store.opds.mapper
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 local Text = require("utils.text")
 local _ = require("gettext")
 

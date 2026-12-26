@@ -7,7 +7,7 @@ OCR 识别模型（Tesseract traineddata）管理：清单、下载校验、原�
 @module koplugin.book.features.ocr.manager
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 local Text = require("utils.text")
 local Github = require("http.github")
 local Job = require("workers.job")

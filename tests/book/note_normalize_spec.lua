@@ -135,7 +135,7 @@ end
 do
     local items = { { page = "/body/a" } }
     local wire = { packed = Normalize.pack(items, true), bare = Normalize.pack(items), num = 5 }
-    package.loaded["json"] = {
+    package.loaded["utils.json"] = {
         decode = function(s)
             if wire[s] == nil then error("bad json") end
             return wire[s]
@@ -149,7 +149,7 @@ do
     Assert.is_false(bare_authoritative)
     Assert.is_nil(Normalize.decode("broken"), "非法 JSON 返回 nil")
     Assert.is_nil(Normalize.decode("num"), "非表返回 nil")
-    package.loaded["json"] = nil
+    package.loaded["utils.json"] = nil
 end
 
 do -- 分页文档：远端与本地是两份不同的 pos 表，内容相同即去重

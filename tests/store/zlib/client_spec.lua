@@ -6,8 +6,8 @@ zlib 镜像监测、反机器人拦截判定、故障转移与凭据安全用例
 
 local Assert = require("support.assert")
 
-package.loaded["json"] = nil
-package.preload["json"] = function()
+package.loaded["utils.json"] = nil
+package.preload["utils.json"] = function()
     return { decode = require("support.json_stub").decode }
 end
 

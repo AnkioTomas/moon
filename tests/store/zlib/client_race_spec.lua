@@ -10,8 +10,8 @@ zlib 镜像竞速与动态镜像列表缓存：
 
 local Assert = require("support.assert")
 
-package.loaded["json"] = nil
-package.preload["json"] = function()
+package.loaded["utils.json"] = nil
+package.preload["utils.json"] = function()
     return { decode = require("support.json_stub").decode }
 end
 

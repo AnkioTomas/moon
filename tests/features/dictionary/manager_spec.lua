@@ -2,7 +2,7 @@
 
 local Assert = require("support.assert")
 
-package.preload["json"] = function() return {} end
+package.preload["utils.json"] = function() return {} end
 local download_call
 package.preload["http.request"] = function()
     return {

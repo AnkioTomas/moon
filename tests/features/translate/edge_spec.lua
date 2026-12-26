@@ -7,7 +7,7 @@ Edge 翻译传输：语言码、解析、项目 HTTP 请求。
 local Assert = require("support.assert")
 
 local encoded
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     local decode = setmetatable({ simple = true }, {
         __call = function(_, content)
             if type(content) == "string" and content:find('"language":"en"') then

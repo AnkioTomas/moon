@@ -11,7 +11,7 @@ local Stubs = require("support.stubs")
 package.preload["utils.paths"] = function()
     return { dbPath = function() return "unused.sqlite3" end }
 end
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return {
         encode = function(v) return v end,
         decode = function(v)

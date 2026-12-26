@@ -55,7 +55,7 @@ end
 package.preload["device"] = function()
     return { screen = { getHeight = function() return 800 end } }
 end
-package.preload["json"] = function() return { decode = function(value) return value end } end
+package.preload["utils.json"] = function() return { decode = function(value) return value end } end
 local check_cb, download_cb, download_opts, download_handle
 local probes = {}
 local gets = 0

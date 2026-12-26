@@ -2,7 +2,7 @@
 
 local Assert = require("support.assert")
 require("support.stubs").install()
-package.loaded["json"] = { decode = require("support.json_stub").decode }
+package.loaded["utils.json"] = { decode = require("support.json_stub").decode }
 local R = require("features.subscribe.readability")
 
 local para = "这是正文段落，内容足够长，带有逗号，用来给父节点加分，模拟真实文章里的一段话，而不是导航或者广告。"

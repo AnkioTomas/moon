@@ -8,7 +8,7 @@
 
 local Assert = require("support.assert")
 local JSON = require("support.json_stub")
-package.preload["json"] = function() return JSON end
+package.preload["utils.json"] = function() return JSON end
 
 local global_data, saved = {}, {}
 local comic_identity = { source_id = "kuaikan", stable_id = "comic", chapter_idx = 2 }

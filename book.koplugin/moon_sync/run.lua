@@ -360,7 +360,7 @@ function Run.payload(handle, dav, root, report, cb)
         if body == "" then return cb(nil, _("同步清单损坏")) end
         local remote_map = {}
         if type(body) == "string" then
-            local ok, decoded = pcall(require("json").decode, body)
+            local ok, decoded = pcall(require("utils.json").decode, body)
             if not ok or type(decoded) ~= "table" or type(decoded.files) ~= "table" then
                 return cb(nil, _("同步清单损坏"))
             end
@@ -422,7 +422,7 @@ function Run.payload(handle, dav, root, report, cb)
                 for rel, file in pairs(localFiles(skip)) do
                     files[rel] = { hash = file.hash, mtime = file.mtime }
                 end
-                handle.job = putText(dav, manifest_path, require("json").encode({ files = files }), function(put_ok, put_err)
+                handle.job = putText(dav, manifest_path, require("utils.json").encode({ files = files }), function(put_ok, put_err)
                     if handle.cancelled then return end
                     if not put_ok then return cb(nil, put_err) end
                     Run.reading(handle, dav, root, report, cb)
@@ -460,7 +460,7 @@ local function readMap(dav, path, cb)
     return getText(dav, path, function(body, err, code)
         if body == nil and code == 404 then return cb({}) end
         if type(body) ~= "string" or body == "" then return cb(nil, err or _("阅读数据损坏")) end
-        local ok, decoded = pcall(require("json").decode, body)
+        local ok, decoded = pcall(require("utils.json").decode, body)
         if not ok or type(decoded) ~= "table" then return cb(nil, _("阅读数据损坏")) end
         cb(decoded)
     end)
@@ -557,7 +557,7 @@ local function syncPerBook(handle, dav, dir, source_id, books, device_id, ext, a
                 if handle.cancelled then return end
                 if body == nil and code == 404 then return next_item() end
                 if type(body) ~= "string" or body == "" then return next_item(get_err or _("阅读数据损坏")) end
-                local decoded_ok, doc = pcall(require("json").decode, body)
+                local decoded_ok, doc = pcall(require("utils.json").decode, body)
                 if not decoded_ok or type(doc) ~= "table" then return next_item(_("阅读数据损坏")) end
                 apply(item.id, doc, item.mtime)
                 next_item()
@@ -572,7 +572,7 @@ local function syncPerBook(handle, dav, dir, source_id, books, device_id, ext, a
                     if handle.cancelled then return end
                     if not remote then return next_item(read_err) end
                     local payload = book.rows or book.items
-                    return putText(dav, path, require("json").encode(Reading.mergeDevice(remote, device_id, payload)),
+                    return putText(dav, path, require("utils.json").encode(Reading.mergeDevice(remote, device_id, payload)),
                         function(put_ok, put_err)
                             if not put_ok then return next_item(put_err) end
                             confirm(book)
@@ -662,7 +662,7 @@ local function pushBook(handle, dav, dir, name, doc, file_mtime, cover_path, has
         cover_hash = doc.cover_hash or "",
     }
     local keep = (cover_path and doc.cover_ext ~= "") and (name .. ".cover." .. doc.cover_ext) or nil
-    return putText(dav, dir .. "/" .. name .. ".json", require("json").encode(payload), function(ok, err)
+    return putText(dav, dir .. "/" .. name .. ".json", require("utils.json").encode(payload), function(ok, err)
         if handle.cancelled then return end
         if not ok then return next_item(err) end
         handle.job = series(staleCovers(remote, name, keep), function(fname, done)
@@ -704,7 +704,7 @@ local function pullBook(handle, dav, dir, name, row, hash, remote_mtime, seen, k
         if handle.cancelled then return end
         if body == nil and code == 404 then return next_item() end
         if type(body) ~= "string" or body == "" then return next_item(get_err or _("书籍设置损坏")) end
-        local decoded_ok, decoded = pcall(require("json").decode, body)
+        local decoded_ok, decoded = pcall(require("utils.json").decode, body)
         if not decoded_ok or type(decoded) ~= "table" then return next_item(_("书籍设置损坏")) end
         if prefs_only then
             if type(decoded.reader_prefs) == "string" and decoded.reader_prefs ~= "" then
@@ -845,7 +845,7 @@ local function syncExtraSource(handle, dav, dir, provider, source_id, ids, seen,
     local Extra = require("moon_sync.extra")
     local Reading = require("moon_sync.reading")
     local BookDB = require("book.books_db")
-    local json = require("json")
+    local json = require("utils.json")
     local job = listDir(dav, dir, function(entries, err)
         if handle.cancelled then return end
         if not entries then return cb(err) end
@@ -999,7 +999,7 @@ function Run.documents(handle, dav, root, cb)
             if body == "" then return next_item(_("阅读数据损坏")) end
             local remote_doc
             if type(body) == "string" then
-                local ok, decoded = pcall(require("json").decode, body)
+                local ok, decoded = pcall(require("utils.json").decode, body)
                 if not ok or type(decoded) ~= "table" then return next_item(_("阅读数据损坏")) end
                 remote_doc = decoded
             end
@@ -1007,7 +1007,7 @@ function Run.documents(handle, dav, root, cb)
             if type(merged) ~= "table" or provider.import(merged) == false then
                 return next_item(_("阅读数据损坏"))
             end
-            local payload = require("json").encode(merged)
+            local payload = require("utils.json").encode(merged)
             if body == payload then return next_item() end
             handle.job = putText(dav, remote, payload, function(ok, put_err)
                 if not ok then return next_item(put_err) end
@@ -1086,14 +1086,14 @@ function Run.reading(handle, dav, root, report, cb)
             if body == "" then return next_item(_("阅读数据损坏")) end
             local remote_data
             if type(body) == "string" then
-                local ok, decoded = pcall(require("json").decode, body)
+                local ok, decoded = pcall(require("utils.json").decode, body)
                 if not ok or type(decoded) ~= "table" then return next_item(_("阅读数据损坏")) end
                 remote_data = decoded
             end
             if job.merge or remote_data then job.apply(remote_data) end
             local exported = job.export() or {}
             if job.merge then exported = Reading.mergeLocalExtra(exported, remote_data) end
-            local payload = require("json").encode(exported)
+            local payload = require("utils.json").encode(exported)
             handle.job = putText(dav, remote, payload, function(ok, put_err)
                 if not ok then return next_item(put_err) end
                 next_item()

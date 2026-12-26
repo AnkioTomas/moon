@@ -23,7 +23,7 @@ package.preload["ffi/util"] = function()
         return (s:gsub("%%(%d)", function(n) return tostring(args[tonumber(n)]) end))
     end }
 end
-package.preload["json"] = function() return { encode = function() return "{}" end } end
+package.preload["utils.json"] = function() return { encode = function() return "{}" end } end
 
 local Pair = require("features.remote.pair")
 

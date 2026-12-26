@@ -11,7 +11,7 @@
 
 local FontList = require("fontlist")
 local util = require("util")
-local JSON = require("json")
+local JSON = require("utils.json")
 local logger = require("utils.log")
 local Cache = require("http.cache")
 local Request = require("http.request")

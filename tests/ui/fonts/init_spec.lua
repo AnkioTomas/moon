@@ -67,7 +67,7 @@ package.preload["ffi/freetype"] = function()
         end,
     }
 end
-package.preload["json"] = function() return { decode = function() end } end
+package.preload["utils.json"] = function() return { decode = function() end } end
 package.preload["ffi/util"] = function() return { md5 = function() return "" end } end
 package.preload["logger"] = function() return { info = function() end, warn = function() end } end
 package.preload["util"] = function()

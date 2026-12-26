@@ -8,7 +8,7 @@ local Assert = require("support.assert")
 local Stubs = require("support.stubs")
 
 Stubs.install()
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return {
         encode = function(v)
             return string.format('{"type":"%s","id":%d}', v.type, v.id or 0)
@@ -20,7 +20,7 @@ package.preload["json"] = function()
         end,
     }
 end
-package.loaded["json"] = nil
+package.loaded["utils.json"] = nil
 package.loaded["workers.protocol"] = nil
 
 local Protocol = require("workers.protocol")

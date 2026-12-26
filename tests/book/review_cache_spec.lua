@@ -9,8 +9,8 @@ book.review_prefetch：章数 / 句数 / 页数上限、命中跳过、失败即
 local Assert = require("support.assert")
 local Stubs = require("support.stubs")
 Stubs.install()
-package.preload["json"] = function() return require("support.json_stub") end
-package.loaded["json"] = nil
+package.preload["utils.json"] = function() return require("support.json_stub") end
+package.loaded["utils.json"] = nil
 
 -- 内存版 utils.db：只认 review_cache 的两条语句。
 local rows = {}

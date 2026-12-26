@@ -4,7 +4,7 @@ Z-Library eAPI 客户端（镜像竞速、反机器人检测与账号会话，�
 @module koplugin.book.store.zlib.client
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 local Request = require("http.request")
 local Cache = require("http.cache")
 local Text = require("utils.text")

@@ -141,10 +141,10 @@ local function jsonDecode(input)
     return parse_value()
 end
 
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return { encode = jsonEncode, decode = jsonDecode }
 end
-package.loaded["json"] = nil
+package.loaded["utils.json"] = nil
 
 local util = {
     pending = "",

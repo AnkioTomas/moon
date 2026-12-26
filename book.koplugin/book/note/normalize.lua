@@ -98,7 +98,7 @@ end
 ---@return table[]|nil
 ---@return boolean authoritative
 function Normalize.decode(payload)
-    local ok, value = pcall(require("json").decode, payload or "[]")
+    local ok, value = pcall(require("utils.json").decode, payload or "[]")
     if not ok or type(value) ~= "table" then return nil, false end
     if type(value.items) == "table" then
         return value.items, value.authoritative == true

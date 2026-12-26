@@ -4,7 +4,7 @@
 @module koplugin.book.features.remote.settings_route
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 local SettingsApi = require("features.remote.settings")
 
 local Route = {}

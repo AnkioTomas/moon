@@ -3,7 +3,7 @@
 local Assert = require("support.assert")
 
 local Json = require("support.json_stub")
-package.preload["json"] = function() return Json end
+package.preload["utils.json"] = function() return Json end
 
 local posts = {}
 package.preload["http.request"] = function()
@@ -152,14 +152,6 @@ package.preload["utils.settings"] = function()
     }
 end
 
-local marked = {}
-Json.util = {
-    InitArray = function(list)
-        marked[list] = true
-        return list
-    end,
-}
-
 local Link = require("features.marketplace.link")
 local Relay = require("features.marketplace.relay")
 
@@ -176,8 +168,8 @@ Assert.eq("nice.koplugin", snap.plugins[1].name)
 Assert.eq("github:Acme/nice", snap.plugins[1].uid)
 Assert.eq(true, snap.plugins[1].update, "版本新旧只由月读判断")
 Assert.eq(0, #snap.fonts)
-Assert.is_true(marked[snap.fonts], "空字体清单必须标成 JSON 数组")
-Assert.is_nil(marked[snap.plugins], "非空清单保持原表")
+Assert.eq(Json.encode(snap.fonts), "[]", "空字体清单必须标成 JSON 数组")
+Assert.is_nil(getmetatable(snap.plugins), "非空清单保持原表")
 
 -- 非法参数当场拒绝。
 Assert.eq("uid", select(2, Relay.submit("drop", "font", "a", nil, nil)))

@@ -7,7 +7,7 @@ local Assert = require("support.assert")
 
 package.preload["l10n"] = function() return { apply = function() end } end
 package.preload["gettext"] = function() return function(s) return s end end
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return require("support.json_stub")
 end
 package.preload["device"] = function()

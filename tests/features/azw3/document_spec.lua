@@ -5,7 +5,7 @@ local Fixture = require("support.kf8_fixture")
 local Config = require("support.config")
 local Json = require("support.json_stub")
 
-package.preload["json"] = function() return { encode = Json.encode, decode = Json.decode } end
+package.preload["utils.json"] = function() return { encode = Json.encode, decode = Json.decode } end
 package.loaded["util"] = nil
 package.preload["util"] = function()
     return { partialMD5 = function(path) return (path:match("([^/]+)%.azw3$")) end }

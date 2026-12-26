@@ -6,7 +6,7 @@ StarDict 词典管理：清单、分片下载校验、原子安装、切换与�
 @module koplugin.book.dictionary.manager
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 local Text = require("utils.text")
 local Github = require("http.github")
 local Paths = require("utils.paths")

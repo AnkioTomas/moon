@@ -6,7 +6,7 @@ local Assert = require("support.assert")
 
 local last_url
 local last_options
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return {
         decode = setmetatable({ simple = true }, {
             __call = function(_, content)

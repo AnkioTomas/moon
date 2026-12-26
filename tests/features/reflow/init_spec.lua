@@ -7,7 +7,7 @@ local Stubs = require("support.stubs")
 Stubs.install()
 Stubs.reset()
 package.preload["l10n"] = function() return { apply = function() end } end
-package.preload["json"] = function() return require("support.json_stub") end
+package.preload["utils.json"] = function() return require("support.json_stub") end
 local Themed = require("support.theme_stubs")
 Themed.install()
 
@@ -77,7 +77,7 @@ end
 -- 子进程替身：下一 tick 执行，进度与结果按管道协议过一遍 JSON（子进程只能传回可序列化的值）
 local jobs = {}
 package.preload["workers.job"] = function()
-    local JSON = require("json")
+    local JSON = require("utils.json")
     return {
         run = function(worker, opts)
             local job = { name = opts.name }

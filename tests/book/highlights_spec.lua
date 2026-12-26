@@ -46,7 +46,7 @@ package.preload["book.note_db"] = function()
         end,
     }
 end
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return {
         decode = function(s)
             if s:find("划线") then

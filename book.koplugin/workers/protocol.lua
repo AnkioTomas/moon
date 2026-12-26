@@ -4,7 +4,7 @@ Worker IPC：8 位十六进制长度 + JSON。半包必须拼，不能假设一�
 @module koplugin.book.workers.protocol
 --]]
 
-local JSON = require("json")
+local JSON = require("utils.json")
 
 local Protocol = {}
 Protocol.MAX_FRAME = 4 * 1024 * 1024

@@ -13,7 +13,7 @@
 local Cache = require("http.cache")
 local BookDB = require("book.books_db")
 local BookStore = require("book.store")
-local JSON = require("json")
+local JSON = require("utils.json")
 
 local StoreCache = {}
 

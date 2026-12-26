@@ -8,8 +8,8 @@ http.github：动态 GitHub 镜像目录缓存（api.ankio.net/gh/mirrors）、�
 local Assert = require("support.assert")
 local Stubs = require("support.stubs")
 
-package.loaded["json"] = nil
-package.preload["json"] = function()
+package.loaded["utils.json"] = nil
+package.preload["utils.json"] = function()
     return { decode = require("support.json_stub").decode }
 end
 

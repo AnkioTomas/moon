@@ -1,9 +1,9 @@
 --[[--
-最小 JSON decode（测试用，零依赖）。
+最小 JSON 编解码（测试用，零依赖），也是默认 rapidjson 替身的底子（见 stubs.lua）。
 
-全局 json stub 的 decode 会直接报错；需要真实解析响应体的 spec 用：
+要改写编解码结果的 spec 顶替 `utils.json`：
 
-  package.preload["json"] = function()
+  package.preload["utils.json"] = function()
       return { decode = require("support.json_stub").decode }
   end
 
@@ -12,7 +12,10 @@
 --]]
 ---@diagnostic disable: undefined-field, missing-fields, redundant-parameter, missing-parameter, inject-field, assign-type-mismatch, param-type-mismatch, cast-type-mismatch, return-type-mismatch, cast-local-type
 
-local JsonStub = {}
+local JsonStub = {
+    null = newproxy(), -- 与 rapidjson.null 一样是 userdata；只用于编码，解码时 null 就是 nil
+    array_mt = { __jsontype = "array" },
+}
 
 local function parse(s)
     local pos = 1
@@ -115,20 +118,23 @@ function JsonStub.decode(body)
     return parse(body)
 end
 
+local ESCAPES = { ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
+
 local function encodeValue(value, buf)
     local t = type(value)
-    if value == nil then
+    if value == nil or value == JsonStub.null then
         buf[#buf + 1] = "null"
     elseif t == "boolean" then
         buf[#buf + 1] = value and "true" or "false"
     elseif t == "number" then
         buf[#buf + 1] = tostring(value)
     elseif t == "string" then
-        buf[#buf + 1] = '"' .. value:gsub("[\\\"\n\r\t]", {
-            ["\\"] = "\\\\", ['"'] = '\\"', ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t",
-        }) .. '"'
+        local escaped = value:gsub('[\\"]', "\\%0"):gsub("[%z\1-\31]", function(c)
+            return ESCAPES[c] or ("\\u%04X"):format(c:byte())
+        end)
+        buf[#buf + 1] = '"' .. escaped .. '"'
     elseif t == "table" then
-        local is_array = #value > 0
+        local is_array = #value > 0 or getmetatable(value) == JsonStub.array_mt
         if is_array then
             buf[#buf + 1] = "["
             for i, item in ipairs(value) do

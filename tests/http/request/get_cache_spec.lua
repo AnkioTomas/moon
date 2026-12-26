@@ -32,7 +32,7 @@ package.preload["utils.db"] = function()
         end,
     }
 end
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return { encode = function(v) return v end, decode = function(v) return v end }
 end
 package.preload["ui/network/manager"] = function()

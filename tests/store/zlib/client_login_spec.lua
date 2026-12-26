@@ -6,8 +6,8 @@ zlib 登录：先走 /rpc.php（会话在 response），被拒再试 /eapi/user/
 
 local Assert = require("support.assert")
 
-package.loaded["json"] = nil
-package.preload["json"] = function()
+package.loaded["utils.json"] = nil
+package.preload["utils.json"] = function()
     return { decode = require("support.json_stub").decode }
 end
 

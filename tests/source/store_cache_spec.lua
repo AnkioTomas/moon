@@ -43,13 +43,13 @@ package.preload["book.books_db"] = function()
         end,
     }
 end
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return {
         encode = require("support.json_stub").encode,
         decode = require("support.json_stub").decode,
     }
 end
-package.loaded["json"] = nil
+package.loaded["utils.json"] = nil
 
 local StoreCache = require("source.store_cache")
 

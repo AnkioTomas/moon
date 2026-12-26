@@ -202,7 +202,7 @@ local function legadoEncode(pos, name, author, shift)
     if type(pos.chapter_title) == "string" and pos.chapter_title ~= "" then
         body.durChapterTitle = pos.chapter_title
     end
-    return require("json").encode(body)
+    return require("utils.json").encode(body)
 end
 
 --- 标题在目录里唯一时以标题为准。重名时优先卷首换算对得上的那条。
@@ -228,7 +228,7 @@ end
 ---@param path string|nil 本地 epub，用来把阅读的章号换回 KOReader 目录
 ---@return ProgressPosition|nil
 local function legadoDecode(raw, path)
-    local ok, obj = pcall(require("json").decode, raw)
+    local ok, obj = pcall(require("utils.json").decode, raw)
     if not ok or type(obj) ~= "table" then return nil end
     local index = tonumber(obj.durChapterIndex)
     if not index then return nil end

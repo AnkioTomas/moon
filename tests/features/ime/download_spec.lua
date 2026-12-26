@@ -56,7 +56,7 @@ local manifest = {
 
 -- 本用例只验证 manifest 的消费逻辑，不重复测试 JSON 编解码器。
 local encoded_manifest
-package.preload["json"] = function()
+package.preload["utils.json"] = function()
     return {
         encode = function(value)
             encoded_manifest = value
@@ -75,7 +75,7 @@ local fail_part_once = false
 package.preload["http.request"] = function()
     return {
         get = function(_, _, cb)
-            local JSON = require("json")
+            local JSON = require("utils.json")
             local body = JSON.encode(manifest)
             require("ui/uimanager"):nextTick(function()
                 cb(body, nil, {})
